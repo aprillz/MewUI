@@ -1346,11 +1346,11 @@ internal sealed partial class MewVGWin32GraphicsContext : GraphicsContextBase, I
     }
 
     /// <summary>
-    /// Draws glyph quads laid out in raster pixels with the raster's top-left at (<paramref name="originX"/>,
-    /// <paramref name="originY"/>), one draw per run of quads that sample the same atlas image.
+    /// Draws glyph quads laid out in raster pixels enlarged by <paramref name="rasterScale"/>, with the raster's top-left
+    /// at (<paramref name="originX"/>, <paramref name="originY"/>), one draw per run of quads that sample the same atlas image.
     /// </summary>
     private void DrawGlyphQuads(ReadOnlySpan<MewVGImageQuad> quads, ReadOnlySpan<MewVGGlyphRunSegment> segments,
-        double originX, double originY, Color color, Rect? clip = null)
+        double originX, double originY, Color color, TextRasterScale rasterScale, Rect? clip = null)
     {
         if (quads.IsEmpty)
         {
@@ -1364,16 +1364,17 @@ internal sealed partial class MewVGWin32GraphicsContext : GraphicsContextBase, I
 
         float left = (float)originX;
         float top = (float)originY;
-        float inverseScale = (float)(1.0 / DpiScale);
+        float inverseScaleX = (float)(1.0 / (DpiScale * rasterScale.X));
+        float inverseScaleY = (float)(1.0 / (DpiScale * rasterScale.Y));
         for (int index = 0; index < quads.Length; index++)
         {
             var quad = quads[index];
             _glyphQuadScratch[index] = quad with
             {
-                X = left + (quad.X * inverseScale),
-                Y = top + (quad.Y * inverseScale),
-                Width = quad.Width * inverseScale,
-                Height = quad.Height * inverseScale,
+                X = left + (quad.X * inverseScaleX),
+                Y = top + (quad.Y * inverseScaleY),
+                Width = quad.Width * inverseScaleX,
+                Height = quad.Height * inverseScaleY,
             };
         }
 
@@ -1395,6 +1396,18 @@ internal sealed partial class MewVGWin32GraphicsContext : GraphicsContextBase, I
                 segment.IsColor ? colorGlyphTint : tint);
         }
         if (isAxisAligned) _vg.ShapeAntiAlias(true);
+    }
+
+    /// <summary>
+    /// Whether text must be sampled smoothly: its texels land one-to-one on device pixels only unscaled and on an axis
+    /// or quarter turn.
+    /// </summary>
+    private bool NeedsLinearTextFilter(TextRasterScale rasterScale)
+    {
+        const float EPSILON = 1e-3f;
+        bool axisAligned = MathF.Abs(_transform.M12) < EPSILON && MathF.Abs(_transform.M21) < EPSILON;
+        bool quarterTurn = MathF.Abs(_transform.M11) < EPSILON && MathF.Abs(_transform.M22) < EPSILON;
+        return !rasterScale.IsIdentity || (!axisAligned && !quarterTurn);
     }
 
     /// <summary>Cuts each quad to <paramref name="clip"/>, moving its source edges by the same share; a quad wholly outside keeps no area.</summary>

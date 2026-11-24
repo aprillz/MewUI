@@ -549,11 +549,11 @@ internal static unsafe partial class CoreTextText
         private byte[] _pixels = [];
 
         /// <summary>
-        /// Draws a glyph whose ink box is <paramref name="bounds"/> with its pen at the given fraction of a pixel; a
-        /// glyph without ink gives an empty bitmap.
+        /// Draws a glyph whose ink box is <paramref name="bounds"/> enlarged by <paramref name="scale"/>, with its pen
+        /// at the given fraction of a raster pixel; a glyph without ink gives an empty bitmap.
         /// </summary>
         public bool TryRasterize(nint font, ushort glyph, CoreTextGlyphBounds bounds, double offsetX, double offsetY,
-            out CoreTextGlyphBitmap bitmap)
+            TextRasterScale scale, out CoreTextGlyphBitmap bitmap)
         {
             bitmap = default;
             if (bounds.Width <= 0 || bounds.Height <= 0)
@@ -562,10 +562,10 @@ internal static unsafe partial class CoreTextText
             }
 
             // The pen sits offsetY below the baseline the bounds are measured from.
-            int left = (int)Math.Floor(bounds.X + offsetX) - PADDING;
-            int right = (int)Math.Ceiling(bounds.X + bounds.Width + offsetX) + PADDING;
-            int bottomUp = (int)Math.Floor(bounds.Y - offsetY) - PADDING;
-            int topUp = (int)Math.Ceiling(bounds.Y + bounds.Height - offsetY) + PADDING;
+            int left = (int)Math.Floor((bounds.X * scale.X) + offsetX) - PADDING;
+            int right = (int)Math.Ceiling(((bounds.X + bounds.Width) * scale.X) + offsetX) + PADDING;
+            int bottomUp = (int)Math.Floor((bounds.Y * scale.Y) - offsetY) - PADDING;
+            int topUp = (int)Math.Ceiling(((bounds.Y + bounds.Height) * scale.Y) - offsetY) + PADDING;
             int width = right - left;
             int height = topUp - bottomUp;
             bool color = (CTFontGetSymbolicTraits(font) & COLOR_GLYPHS_TRAIT) != 0;
@@ -576,8 +576,11 @@ internal static unsafe partial class CoreTextText
             }
 
             surface.Clear(width, height);
-            var position = new CGPoint(offsetX - left, -offsetY - bottomUp);
+            var position = new CGPoint((offsetX - left) / scale.X, (-offsetY - bottomUp) / scale.Y);
+            CGContextSaveGState(surface.Context);
+            CGContextScaleCTM(surface.Context, scale.X, scale.Y);
             CTFontDrawGlyphs(font, &glyph, &position, 1, surface.Context);
+            CGContextRestoreGState(surface.Context);
 
             int byteCount = width * height * surface.BytesPerPixel;
             if (_pixels.Length < byteCount)
@@ -1377,6 +1380,9 @@ internal static unsafe partial class CoreTextText
 
     [LibraryImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
     private static partial void CGContextRestoreGState(nint context);
+
+    [LibraryImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
+    private static partial void CGContextScaleCTM(nint context, double scaleX, double scaleY);
 
     [LibraryImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
     private static partial nint CGColorSpaceCreateDeviceRGB();

@@ -117,13 +117,36 @@ internal sealed unsafe class FreeTypeFaceCache
         private nint _hbFont;
         private bool _disposed;
 
-        private FaceEntry(nint face, double bitmapScale = 1.0)
+        private FaceEntry(nint face, int pixelHeight, double bitmapScale = 1.0)
         {
             Face = face;
+            PixelHeight = Math.Max(1, pixelHeight);
             BitmapScale = bitmapScale;
         }
 
         public nint Face { get; private set; }
+
+        /// <summary>The pixel height this face is set to between draws.</summary>
+        public int PixelHeight { get; }
+
+        /// <summary>Whether the face has outlines, which can be rendered at any size.</summary>
+        public bool IsScalable => ((long)((FT_FaceRec*)Face)->face_flags & FreeTypeFaceFlags.FT_FACE_FLAG_SCALABLE) != 0;
+
+        /// <summary>Sets an outline face to its size enlarged by <paramref name="scale"/>; call under <see cref="SyncRoot"/> and pair with <see cref="RestoreSize"/>.</summary>
+        internal bool TrySetScaledSize(TextRasterScale scale)
+        {
+            if (!IsScalable)
+            {
+                return false;
+            }
+
+            // At 72 dpi one point is one pixel, so the 26.6 sizes below are pixels.
+            nint width = (nint)Math.Round(PixelHeight * (double)scale.X * 64);
+            nint height = (nint)Math.Round(PixelHeight * (double)scale.Y * 64);
+            return FT.FT_Set_Char_Size(Face, width, height, 72, 72) == 0;
+        }
+
+        internal void RestoreSize() => FT.FT_Set_Pixel_Sizes(Face, 0, (uint)PixelHeight);
 
         /// <summary>
         /// Scale factor for bitmap-only fonts. The selected strike may differ from the
@@ -162,7 +185,7 @@ internal sealed unsafe class FreeTypeFaceCache
 
             TrySetVariableAxes(lib.Handle, face, weight, italic);
 
-            return new FaceEntry(face, bitmapScale);
+            return new FaceEntry(face, pixelHeight, bitmapScale);
         }
 
         /// <summary>

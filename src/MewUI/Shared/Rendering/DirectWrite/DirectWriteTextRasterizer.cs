@@ -48,7 +48,9 @@ internal static unsafe class DirectWriteTextRasterizer
     /// Lays <paramref name="text"/> out in a box of <paramref name="widthPx"/> by
     /// <paramref name="heightPx"/> device pixels and returns its coverage tinted with
     /// <paramref name="color"/>. A <paramref name="buffer"/> of at least
-    /// <c>widthPx * heightPx * 4</c> bytes is filled in place and aliased by the result.
+    /// <c>widthPx * heightPx * 4</c> bytes is filled in place and aliased by the result. A
+    /// <paramref name="rasterScale"/> keeps that layout and renders its glyphs larger, into a bitmap
+    /// enlarged to match.
     /// </summary>
     internal static TextBitmap Rasterize(
         nint factory,
@@ -64,7 +66,8 @@ internal static unsafe class DirectWriteTextRasterizer
         float pixelsPerDip,
         byte[]? buffer = null,
         TextInkInsetPx inkInset = default,
-        double letterSpacing = 0)
+        double letterSpacing = 0,
+        TextRasterScale rasterScale = default)
     {
         widthPx = Math.Max(1, widthPx);
         heightPx = Math.Max(1, heightPx);
@@ -108,17 +111,22 @@ internal static unsafe class DirectWriteTextRasterizer
             // Coverage is accumulated for the whole box before it is tinted, so glyphs that touch the
             // same pixel do not blend with each other the way successive alpha writes would. Colour
             // glyphs cannot share that plane because each layer carries its own colour.
-            var coverage = Scratch(ref _coveragePlane, widthPx * heightPx, clear: true);
+            var runScale = rasterScale == default ? TextRasterScale.Identity : rasterScale;
+            int rasterWidthPx = TextRasterScale.ScaledExtent(widthPx, runScale.X);
+            int rasterHeightPx = TextRasterScale.ScaledExtent(heightPx, runScale.Y);
+            int rasterInsetLeft = (int)Math.Round(inkInset.Left * (double)runScale.X);
+            int rasterInsetTop = (int)Math.Round(inkInset.Top * (double)runScale.Y);
+            var coverage = Scratch(ref _coveragePlane, rasterWidthPx * rasterHeightPx, clear: true);
             float[]? colorPlane = null;
             foreach (var run in DWriteGlyphRunExtractor.Capture(textLayout, scale, retainFontFaces: true))
             {
                 using (run)
                 {
-                    AccumulateRun(factory, run, scale, widthPx, heightPx, inkInset.Left, inkInset.Top, color, coverage, ref colorPlane);
+                    AccumulateRun(factory, run, scale, runScale, rasterWidthPx, rasterHeightPx, rasterInsetLeft, rasterInsetTop, color, coverage, ref colorPlane);
                 }
             }
 
-            int bytes = widthPx * heightPx * 4;
+            int bytes = rasterWidthPx * rasterHeightPx * 4;
             var bgra = buffer is not null && buffer.Length >= bytes ? buffer : new byte[bytes];
             TintCoverage(coverage, bgra.AsSpan(0, bytes), color);
             if (colorPlane is not null)
@@ -126,7 +134,7 @@ internal static unsafe class DirectWriteTextRasterizer
                 MergeColorPlane(colorPlane, bgra.AsSpan(0, bytes));
             }
 
-            return new TextBitmap(widthPx, heightPx, bgra);
+            return new TextBitmap(rasterWidthPx, rasterHeightPx, bgra);
         }
         finally
         {
@@ -332,8 +340,38 @@ internal static unsafe class DirectWriteTextRasterizer
         ComHelpers.Release(sign);
     }
 
+    /// <summary>
+    /// Creates the analysis of a run. An enlarged run is analysed at the origin and moved by whole raster pixels, so its
+    /// placement does not depend on how the transform treats the baseline origin.
+    /// </summary>
+    private static int CreateAnalysis(nint factory, in DWRITE_GLYPH_RUN glyphRun, float pixelsPerDip, TextRasterScale rasterScale,
+        DWRITE_RENDERING_MODE renderingMode, float baselineOriginX, float baselineOriginY, out nint analysis, out int shiftX, out int shiftY)
+    {
+        if (rasterScale.IsIdentity)
+        {
+            shiftX = 0;
+            shiftY = 0;
+            return DWriteGlyphRunAnalysis.Create((IDWriteFactory*)factory, in glyphRun, pixelsPerDip,
+                renderingMode, MEASURING_MODE, baselineOriginX, baselineOriginY, out analysis);
+        }
+
+        shiftX = (int)Math.Round(baselineOriginX * (double)pixelsPerDip * rasterScale.X);
+        shiftY = (int)Math.Round(baselineOriginY * (double)pixelsPerDip * rasterScale.Y);
+        // Grid fitting follows pixels per dip, so the vertical scale goes there for glyphs fitted at their final size.
+        float finalPixelsPerDip = pixelsPerDip * rasterScale.Y;
+        if (rasterScale.X == rasterScale.Y)
+        {
+            return DWriteGlyphRunAnalysis.Create((IDWriteFactory*)factory, in glyphRun, finalPixelsPerDip,
+                renderingMode, MEASURING_MODE, 0, 0, out analysis);
+        }
+
+        var transform = new DWRITE_MATRIX { m11 = rasterScale.X / rasterScale.Y, m22 = 1f };
+        return DWriteGlyphRunAnalysis.Create((IDWriteFactory*)factory, in glyphRun, finalPixelsPerDip, in transform,
+            renderingMode, MEASURING_MODE, 0, 0, out analysis);
+    }
+
     private static void AccumulateRun(nint factory, DWriteGlyphRunExtractor.GlyphRun run,
-        float pixelsPerDip, int widthPx, int heightPx, int offsetX, int offsetY, Color textColor,
+        float pixelsPerDip, TextRasterScale rasterScale, int widthPx, int heightPx, int offsetX, int offsetY, Color textColor,
         Span<byte> coverage, ref float[]? colorPlane)
     {
         if (run.FontFace == 0 || run.GlyphIndices.Length == 0)
@@ -358,16 +396,13 @@ internal static unsafe class DirectWriteTextRasterizer
             };
 
             if (TryRasterizeColorLayers(factory, in glyphRun, run.BaselineOriginX, run.BaselineOriginY,
-                    pixelsPerDip, widthPx, heightPx, offsetX, offsetY, textColor, ref colorPlane))
+                    pixelsPerDip, rasterScale, widthPx, heightPx, offsetX, offsetY, textColor, ref colorPlane))
             {
                 return;
             }
 
-            int hr = DWriteGlyphRunAnalysis.Create(
-                (IDWriteFactory*)factory, in glyphRun, pixelsPerDip,
-                RENDERING_MODE,
-                MEASURING_MODE,
-                run.BaselineOriginX, run.BaselineOriginY, out nint analysis);
+            int hr = CreateAnalysis(factory, in glyphRun, pixelsPerDip, rasterScale, RENDERING_MODE,
+                run.BaselineOriginX, run.BaselineOriginY, out nint analysis, out int shiftX, out int shiftY);
             if (hr < 0 || analysis == 0)
             {
                 return;
@@ -397,7 +432,7 @@ internal static unsafe class DirectWriteTextRasterizer
                     return;
                 }
 
-                Blit(texture, runWidth, runHeight, bounds.left + offsetX, bounds.top + offsetY, widthPx, heightPx, coverage);
+                Blit(texture, runWidth, runHeight, bounds.left + offsetX + shiftX, bounds.top + offsetY + shiftY, widthPx, heightPx, coverage);
             }
             finally
             {
@@ -412,7 +447,7 @@ internal static unsafe class DirectWriteTextRasterizer
     /// back to the monochrome path.
     /// </summary>
     private static bool TryRasterizeColorLayers(nint factory, in DWRITE_GLYPH_RUN glyphRun,
-        float baselineOriginX, float baselineOriginY, float pixelsPerDip,
+        float baselineOriginX, float baselineOriginY, float pixelsPerDip, TextRasterScale rasterScale,
         int widthPx, int heightPx, int offsetX, int offsetY, Color textColor, ref float[]? colorPlane)
     {
         int hr = DWriteColorGlyphRun.Translate((IDWriteFactory*)factory, baselineOriginX, baselineOriginY,
@@ -441,7 +476,7 @@ internal static unsafe class DirectWriteTextRasterizer
                     : (layer->runColor.r, layer->runColor.g, layer->runColor.b, layer->runColor.a);
 
                 painted |= PaintLayer(factory, in layer->glyphRun, layer->baselineOriginX,
-                    layer->baselineOriginY, pixelsPerDip, widthPx, heightPx, offsetX, offsetY, red, green, blue, alpha, plane);
+                    layer->baselineOriginY, pixelsPerDip, rasterScale, widthPx, heightPx, offsetX, offsetY, red, green, blue, alpha, plane);
             }
 
             return painted;
@@ -453,17 +488,18 @@ internal static unsafe class DirectWriteTextRasterizer
     }
 
     private static bool PaintLayer(nint factory, in DWRITE_GLYPH_RUN glyphRun,
-        float baselineOriginX, float baselineOriginY, float pixelsPerDip,
+        float baselineOriginX, float baselineOriginY, float pixelsPerDip, TextRasterScale rasterScale,
         int widthPx, int heightPx, int offsetX, int offsetY, float red, float green, float blue, float alpha, float[] plane)
     {
-        int hr = DWriteGlyphRunAnalysis.Create(
-            (IDWriteFactory*)factory, in glyphRun, pixelsPerDip,
-            RENDERING_MODE, MEASURING_MODE,
-            baselineOriginX, baselineOriginY, out nint analysis);
+        int hr = CreateAnalysis(factory, in glyphRun, pixelsPerDip, rasterScale, RENDERING_MODE,
+            baselineOriginX, baselineOriginY, out nint analysis, out int shiftX, out int shiftY);
         if (hr < 0 || analysis == 0)
         {
             return false;
         }
+
+        offsetX += shiftX;
+        offsetY += shiftY;
 
         try
         {

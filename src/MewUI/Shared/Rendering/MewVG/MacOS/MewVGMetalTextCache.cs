@@ -27,6 +27,7 @@ internal sealed partial class MewVGMetalTextCache : IDisposable
     private readonly Dictionary<GlyphBoundsKey, CoreTextGlyphBounds> _glyphBounds = new();
     private readonly CoreTextText.GlyphRasterizer _rasterizer = new();
     private MewVGGlyphAtlas? _atlas;
+    private MewVGGlyphAtlas? _linearAtlas;
     private bool _disposed;
 
     public MewVGMetalTextCache(MewVGMetal vg)
@@ -35,11 +36,13 @@ internal sealed partial class MewVGMetalTextCache : IDisposable
         _target = new AtlasLineTarget(this);
     }
 
-    private MewVGGlyphAtlas Atlas => _atlas ??= new MewVGGlyphAtlas(_vg);
+    private MewVGGlyphAtlas AtlasFor(bool linear)
+        => linear ? _linearAtlas ??= new MewVGGlyphAtlas(_vg, linear: true) : _atlas ??= new MewVGGlyphAtlas(_vg);
 
     /// <summary>
-    /// The atlas quads of a text in a raster of the size <see cref="CoreTextText.Layout"/> reports for it, laid out
-    /// now or kept from an earlier frame; null when the font cannot lay the text out.
+    /// The atlas quads of a text in a raster of the size <see cref="CoreTextText.Layout"/> reports for it enlarged by
+    /// <paramref name="rasterScale"/>, laid out now or kept from an earlier frame; null when the font cannot lay the
+    /// text out.
     /// </summary>
     public MewVGGlyphRun? GetOrLayout(
         CoreTextFont font,
@@ -52,20 +55,23 @@ internal sealed partial class MewVGMetalTextCache : IDisposable
         TextTrimming trimming,
         TextInkInsetPx inset,
         double letterSpacingPx,
+        TextRasterScale rasterScale,
+        bool linear,
         bool keep)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         nint fontRef = font.GetFontRef(dpi);
         var key = new GlyphRunKey(fontRef, string.GetHashCode(text), widthPx, heightPx, dpi, horizontalAlignment, wrapping,
-            trimming, inset, letterSpacingPx);
-        if (keep && _runs.TryGet(key, text, Atlas, out var kept))
+            trimming, inset, letterSpacingPx, rasterScale, linear);
+        var atlas = AtlasFor(linear);
+        if (keep && _runs.TryGet(key, text, atlas, out var kept))
         {
             return kept;
         }
 
         _builder.Reset();
         if (!CoreTextText.Layout(font, text, widthPx, heightPx, dpi, horizontalAlignment, TextAlignment.Top, wrapping,
-                widthPx, trimming, inset, letterSpacingPx, _target.Begin(widthPx, heightPx, dpi, inset), out _, out _))
+                widthPx, trimming, inset, letterSpacingPx, _target.Begin(atlas, widthPx, heightPx, dpi, inset, rasterScale), out _, out _))
         {
             return null;
         }
@@ -85,6 +91,7 @@ internal sealed partial class MewVGMetalTextCache : IDisposable
         if (!_disposed)
         {
             _atlas?.FlushUploads();
+            _linearAtlas?.FlushUploads();
         }
     }
 
@@ -94,6 +101,7 @@ internal sealed partial class MewVGMetalTextCache : IDisposable
         if (!_disposed)
         {
             _atlas?.EndFrame();
+            _linearAtlas?.EndFrame();
         }
     }
 
@@ -107,6 +115,7 @@ internal sealed partial class MewVGMetalTextCache : IDisposable
 
         _runs.Clear();
         _atlas?.Clear();
+        _linearAtlas?.Clear();
         _glyphBounds.Clear();
     }
 
@@ -119,6 +128,7 @@ internal sealed partial class MewVGMetalTextCache : IDisposable
 
         Trim();
         _atlas?.Dispose();
+        _linearAtlas?.Dispose();
         _rasterizer.Dispose();
         foreach (var token in _fonts.Values)
         {
@@ -181,7 +191,9 @@ internal sealed partial class MewVGMetalTextCache : IDisposable
         TextWrapping Wrapping,
         TextTrimming Trimming,
         TextInkInsetPx Inset,
-        double LetterSpacingPx);
+        double LetterSpacingPx,
+        TextRasterScale RasterScale,
+        bool Linear);
 
     /// <summary>
     /// Turns the glyphs of the lines a CoreText layout places into atlas quads, drawing glyphs the atlas lacks at a
@@ -189,14 +201,20 @@ internal sealed partial class MewVGMetalTextCache : IDisposable
     /// </summary>
     private sealed class AtlasLineTarget(MewVGMetalTextCache owner) : ICoreTextLineTarget, ICoreTextGlyphSink
     {
+        private MewVGGlyphAtlas _atlas = null!;
+        private TextRasterScale _scale = TextRasterScale.Identity;
         private int _rasterWidthPx;
         private int _rasterHeightPx;
         private double _lineX;
         private double _lineBaselineTop;
 
-        public AtlasLineTarget Begin(int widthPx, int heightPx, uint dpi, TextInkInsetPx inset)
+        public AtlasLineTarget Begin(MewVGGlyphAtlas atlas, int widthPx, int heightPx, uint dpi, TextInkInsetPx inset, TextRasterScale scale)
         {
-            (_rasterWidthPx, _rasterHeightPx) = CoreTextText.GetBitmapSizePx(Math.Max(1, widthPx), Math.Max(1, heightPx), dpi, inset);
+            _atlas = atlas;
+            _scale = scale;
+            var (baseWidthPx, baseHeightPx) = CoreTextText.GetBitmapSizePx(Math.Max(1, widthPx), Math.Max(1, heightPx), dpi, inset);
+            _rasterWidthPx = TextRasterScale.ScaledExtent(baseWidthPx, scale.X);
+            _rasterHeightPx = TextRasterScale.ScaledExtent(baseHeightPx, scale.Y);
             return this;
         }
 
@@ -209,8 +227,8 @@ internal sealed partial class MewVGMetalTextCache : IDisposable
 
         public void Glyph(nint font, ushort glyph, double x, double y)
         {
-            double penX = _lineX + x;
-            double penY = _lineBaselineTop + y;
+            double penX = (_lineX + x) * _scale.X;
+            double penY = (_lineBaselineTop + y) * _scale.Y;
             int wholeX = (int)Math.Floor(penX);
             int wholeY = (int)Math.Floor(penY);
             int stepX = (int)Math.Round((penX - wholeX) * SUBPIXEL_STEPS);
@@ -227,20 +245,20 @@ internal sealed partial class MewVGMetalTextCache : IDisposable
                 stepY = 0;
             }
 
-            var atlas = owner.Atlas;
+            var atlas = _atlas;
             var token = owner.TokenFor(font);
             uint atlasKey = glyph | ((uint)stepX << 16) | ((uint)stepY << 20);
-            if (!atlas.TryGet(token, atlasKey, out var atlasGlyph))
+            if (!atlas.TryGet(token, atlasKey, out var atlasGlyph, _scale))
             {
                 if (!owner._rasterizer.TryRasterize(font, glyph, owner.BoundsFor(token, glyph), (double)stepX / SUBPIXEL_STEPS,
-                        (double)stepY / SUBPIXEL_STEPS, out var bitmap) || bitmap.Width == 0)
+                        (double)stepY / SUBPIXEL_STEPS, _scale, out var bitmap) || bitmap.Width == 0)
                 {
                     return;
                 }
 
                 bool added = bitmap.IsColor
-                    ? atlas.TryAddColor(token, atlasKey, bitmap.Pixels, bitmap.Width, bitmap.Height, out atlasGlyph, bitmap.Left, bitmap.Top)
-                    : atlas.TryAddCoverage(token, atlasKey, bitmap.Pixels, bitmap.Width, bitmap.Height, out atlasGlyph, bitmap.Left, bitmap.Top);
+                    ? atlas.TryAddColor(token, atlasKey, bitmap.Pixels, bitmap.Width, bitmap.Height, out atlasGlyph, bitmap.Left, bitmap.Top, _scale)
+                    : atlas.TryAddCoverage(token, atlasKey, bitmap.Pixels, bitmap.Width, bitmap.Height, out atlasGlyph, bitmap.Left, bitmap.Top, _scale);
                 if (!added)
                 {
                     return;

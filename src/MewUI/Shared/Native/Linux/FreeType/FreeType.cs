@@ -22,6 +22,9 @@ internal static partial class FreeType
     public static partial int FT_Set_Pixel_Sizes(nint face, uint pixel_width, uint pixel_height);
 
     [LibraryImport(LibraryName)]
+    public static partial int FT_Set_Char_Size(nint face, nint char_width, nint char_height, uint horz_resolution, uint vert_resolution);
+
+    [LibraryImport(LibraryName)]
     public static partial int FT_Select_Size(nint face, int strike_index);
 
     [LibraryImport(LibraryName)]
@@ -294,6 +297,7 @@ internal unsafe struct FT_MM_Var
 
 internal static class FreeTypeFaceFlags
 {
+    public const long FT_FACE_FLAG_SCALABLE = 1L << 0;
     public const long FT_FACE_FLAG_MULTIPLE_MASTERS = 1L << 8;
     public const long FT_FACE_FLAG_COLOR = 1L << 14;
 }

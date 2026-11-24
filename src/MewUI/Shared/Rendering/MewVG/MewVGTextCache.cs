@@ -4,7 +4,7 @@ namespace Aprillz.MewUI.Rendering.MewVG;
 
 // Linear distinguishes rotated draws (which need smooth interpolation) from axis-aligned ones (crisp nearest),
 // so the two cache as separate atlas images.
-internal readonly record struct MewVGTextCacheKey(TextCacheKey Core, bool Linear = false);
+internal readonly record struct MewVGTextCacheKey(TextCacheKey Core, bool Linear = false, TextRasterScale RasterScale = default);
 
 internal readonly record struct MewVGTextEntry(
     int ImageId,
@@ -32,6 +32,7 @@ internal sealed class MewVGTextCache : IDisposable
     private long _currentBytes;
     private bool _disposed;
     private MewVGGlyphAtlas? _glyphAtlas;
+    private MewVGGlyphAtlas? _linearGlyphAtlas;
     private readonly MewVGGlyphRunCache<MewVGTextCacheKey> _glyphRuns = new();
 
     public long MaxBytes
@@ -45,15 +46,20 @@ internal sealed class MewVGTextCache : IDisposable
         _vg = vg;
     }
 
-    /// <summary>The glyph atlas of this context, created on first use.</summary>
-    public MewVGGlyphAtlas GlyphAtlas => _glyphAtlas ??= new MewVGGlyphAtlas(_vg);
+    /// <summary>The glyph atlas of this context for the given sampling, created on first use.</summary>
+    public MewVGGlyphAtlas GlyphAtlasFor(bool linear)
+        => linear ? _linearGlyphAtlas ??= new MewVGGlyphAtlas(_vg, linear: true) : _glyphAtlas ??= new MewVGGlyphAtlas(_vg);
 
     /// <summary>A text laid out earlier as atlas quads, while the atlas still holds the glyphs it samples.</summary>
     public bool TryGetGlyphRun(MewVGTextCacheKey key, ReadOnlySpan<char> text, out MewVGGlyphRun run)
-        => _glyphRuns.TryGet(key, text, GlyphAtlas, out run);
+        => _glyphRuns.TryGet(key, text, GlyphAtlasFor(key.Linear), out run);
 
     /// <summary>Uploads the glyphs added since the last call; called before each flush of draws.</summary>
-    public void FlushGlyphUploads() => _glyphAtlas?.FlushUploads();
+    public void FlushGlyphUploads()
+    {
+        _glyphAtlas?.FlushUploads();
+        _linearGlyphAtlas?.FlushUploads();
+    }
 
     public void StoreGlyphRun(MewVGTextCacheKey key, ReadOnlySpan<char> text, MewVGGlyphRun run)
         => _glyphRuns.Store(key, text, run);
@@ -253,6 +259,7 @@ internal sealed class MewVGTextCache : IDisposable
 
         _transientIndex = 0;
         _glyphAtlas?.EndFrame();
+        _linearGlyphAtlas?.EndFrame();
         while (_pendingDeletes.Count > 0)
         {
             int imageId = _pendingDeletes.Dequeue();
@@ -297,6 +304,7 @@ internal sealed class MewVGTextCache : IDisposable
         _transientBuffer = null;
 
         _glyphAtlas?.Clear();
+        _linearGlyphAtlas?.Clear();
         _glyphRuns.Clear();
     }
 

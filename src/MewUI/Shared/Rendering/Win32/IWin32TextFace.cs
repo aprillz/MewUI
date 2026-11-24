@@ -101,4 +101,5 @@ internal readonly record struct Win32TextRasterizeRequest(
     double DpiScale,
     TextInkInsetPx InkInset = default,
     byte[]? Buffer = null,
-    double LetterSpacing = 0);
+    double LetterSpacing = 0,
+    TextRasterScale RasterScale = default);

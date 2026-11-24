@@ -1819,8 +1819,8 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
 
     /// <summary>
     /// Draws a face-rasterized run under a rotating, scaling or skewing transform: the run is rasterized
-    /// upright at the device scale, and every device pixel of its transformed box samples it back
-    /// through the inverse transform, because <c>AlphaBlend</c> only copies axis-aligned.
+    /// upright at the size the transform shows it, and every device pixel of its transformed box samples
+    /// it back through the inverse transform, because <c>AlphaBlend</c> only copies axis-aligned.
     /// </summary>
     private void DrawFaceRasterizedTextTransformed(ReadOnlySpan<char> text, BackendTextFormat format,
         BackendTextLayout layout, Color color, IWin32TextFace face, TextInkInsetPx inkInset, XFORM transform)
@@ -1838,6 +1838,18 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
         if (sourceWidth <= 0 || sourceHeight <= 0 || Math.Abs(determinant) < 1e-9)
         {
             return;
+        }
+
+        var rasterScale = TextRasterScale
+            .Resolve(new Matrix3x2(transform.eM11, transform.eM12, transform.eM21, transform.eM22, 0, 0), format.Font.Size * _dpiScale)
+            .LimitedTo(sourceWidth, sourceHeight, GdiRenderingConstants.MaxAaSurfaceSize);
+        if (!rasterScale.IsIdentity && transform.eM12 == 0 && transform.eM21 == 0)
+        {
+            // A raster at the final size only stays sharp if its texels land on device pixels.
+            double originX = (local.left * transform.eM11) + transform.eDx;
+            double originY = (local.top * transform.eM22) + transform.eDy;
+            transform.eDx += (float)(Math.Round(originX) - originX);
+            transform.eDy += (float)(Math.Round(originY) - originY);
         }
 
         double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
@@ -1863,7 +1875,7 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
         var request = new Win32TextRasterizeRequest(
             sourceWidth, sourceHeight, color,
             format.HorizontalAlignment, format.VerticalAlignment,
-            format.Wrapping, format.Trimming, _dpiScale, inkInset, LetterSpacing: format.LetterSpacing);
+            format.Wrapping, format.Trimming, _dpiScale, inkInset, LetterSpacing: format.LetterSpacing, RasterScale: rasterScale);
         if (!face.TryRasterize(text, request, out var bitmap) || bitmap.Data.Length == 0)
         {
             return;
@@ -1887,8 +1899,8 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
             {
                 double offsetX = target.left + column + 0.5 - transform.eDx;
                 double offsetY = target.top + row + 0.5 - transform.eDy;
-                double sourceX = offsetX * inverse11 + offsetY * inverse21 - local.left - 0.5;
-                double sourceY = offsetX * inverse12 + offsetY * inverse22 - local.top - 0.5;
+                double sourceX = ((offsetX * inverse11 + offsetY * inverse21 - local.left) * rasterScale.X) - 0.5;
+                double sourceY = ((offsetX * inverse12 + offsetY * inverse22 - local.top) * rasterScale.Y) - 0.5;
                 SampleBilinearPremultiplied(bitmap, sourceX, sourceY, destination.Slice(((row * targetWidth) + column) * 4, 4));
             }
         }

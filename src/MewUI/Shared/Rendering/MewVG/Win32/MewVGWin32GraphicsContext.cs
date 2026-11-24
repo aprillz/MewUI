@@ -148,16 +148,6 @@ internal sealed partial class MewVGWin32GraphicsContext
 
     #region Text Rendering
 
-    // Off-axis rotation needs linear filtering for smooth glyph edges; axis-aligned and quarter turns (90/180/270)
-    // map texels to device pixels 1:1, so nearest stays crisp and avoids softening.
-    private bool NeedsLinearFilter()
-    {
-        const float eps = 1e-3f;
-        bool axisAligned = MathF.Abs(_transform.M12) < eps && MathF.Abs(_transform.M21) < eps;
-        bool quarterTurn = MathF.Abs(_transform.M11) < eps && MathF.Abs(_transform.M22) < eps;
-        return !axisAligned && !quarterTurn;
-    }
-
     private GdiMeasurementContext EnsureMeasureContext()
         => _measureContext ??= new GdiMeasurementContext(User32.GetDC(0), (uint)Math.Round(DpiScale * 96));
 
@@ -349,7 +339,19 @@ internal sealed partial class MewVGWin32GraphicsContext
         drawY -= insetTopDip;
         drawY += originOffsetDip;
 
-        bool needsLinear = NeedsLinearFilter();
+        var rasterScale = TextRasterScale.Resolve(_transform, format.Font.Size * DpiScale)
+            .LimitedTo(widthPx, heightPx, MAX_TEXT_RASTER_EXTENT_PX);
+        if (!rasterScale.IsIdentity)
+        {
+            // Text rasterized at its final size only stays sharp if its texels land on device pixels.
+            var snappedRaster = RenderingUtil.SnapTextOriginToDevice(new Point(drawX, drawY), _transform, DpiScale);
+            drawX = snappedRaster.X;
+            drawY = snappedRaster.Y;
+        }
+
+        int rasterWidthPx = TextRasterScale.ScaledExtent(widthPx, rasterScale.X);
+        int rasterHeightPx = TextRasterScale.ScaledExtent(heightPx, rasterScale.Y);
+        bool needsLinear = NeedsLinearTextFilter(rasterScale);
         var textHash = string.GetHashCode(text);
         // An HFONT already encodes family, weight, style and size. A DirectWrite face has no such
         // handle, so its identity goes in the name and size fields instead.
@@ -367,24 +369,24 @@ internal sealed partial class MewVGWin32GraphicsContext
             (int)format.Trimming,
             inkInset.Left,
             inkInset.Top,
-            (float)format.LetterSpacing), needsLinear);
+            (float)format.LetterSpacing), needsLinear, rasterScale);
 
         var rasterRequest = new Win32TextRasterizeRequest(
             widthPx, heightPx, color,
             format.HorizontalAlignment, format.VerticalAlignment,
-            format.Wrapping, format.Trimming, DpiScale, inkInset, LetterSpacing: format.LetterSpacing);
+            format.Wrapping, format.Trimming, DpiScale, inkInset, LetterSpacing: format.LetterSpacing, RasterScale: rasterScale);
         int characterExtraPx = GdiTextAdvances.ToCharacterExtraPx(format.LetterSpacing, DpiScale);
 
         MewVGTextEntry entry;
         if (_transientText)
         {
-            var transientBuffer = _textCache.RentTransientBuffer(widthPx * heightPx * 4);
+            var transientBuffer = _textCache.RentTransientBuffer(rasterWidthPx * rasterHeightPx * 4);
             if (!face.TryRasterize(text, rasterRequest with { Buffer = transientBuffer }, out var bmp))
             {
                 bmp = OpenGLTextRasterizer.Rasterize(
                     _frameSession.Hdc, gdiFont!, text, widthPx, heightPx, color,
                     format.HorizontalAlignment, format.VerticalAlignment,
-                    format.Wrapping, format.Trimming, transientBuffer, inkInset, characterExtraPx);
+                    format.Wrapping, format.Trimming, transientBuffer, inkInset, characterExtraPx, rasterScale);
             }
             entry = _textCache.UseTransient(bmp.Data.AsSpan(0, bmp.WidthPx * bmp.HeightPx * 4), bmp.WidthPx, bmp.HeightPx, needsLinear);
         }
@@ -395,14 +397,14 @@ internal sealed partial class MewVGWin32GraphicsContext
                 bmp = OpenGLTextRasterizer.Rasterize(
                     _frameSession.Hdc, gdiFont!, text, widthPx, heightPx, color,
                     format.HorizontalAlignment, format.VerticalAlignment,
-                    format.Wrapping, format.Trimming, inkInset: inkInset, characterExtraPx: characterExtraPx);
+                    format.Wrapping, format.Trimming, inkInset: inkInset, characterExtraPx: characterExtraPx, rasterScale: rasterScale);
             }
             entry = _textCache.CreateImage(key, text, ref bmp);
         }
 
         if (entry.ImageId == 0) return;
 
-        var drawRect = new Rect(drawX, drawY, widthDip, heightDip);
+        var drawRect = new Rect(drawX, drawY, rasterWidthPx / (DpiScale * rasterScale.X), rasterHeightPx / (DpiScale * rasterScale.Y));
         var srcRect = new Rect(entry.X, entry.Y, entry.WidthPx, entry.HeightPx);
         DrawImagePattern(entry.ImageId, drawRect, alpha: 1f, sourceRect: srcRect, entry.AtlasWidthPx, entry.AtlasHeightPx);
     }
@@ -544,6 +546,9 @@ internal sealed partial class MewVGWin32GraphicsContext
     }
 
     #endregion
+
+    // A text raster is one texture, so its scaled size stays within what every GL driver can allocate.
+    private const int MAX_TEXT_RASTER_EXTENT_PX = 4096;
 
     private int ClampTextRasterExtent(int extentPx, PixelRect boundsPx, int axis)
     {

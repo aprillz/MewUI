@@ -24,10 +24,14 @@ internal static class OpenGLTextRasterizer
         TextTrimming trimming = TextTrimming.None,
         byte[]? buffer = null,
         TextInkInsetPx inkInset = default,
-        int characterExtraPx = 0)
+        int characterExtraPx = 0,
+        TextRasterScale rasterScale = default)
     {
         widthPx = Math.Max(1, widthPx);
         heightPx = Math.Max(1, heightPx);
+        var runScale = rasterScale == default ? TextRasterScale.Identity : rasterScale;
+        int rasterWidthPx = TextRasterScale.ScaledExtent(widthPx, runScale.X);
+        int rasterHeightPx = TextRasterScale.ScaledExtent(heightPx, runScale.Y);
 
         nint memDc = Gdi32.CreateCompatibleDC(hdcWindow);
         if (memDc == 0)
@@ -37,7 +41,7 @@ internal static class OpenGLTextRasterizer
 
         try
         {
-            var bmi = BITMAPINFO.Create32bpp(widthPx, heightPx);
+            var bmi = BITMAPINFO.Create32bpp(rasterWidthPx, rasterHeightPx);
             nint bits;
             nint dib = Gdi32.CreateDIBSection(memDc, ref bmi, GdiConstants.DIB_RGB_COLORS, out bits, 0, 0);
             if (dib == 0 || bits == 0)
@@ -50,15 +54,24 @@ internal static class OpenGLTextRasterizer
             try
             {
                 // Opaque black background for coverage extraction.
-                var rect = new RECT(0, 0, widthPx, heightPx);
+                var rasterRect = new RECT(0, 0, rasterWidthPx, rasterHeightPx);
                 var brush = Gdi32.CreateSolidBrush(0x000000);
                 try
                 {
-                    Gdi32.FillRect(memDc, ref rect, brush);
+                    Gdi32.FillRect(memDc, ref rasterRect, brush);
                 }
                 finally
                 {
                     Gdi32.DeleteObject(brush);
+                }
+
+                // The text keeps laying out in its own box; the world transform only draws it larger.
+                var rect = new RECT(0, 0, widthPx, heightPx);
+                if (!runScale.IsIdentity)
+                {
+                    var scaling = new XFORM { eM11 = runScale.X, eM22 = runScale.Y };
+                    Gdi32.SetGraphicsMode(memDc, GdiConstants.GM_ADVANCED);
+                    Gdi32.SetWorldTransform(memDc, ref scaling);
                 }
 
                 Gdi32.SetBkMode(memDc, GdiConstants.OPAQUE);
@@ -124,13 +137,13 @@ internal static class OpenGLTextRasterizer
 
                 // A caller-provided buffer (at least widthPx * heightPx * 4 bytes) is filled in its
                 // leading region; the returned bitmap then aliases it.
-                int bytes = widthPx * heightPx * 4;
+                int bytes = rasterWidthPx * rasterHeightPx * 4;
                 var bgra = buffer != null && buffer.Length >= bytes ? buffer : new byte[bytes];
                 Marshal.Copy(bits, bgra, 0, bytes);
 
                 // Convert black background + white text into alpha, and apply requested color.
                 ApplyCoverageToColor(bgra.AsSpan(0, bytes), color);
-                return new TextBitmap(widthPx, heightPx, bgra);
+                return new TextBitmap(rasterWidthPx, rasterHeightPx, bgra);
             }
             finally
             {
