@@ -40,7 +40,7 @@ internal sealed class BrowserTextCache : IDisposable
         // What the run says, not which object said it. A layout is built fresh for every draw, so
         // keying on its identity never matched and the cache rasterized the same text again each
         // frame. The desktop caches key on the text and its font for the same reason.
-        var key = new Key(string.GetHashCode(text), cssFont, color.ToArgb(), widthPx, heightPx, inset.Left, inset.Top, letterSpacing);
+        var key = new Key(string.GetHashCode(text), cssFont, color.ToArgb(), widthPx, heightPx, inset.Left, inset.Top, letterSpacing, scale);
         if (_images.TryGetValue(key, out var cached) && text.SequenceEqual(cached.Text))
         {
             return cached.ImageId;
@@ -100,7 +100,7 @@ internal sealed class BrowserTextCache : IDisposable
     }
 
     private readonly record struct Key(
-        int TextHash, string CssFont, uint Color, int WidthPx, int HeightPx, int InsetLeftPx, int InsetTopPx, double LetterSpacing);
+        int TextHash, string CssFont, uint Color, int WidthPx, int HeightPx, int InsetLeftPx, int InsetTopPx, double LetterSpacing, double Scale);
 
     // The text is kept so a hash collision can be told from a hit.
     private readonly record struct Entry(int ImageId, string Text);

@@ -239,12 +239,26 @@ internal sealed partial class MewVGWin32GraphicsContext
             return;
         }
 
+        // Canvas2D takes one scale, so the larger axis sets it and the texture is resampled along the other.
+        var axisScale = TextRasterScale.Resolve(_transform, format.Font.Size * DpiScale)
+            .LimitedTo(rasterWidthPx, rasterHeightPx, MAX_TEXT_EXTENT_PX);
+        float largestScale = MathF.Max(axisScale.X, axisScale.Y);
+        var rasterScale = new TextRasterScale(largestScale, largestScale).LimitedTo(rasterWidthPx, rasterHeightPx, MAX_TEXT_EXTENT_PX);
+        float textureScale = MathF.Min(rasterScale.X, rasterScale.Y);
+        int textureWidthPx = TextRasterScale.ScaledExtent(rasterWidthPx, textureScale);
+        int textureHeightPx = TextRasterScale.ScaledExtent(rasterHeightPx, textureScale);
+        var textureInset = new TextInkInsetPx(
+            (int)Math.Round(inkInset.Left * (double)textureScale),
+            (int)Math.Round(inkInset.Top * (double)textureScale),
+            (int)Math.Round(inkInset.Right * (double)textureScale),
+            (int)Math.Round(inkInset.Bottom * (double)textureScale));
+
         // The window path shares one cache across context recreations; an offscreen pass shares the
         // one its pooled surface carries.
         var cache = _resources?.TextCache
             ?? _offscreenTextCaches.GetValue(_offscreen!, surface => new BrowserTextCache(surface.Vg));
         int imageId = cache.GetOrCreateImage(
-            text, layout, BrowserFont.CssFontFor(format.Font), rasterWidthPx, rasterHeightPx, DpiScale, color, inkInset,
+            text, layout, BrowserFont.CssFontFor(format.Font), textureWidthPx, textureHeightPx, DpiScale * textureScale, color, textureInset,
             format.LetterSpacing);
         if (imageId == 0)
         {
@@ -281,14 +295,24 @@ internal sealed partial class MewVGWin32GraphicsContext
             destY = snappedOrigin.Y;
         }
 
+        double rasterLeft = destX - inkInset.Left / DpiScale;
+        double rasterTop = destY - inkInset.Top / DpiScale;
+        if (textureScale != 1f)
+        {
+            // Text rasterized at its final size only stays sharp if its texels land on device pixels.
+            var snappedRaster = RenderingUtil.SnapTextOriginToDevice(new Point(rasterLeft, rasterTop), _transform, DpiScale);
+            rasterLeft = snappedRaster.X;
+            rasterTop = snappedRaster.Y;
+        }
+
         DrawImagePattern(
             imageId,
-            new Rect(destX - inkInset.Left / DpiScale, destY - inkInset.Top / DpiScale,
-                rasterWidthPx / DpiScale, rasterHeightPx / DpiScale),
+            new Rect(rasterLeft, rasterTop,
+                textureWidthPx / (DpiScale * textureScale), textureHeightPx / (DpiScale * textureScale)),
             1f,
             sourceRect: null,
-            rasterWidthPx,
-            rasterHeightPx);
+            textureWidthPx,
+            textureHeightPx);
     }
 
     public override void DrawImage(IImage image, Point location)
