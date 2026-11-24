@@ -56,16 +56,20 @@ internal sealed class MewVGGlyphAtlas : IDisposable
     private long _largeBytes;
     // Counts frames; a block used during the current one is never emptied before the frame is flushed.
     private long _frame;
+    private readonly MewVGImageFlags _filter;
     private bool _disposed;
 
-    public MewVGGlyphAtlas(MewVGContext vg)
+    /// <param name="vg">The context owning the atlas images.</param>
+    /// <param name="linear">Samples glyphs smoothly, for text that does not land texel-on-pixel.</param>
+    public MewVGGlyphAtlas(MewVGContext vg, bool linear = false)
     {
         _vg = vg;
+        _filter = linear ? MewVGImageFlags.None : MewVGImageFlags.Nearest;
     }
 
-    public bool TryGet(object font, uint glyphId, out MewVGAtlasGlyph glyph)
+    public bool TryGet(object font, uint glyphId, out MewVGAtlasGlyph glyph, TextRasterScale scale = default)
     {
-        if (!_glyphs.TryGetValue(new GlyphKey(font, glyphId), out glyph))
+        if (!_glyphs.TryGetValue(new GlyphKey(font, glyphId, scale), out glyph))
         {
             return false;
         }
@@ -96,13 +100,13 @@ internal sealed class MewVGGlyphAtlas : IDisposable
 
     /// <summary>Adds 8-bit coverage with its rows tightly packed; false when no texture can hold it.</summary>
     public bool TryAddCoverage(object font, uint glyphId, ReadOnlySpan<byte> coverage, int width, int height, out MewVGAtlasGlyph glyph,
-        int left = 0, int top = 0)
-        => TryAdd(_coverage, new GlyphKey(font, glyphId), coverage, width, height, left, top, out glyph);
+        int left = 0, int top = 0, TextRasterScale scale = default)
+        => TryAdd(_coverage, new GlyphKey(font, glyphId, scale), coverage, width, height, left, top, out glyph);
 
     /// <summary>Adds premultiplied BGRA pixels with their rows tightly packed; false when no texture can hold them.</summary>
     public bool TryAddColor(object font, uint glyphId, ReadOnlySpan<byte> bgra, int width, int height, out MewVGAtlasGlyph glyph,
-        int left = 0, int top = 0)
-        => TryAdd(_color, new GlyphKey(font, glyphId), bgra, width, height, left, top, out glyph);
+        int left = 0, int top = 0, TextRasterScale scale = default)
+        => TryAdd(_color, new GlyphKey(font, glyphId, scale), bgra, width, height, left, top, out glyph);
 
     /// <summary>Uploads the rows of every block written since the last call; called before each flush of draws.</summary>
     public void FlushUploads()
@@ -307,8 +311,8 @@ internal sealed class MewVGGlyphAtlas : IDisposable
     {
         // Rows are uploaded before anything samples them, so the image starts without contents.
         int imageId = color
-            ? _vg.CreateImageRGBA(width, height, MewVGImageFlags.Nearest | MewVGImageFlags.Premultiplied, [])
-            : _vg.CreateImageAlpha(width, height, MewVGImageFlags.Nearest, []);
+            ? _vg.CreateImageRGBA(width, height, _filter | MewVGImageFlags.Premultiplied, [])
+            : _vg.CreateImageAlpha(width, height, _filter, []);
         if (imageId == 0)
         {
             return null;
@@ -410,7 +414,7 @@ internal sealed class MewVGGlyphAtlas : IDisposable
     private static int ShelfHeight(int glyphHeight)
         => (glyphHeight + SHELF_HEIGHT_STEP - 1) / SHELF_HEIGHT_STEP * SHELF_HEIGHT_STEP;
 
-    private readonly record struct GlyphKey(object Font, uint GlyphId);
+    private readonly record struct GlyphKey(object Font, uint GlyphId, TextRasterScale Scale);
 
     /// <summary>The pages of one pixel format and the size of their blocks.</summary>
     private sealed class PageKind(bool color, int pageWidth, int pageHeight, int plotWidth, int plotHeight)

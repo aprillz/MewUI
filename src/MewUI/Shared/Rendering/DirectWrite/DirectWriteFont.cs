@@ -381,7 +381,7 @@ internal sealed unsafe partial class DirectWriteFont : FontBase, IGlyphOutlineFo
             _dwriteFactoryHandle, this, text, request.WidthPx, request.HeightPx, request.Color,
             request.HorizontalAlignment, request.VerticalAlignment, request.Wrapping, request.Trimming,
             request.DpiScale > 0 ? (float)request.DpiScale : 1f, request.Buffer, request.InkInset,
-            request.LetterSpacing);
+            request.LetterSpacing, request.RasterScale);
         return true;
     }
 

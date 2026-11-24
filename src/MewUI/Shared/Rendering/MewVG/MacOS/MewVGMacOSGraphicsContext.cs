@@ -724,11 +724,20 @@ internal sealed partial class MewVGMacOSGraphicsContext
         drawX -= inkLeft;
         drawY -= inkTop;
 
+        var rasterScale = TextRasterScale.Resolve(_transform, ct.Size * DpiScale);
+        if (!rasterScale.IsIdentity)
+        {
+            // Glyphs rasterized at their final size only stay sharp if their texels land on device pixels.
+            var snappedRaster = RenderingUtil.SnapTextOriginToDevice(new Point(drawX, drawY), _transform, DpiScale);
+            drawX = snappedRaster.X;
+            drawY = snappedRaster.Y;
+        }
+
         uint dpi = (uint)Math.Round(DpiScale * 96.0);
         // Text that changes every frame is laid out and drawn without being kept.
         bool transient = ReferenceEquals(owner, Aprillz.MewUI.Text.TransientText.Owner);
         var run = _textCache.GetOrLayout(ct, text, widthPx, heightPx, dpi, format.HorizontalAlignment, format.Wrapping,
-            format.Trimming, inkInset, format.LetterSpacing * DpiScale, keep: !transient);
+            format.Trimming, inkInset, format.LetterSpacing * DpiScale, rasterScale, NeedsLinearTextFilter(rasterScale), keep: !transient);
         if (run == null)
         {
             return;
@@ -762,7 +771,7 @@ internal sealed partial class MewVGMacOSGraphicsContext
                 rectH = maxBottom - rectY;
         }
 
-        DrawGlyphQuads(run.Quads, run.Segments, drawX, drawY, color, new Rect(rectX, rectY, rectW, rectH));
+        DrawGlyphQuads(run.Quads, run.Segments, drawX, drawY, color, rasterScale, new Rect(rectX, rectY, rectW, rectH));
     }
 
     #endregion

@@ -266,6 +266,17 @@ internal sealed partial class MewVGX11GraphicsContext
             drawX = snappedOrigin.X - insetLeftDip;
             drawY = snappedOrigin.Y - insetTopDip;
         }
+
+        var rasterScale = TextRasterScale.Resolve(_transform, ftFont.PixelHeight);
+        if (!rasterScale.IsIdentity)
+        {
+            // Glyphs rasterized at their final size only stay sharp if their texels land on device pixels.
+            var snappedRaster = RenderingUtil.SnapTextOriginToDevice(new Point(drawX, drawY), _transform, DpiScale);
+            drawX = snappedRaster.X;
+            drawY = snappedRaster.Y;
+        }
+
+        bool linear = NeedsLinearTextFilter(rasterScale);
         int letterSpacingPx = FreeTypeText.ToLetterSpacingPx(format.LetterSpacing, DpiScale);
 
         // The colour is applied when the quads are drawn, so one layout serves a text in every colour.
@@ -283,17 +294,17 @@ internal sealed partial class MewVGX11GraphicsContext
             (int)format.Trimming,
             inkInset.Left,
             inkInset.Top,
-            letterSpacingPx));
+            letterSpacingPx), linear, rasterScale);
 
         if (!_transientText && _textCache.TryGetGlyphRun(key, text, out var cached))
         {
-            DrawGlyphQuads(cached.Quads, cached.Segments, drawX, drawY, color);
+            DrawGlyphQuads(cached.Quads, cached.Segments, drawX, drawY, color, rasterScale);
             return;
         }
 
-        var atlas = _textCache.GlyphAtlas;
+        var atlas = _textCache.GlyphAtlasFor(linear);
         _glyphTarget ??= new FreeTypeAtlasGlyphTarget(_glyphRunBuilder);
-        _glyphTarget.Begin(atlas, widthPx, heightPx);
+        _glyphTarget.Begin(atlas, widthPx, heightPx, rasterScale);
         FreeTypeText.Layout(
             text,
             ftFont,
@@ -310,13 +321,13 @@ internal sealed partial class MewVGX11GraphicsContext
 
         if (_transientText)
         {
-            DrawGlyphQuads(_glyphRunBuilder.Quads, _glyphRunBuilder.Segments, drawX, drawY, color);
+            DrawGlyphQuads(_glyphRunBuilder.Quads, _glyphRunBuilder.Segments, drawX, drawY, color, rasterScale);
         }
         else
         {
             var run = _glyphRunBuilder.ToRun();
             _textCache.StoreGlyphRun(key, text, run);
-            DrawGlyphQuads(run.Quads, run.Segments, drawX, drawY, color);
+            DrawGlyphQuads(run.Quads, run.Segments, drawX, drawY, color, rasterScale);
         }
     }
 
@@ -327,19 +338,66 @@ internal sealed partial class MewVGX11GraphicsContext
     private sealed class FreeTypeAtlasGlyphTarget(MewVGGlyphRunBuilder builder) : IFreeTypeGlyphTarget
     {
         private MewVGGlyphAtlas _atlas = null!;
+        private TextRasterScale _rasterScale = TextRasterScale.Identity;
         private int _widthPx;
         private int _heightPx;
 
-        public void Begin(MewVGGlyphAtlas atlas, int widthPx, int heightPx)
+        public void Begin(MewVGGlyphAtlas atlas, int widthPx, int heightPx, TextRasterScale rasterScale)
         {
             _atlas = atlas;
-            _widthPx = widthPx;
-            _heightPx = heightPx;
+            _rasterScale = rasterScale;
+            _widthPx = TextRasterScale.ScaledExtent(widthPx, rasterScale.X);
+            _heightPx = TextRasterScale.ScaledExtent(heightPx, rasterScale.Y);
             builder.Reset();
+        }
+
+        /// <summary>
+        /// Places a glyph rendered at the raster scale. The layout's pen stays where the unscaled text put it, so wrapping
+        /// and advances do not change with the scale; only the glyph's own pixels are rendered larger.
+        /// </summary>
+        private void CoverageScaled(FreeTypeFaceCache.FaceEntry face, uint glyphId, in FreeTypeFaceCache.FaceEntry.CoverageGlyph glyph, int left, int top, double scale)
+        {
+            int penX = (int)Math.Round((left - (int)(glyph.Left * scale)) * (double)_rasterScale.X);
+            int baseY = (int)Math.Round((top + (int)(glyph.Top * scale)) * (double)_rasterScale.Y);
+            if (!_atlas.TryGet(face, glyphId, out var atlasGlyph, _rasterScale))
+            {
+                bool added;
+                if (face.IsScalable)
+                {
+                    if (!FreeTypeText.TryRenderScaledCoverage(face, glyphId, _rasterScale, out var rendered) || rendered.Width <= 0)
+                    {
+                        return;
+                    }
+
+                    added = _atlas.TryAddCoverage(face, glyphId, rendered.Coverage, rendered.Width, rendered.Rows, out atlasGlyph,
+                        rendered.Left, -rendered.Top, _rasterScale);
+                }
+                else
+                {
+                    // A bitmap face has no larger form, so its strike is what gets enlarged.
+                    added = _atlas.TryAddCoverage(face, glyphId, glyph.Coverage, glyph.Width, glyph.Rows, out atlasGlyph,
+                        (int)Math.Round(glyph.Left * scale * _rasterScale.X), -(int)Math.Round(glyph.Top * scale * _rasterScale.Y), _rasterScale);
+                }
+
+                if (!added)
+                {
+                    return;
+                }
+            }
+
+            int widthPx = face.IsScalable ? atlasGlyph.Width : Math.Max(1, (int)Math.Round(glyph.Width * scale * _rasterScale.X));
+            int heightPx = face.IsScalable ? atlasGlyph.Height : Math.Max(1, (int)Math.Round(glyph.Rows * scale * _rasterScale.Y));
+            Add(atlasGlyph, penX + atlasGlyph.Left, baseY + atlasGlyph.Top, widthPx, heightPx);
         }
 
         public void Coverage(FreeTypeFaceCache.FaceEntry face, uint glyphId, in FreeTypeFaceCache.FaceEntry.CoverageGlyph glyph, int left, int top, double scale)
         {
+            if (!_rasterScale.IsIdentity)
+            {
+                CoverageScaled(face, glyphId, glyph, left, top, scale);
+                return;
+            }
+
             if (!_atlas.TryGet(face, glyphId, out var atlasGlyph)
                 && !_atlas.TryAddCoverage(face, glyphId, glyph.Coverage, glyph.Width, glyph.Rows, out atlasGlyph))
             {
@@ -351,6 +409,22 @@ internal sealed partial class MewVGX11GraphicsContext
 
         public void Color(FreeTypeFaceCache.FaceEntry face, uint glyphId, in FreeTypeFaceCache.FaceEntry.ScaledBitmap bitmap, int left, int top)
         {
+            if (!_rasterScale.IsIdentity)
+            {
+                int penX = (int)Math.Round((left - bitmap.Left) * (double)_rasterScale.X);
+                int baseY = (int)Math.Round((top + bitmap.Top) * (double)_rasterScale.Y);
+                if (!_atlas.TryGet(face, glyphId, out var scaledGlyph, _rasterScale)
+                    && (!FreeTypeText.TryRenderScaledColor(face, glyphId, _rasterScale, out var rendered)
+                        || !_atlas.TryAddColor(face, glyphId, rendered.Bgra, rendered.Width, rendered.Height, out scaledGlyph,
+                            rendered.Left, -rendered.Top, _rasterScale)))
+                {
+                    return;
+                }
+
+                Add(scaledGlyph, penX + scaledGlyph.Left, baseY + scaledGlyph.Top, scaledGlyph.Width, scaledGlyph.Height);
+                return;
+            }
+
             if (!_atlas.TryGet(face, glyphId, out var atlasGlyph)
                 && !_atlas.TryAddColor(face, glyphId, bitmap.Bgra, bitmap.Width, bitmap.Height, out atlasGlyph))
             {

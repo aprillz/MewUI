@@ -890,61 +890,93 @@ internal static unsafe class FreeTypeText
     /// <summary>Renders a glyph through FreeType and keeps its coverage on the face; false when FreeType cannot load or render it.</summary>
     private static bool TryRenderCoverage(FreeTypeFaceCache.FaceEntry face, uint glyphId, out FreeTypeFaceCache.FaceEntry.CoverageGlyph glyph)
     {
-        glyph = default;
-        int flags = FreeTypeLoad.FT_LOAD_DEFAULT | FreeTypeLoad.FT_LOAD_TARGET_LIGHT;
         lock (face.SyncRoot)
         {
-            if (FT.FT_Load_Glyph(face.Face, glyphId, flags) != 0)
+            if (!TryRasterizeCoverage(face, glyphId, out glyph))
             {
                 return false;
             }
 
-            var slotPtr = face.GetGlyphSlotPointer();
-            if (slotPtr == 0 || FT.FT_Get_Glyph(slotPtr, out var glyphPtr) != 0 || glyphPtr == 0)
+            face.CacheCoverage(glyphId, glyph);
+            return true;
+        }
+    }
+
+    /// <summary>Renders an outline glyph enlarged by <paramref name="scale"/>; the result is not kept on the face, whose size stays as it was.</summary>
+    internal static bool TryRenderScaledCoverage(FreeTypeFaceCache.FaceEntry face, uint glyphId, TextRasterScale scale, out FreeTypeFaceCache.FaceEntry.CoverageGlyph glyph)
+    {
+        glyph = default;
+        lock (face.SyncRoot)
+        {
+            if (!face.TrySetScaledSize(scale))
             {
                 return false;
             }
 
-            nint bmpGlyphPtr = glyphPtr;
             try
             {
-                if (FT.FT_Glyph_To_Bitmap(ref bmpGlyphPtr, FreeTypeRenderMode.FT_RENDER_MODE_NORMAL, origin: 0, destroy: false) != 0 || bmpGlyphPtr == 0)
-                {
-                    return false;
-                }
-
-                var bmpGlyph = Marshal.PtrToStructure<FT_BitmapGlyphRec>(bmpGlyphPtr);
-                var bitmap = bmpGlyph.bitmap;
-                int width = (int)bitmap.width;
-                int rows = (int)bitmap.rows;
-
-                // Only grey coverage is drawn; any other bitmap draws nothing, as before, and is kept as empty.
-                if (bitmap.pixel_mode != 2 || bitmap.pitch == 0 || bitmap.buffer == null || width <= 0 || rows <= 0)
-                {
-                    glyph = new FreeTypeFaceCache.FaceEntry.CoverageGlyph([], 0, 0, 0, 0);
-                    face.CacheCoverage(glyphId, glyph);
-                    return true;
-                }
-
-                var coverage = new byte[width * rows];
-                for (int row = 0; row < rows; row++)
-                {
-                    new ReadOnlySpan<byte>(bitmap.buffer + (row * bitmap.pitch), width).CopyTo(coverage.AsSpan(row * width, width));
-                }
-
-                glyph = new FreeTypeFaceCache.FaceEntry.CoverageGlyph(coverage, width, rows, bmpGlyph.left, bmpGlyph.top);
-                face.CacheCoverage(glyphId, glyph);
-                return true;
+                return TryRasterizeCoverage(face, glyphId, out glyph);
             }
             finally
             {
-                if (bmpGlyphPtr != 0 && bmpGlyphPtr != glyphPtr)
-                {
-                    FT.FT_Done_Glyph(bmpGlyphPtr);
-                }
-
-                FT.FT_Done_Glyph(glyphPtr);
+                face.RestoreSize();
             }
+        }
+    }
+
+    /// <summary>Renders a glyph at the face's current size; called under the face's lock.</summary>
+    private static bool TryRasterizeCoverage(FreeTypeFaceCache.FaceEntry face, uint glyphId, out FreeTypeFaceCache.FaceEntry.CoverageGlyph glyph)
+    {
+        glyph = default;
+        int flags = FreeTypeLoad.FT_LOAD_DEFAULT | FreeTypeLoad.FT_LOAD_TARGET_LIGHT;
+        if (FT.FT_Load_Glyph(face.Face, glyphId, flags) != 0)
+        {
+            return false;
+        }
+
+        var slotPtr = face.GetGlyphSlotPointer();
+        if (slotPtr == 0 || FT.FT_Get_Glyph(slotPtr, out var glyphPtr) != 0 || glyphPtr == 0)
+        {
+            return false;
+        }
+
+        nint bmpGlyphPtr = glyphPtr;
+        try
+        {
+            if (FT.FT_Glyph_To_Bitmap(ref bmpGlyphPtr, FreeTypeRenderMode.FT_RENDER_MODE_NORMAL, origin: 0, destroy: false) != 0 || bmpGlyphPtr == 0)
+            {
+                return false;
+            }
+
+            var bmpGlyph = Marshal.PtrToStructure<FT_BitmapGlyphRec>(bmpGlyphPtr);
+            var bitmap = bmpGlyph.bitmap;
+            int width = (int)bitmap.width;
+            int rows = (int)bitmap.rows;
+
+            // Only grey coverage is drawn; any other bitmap draws nothing, as before, and is kept as empty.
+            if (bitmap.pixel_mode != 2 || bitmap.pitch == 0 || bitmap.buffer == null || width <= 0 || rows <= 0)
+            {
+                glyph = new FreeTypeFaceCache.FaceEntry.CoverageGlyph([], 0, 0, 0, 0);
+                return true;
+            }
+
+            var coverage = new byte[width * rows];
+            for (int row = 0; row < rows; row++)
+            {
+                new ReadOnlySpan<byte>(bitmap.buffer + (row * bitmap.pitch), width).CopyTo(coverage.AsSpan(row * width, width));
+            }
+
+            glyph = new FreeTypeFaceCache.FaceEntry.CoverageGlyph(coverage, width, rows, bmpGlyph.left, bmpGlyph.top);
+            return true;
+        }
+        finally
+        {
+            if (bmpGlyphPtr != 0 && bmpGlyphPtr != glyphPtr)
+            {
+                FT.FT_Done_Glyph(bmpGlyphPtr);
+            }
+
+            FT.FT_Done_Glyph(glyphPtr);
         }
     }
 
@@ -1110,8 +1142,6 @@ internal static unsafe class FreeTypeText
             return true;
         }
 
-        bitmap = default;
-        int flags = FreeTypeLoad.FT_LOAD_DEFAULT | FreeTypeLoad.FT_LOAD_TARGET_LIGHT | FreeTypeLoad.FT_LOAD_COLOR;
         lock (face.SyncRoot)
         {
             // Re-check under lock (another thread may have populated the cache).
@@ -1122,42 +1152,78 @@ internal static unsafe class FreeTypeText
                 return true;
             }
 
-            if (FT.FT_Load_Glyph(face.Face, glyphId, flags) != 0) return false;
+            if (!TryRasterizeColor(face, glyphId, face.BitmapScale, face.BitmapScale, out bitmap))
+            {
+                return false;
+            }
 
-            var slotPtr = face.GetGlyphSlotPointer();
-            if (slotPtr == 0) return false;
-            if (FT.FT_Get_Glyph(slotPtr, out var glyphPtr) != 0 || glyphPtr == 0) return false;
+            face.CacheScaledBitmap(glyphId, bitmap);
+            return true;
+        }
+    }
 
-            nint bmpGlyphPtr = glyphPtr;
+    /// <summary>
+    /// Renders a colour glyph enlarged by <paramref name="scale"/>: an outline face at that size, a bitmap face from its
+    /// strike. The result is not kept on the face, whose size stays as it was.
+    /// </summary>
+    internal static bool TryRenderScaledColor(FreeTypeFaceCache.FaceEntry face, uint glyphId, TextRasterScale scale, out FreeTypeFaceCache.FaceEntry.ScaledBitmap bitmap)
+    {
+        lock (face.SyncRoot)
+        {
+            if (!face.TrySetScaledSize(scale))
+            {
+                return TryRasterizeColor(face, glyphId, face.BitmapScale * scale.X, face.BitmapScale * scale.Y, out bitmap);
+            }
+
             try
             {
-                if (FT.FT_Glyph_To_Bitmap(ref bmpGlyphPtr, FreeTypeRenderMode.FT_RENDER_MODE_NORMAL, origin: 0, destroy: false) != 0 || bmpGlyphPtr == 0)
-                    return false;
-
-                var bmpGlyph = Marshal.PtrToStructure<FT_BitmapGlyphRec>(bmpGlyphPtr);
-                double scale = face.BitmapScale;
-                int srcW = (int)bmpGlyph.bitmap.width;
-                int srcH = (int)bmpGlyph.bitmap.rows;
-                int left = (int)(bmpGlyph.left * scale);
-                int top = (int)(bmpGlyph.top * scale);
-
-                if (srcW <= 0 || srcH <= 0 || bmpGlyph.bitmap.buffer == null)
-                    return false;
-
-                int outW = Math.Max(1, (int)(srcW * scale));
-                int outH = Math.Max(1, (int)(srcH * scale));
-                byte[] scaled = ScaleColorBitmap(bmpGlyph.bitmap, srcW, srcH, outW, outH);
-
-                bitmap = new FreeTypeFaceCache.FaceEntry.ScaledBitmap(scaled, outW, outH, left, top);
-                face.CacheScaledBitmap(glyphId, bitmap);
-                return true;
+                return TryRasterizeColor(face, glyphId, 1.0, 1.0, out bitmap);
             }
             finally
             {
-                if (bmpGlyphPtr != 0 && bmpGlyphPtr != glyphPtr)
-                    FT.FT_Done_Glyph(bmpGlyphPtr);
-                FT.FT_Done_Glyph(glyphPtr);
+                face.RestoreSize();
             }
+        }
+    }
+
+    /// <summary>Renders a colour glyph at the face's current size and resamples it; called under the face's lock.</summary>
+    private static bool TryRasterizeColor(FreeTypeFaceCache.FaceEntry face, uint glyphId, double scaleX, double scaleY, out FreeTypeFaceCache.FaceEntry.ScaledBitmap bitmap)
+    {
+        bitmap = default;
+        int flags = FreeTypeLoad.FT_LOAD_DEFAULT | FreeTypeLoad.FT_LOAD_TARGET_LIGHT | FreeTypeLoad.FT_LOAD_COLOR;
+        if (FT.FT_Load_Glyph(face.Face, glyphId, flags) != 0) return false;
+
+        var slotPtr = face.GetGlyphSlotPointer();
+        if (slotPtr == 0) return false;
+        if (FT.FT_Get_Glyph(slotPtr, out var glyphPtr) != 0 || glyphPtr == 0) return false;
+
+        nint bmpGlyphPtr = glyphPtr;
+        try
+        {
+            if (FT.FT_Glyph_To_Bitmap(ref bmpGlyphPtr, FreeTypeRenderMode.FT_RENDER_MODE_NORMAL, origin: 0, destroy: false) != 0 || bmpGlyphPtr == 0)
+                return false;
+
+            var bmpGlyph = Marshal.PtrToStructure<FT_BitmapGlyphRec>(bmpGlyphPtr);
+            int srcW = (int)bmpGlyph.bitmap.width;
+            int srcH = (int)bmpGlyph.bitmap.rows;
+            int left = (int)(bmpGlyph.left * scaleX);
+            int top = (int)(bmpGlyph.top * scaleY);
+
+            if (srcW <= 0 || srcH <= 0 || bmpGlyph.bitmap.buffer == null)
+                return false;
+
+            int outW = Math.Max(1, (int)(srcW * scaleX));
+            int outH = Math.Max(1, (int)(srcH * scaleY));
+            byte[] scaled = ScaleColorBitmap(bmpGlyph.bitmap, srcW, srcH, outW, outH);
+
+            bitmap = new FreeTypeFaceCache.FaceEntry.ScaledBitmap(scaled, outW, outH, left, top);
+            return true;
+        }
+        finally
+        {
+            if (bmpGlyphPtr != 0 && bmpGlyphPtr != glyphPtr)
+                FT.FT_Done_Glyph(bmpGlyphPtr);
+            FT.FT_Done_Glyph(glyphPtr);
         }
     }
 

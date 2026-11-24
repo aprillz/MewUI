@@ -41,6 +41,31 @@ internal static unsafe class DWriteGlyphRunAnalysis
         }
     }
 
+    /// <summary>The same factory call with a transform applied to the glyphs after their scale.</summary>
+    public static int Create(
+        IDWriteFactory* factory,
+        in DWRITE_GLYPH_RUN glyphRun,
+        float pixelsPerDip,
+        in DWRITE_MATRIX transform,
+        DWRITE_RENDERING_MODE renderingMode,
+        DWRITE_MEASURING_MODE measuringMode,
+        float baselineOriginX,
+        float baselineOriginY,
+        out nint analysis)
+    {
+        nint result = 0;
+        fixed (DWRITE_GLYPH_RUN* run = &glyphRun)
+        fixed (DWRITE_MATRIX* matrix = &transform)
+        {
+            var fn = (delegate* unmanaged[Stdcall]<IDWriteFactory*, DWRITE_GLYPH_RUN*, float, void*,
+                DWRITE_RENDERING_MODE, DWRITE_MEASURING_MODE, float, float, nint*, int>)factory->lpVtbl[23];
+            int hr = fn(factory, run, pixelsPerDip, matrix, renderingMode, measuringMode,
+                baselineOriginX, baselineOriginY, &result);
+            analysis = result;
+            return hr;
+        }
+    }
+
     /// <summary>
     /// IDWriteGlyphRunAnalysis::GetAlphaTextureBounds (vtable index 3). Returns an empty rectangle
     /// when the texture type does not match the rendering mode the analysis was created with.
