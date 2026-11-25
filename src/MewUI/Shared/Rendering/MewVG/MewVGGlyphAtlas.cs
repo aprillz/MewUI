@@ -40,7 +40,7 @@ internal sealed class MewVGGlyphAtlas : IDisposable
     // Bytes of glyphs too large for a block, each on an image of its own, kept past the frame that drew them.
     private const long LARGE_GLYPH_BUDGET = 4L * 1024 * 1024;
     // Empty texels around every glyph, so a sample at a glyph's edge never reads its neighbour.
-    private const int GLYPH_PADDING = 1;
+    internal const int GLYPH_PADDING = 1;
     // Shelf heights are rounded up to this, so glyphs of nearly the same height share a shelf.
     private const int SHELF_HEIGHT_STEP = 4;
 
@@ -64,8 +64,12 @@ internal sealed class MewVGGlyphAtlas : IDisposable
     public MewVGGlyphAtlas(MewVGContext vg, bool linear = false)
     {
         _vg = vg;
+        IsLinear = linear;
         _filter = linear ? MewVGImageFlags.None : MewVGImageFlags.Nearest;
     }
+
+    /// <summary>Whether glyphs are sampled smoothly, for text that does not land texel-on-pixel.</summary>
+    public bool IsLinear { get; }
 
     public bool TryGet(object font, uint glyphId, out MewVGAtlasGlyph glyph, TextRasterScale scale = default)
     {
@@ -692,6 +696,39 @@ internal sealed class MewVGGlyphRunBuilder
         }
 
         _quads.Add(quad);
+    }
+
+    /// <summary>
+    /// Adds the part of <paramref name="glyph"/>, drawn at (<paramref name="left"/>, <paramref name="top"/>) over
+    /// <paramref name="width"/> by <paramref name="height"/> raster pixels, that lies in a raster of
+    /// <paramref name="rasterWidth"/> by <paramref name="rasterHeight"/>. A glyph sampled smoothly at its own size takes
+    /// the empty texels around it too, so its outer pixels fade into them instead of being cut at the quad's edge.
+    /// </summary>
+    public void AddPlaced(in MewVGAtlasGlyph glyph, int left, int top, int width, int height, int rasterWidth, int rasterHeight,
+        bool linear)
+    {
+        int border = linear && width == glyph.Width && height == glyph.Height ? MewVGGlyphAtlas.GLYPH_PADDING : 0;
+        int right = Math.Min(left + width + border, rasterWidth);
+        int bottom = Math.Min(top + height + border, rasterHeight);
+        int clippedLeft = Math.Max(left - border, 0);
+        int clippedTop = Math.Max(top - border, 0);
+        if (right <= clippedLeft || bottom <= clippedTop)
+        {
+            return;
+        }
+
+        // Texels per raster pixel: one, except for a bitmap font drawn at another size.
+        float sourceScaleX = (float)glyph.Width / width;
+        float sourceScaleY = (float)glyph.Height / height;
+        Add(glyph, new MewVGImageQuad(
+            clippedLeft,
+            clippedTop,
+            right - clippedLeft,
+            bottom - clippedTop,
+            glyph.X + ((clippedLeft - left) * sourceScaleX),
+            glyph.Y + ((clippedTop - top) * sourceScaleY),
+            (right - clippedLeft) * sourceScaleX,
+            (bottom - clippedTop) * sourceScaleY));
     }
 
     public ReadOnlySpan<MewVGImageQuad> Quads => CollectionsMarshal.AsSpan(_quads);

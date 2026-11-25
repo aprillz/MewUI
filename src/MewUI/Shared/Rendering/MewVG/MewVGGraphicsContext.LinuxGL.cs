@@ -435,29 +435,7 @@ internal sealed partial class MewVGX11GraphicsContext
         }
 
         private void Add(in MewVGAtlasGlyph glyph, int left, int top, int width, int height)
-        {
-            int right = Math.Min(left + width, _widthPx);
-            int bottom = Math.Min(top + height, _heightPx);
-            int clippedLeft = Math.Max(left, 0);
-            int clippedTop = Math.Max(top, 0);
-            if (right <= clippedLeft || bottom <= clippedTop)
-            {
-                return;
-            }
-
-            // Texels per raster pixel: one, except for a bitmap font drawn at another size.
-            float sourceScaleX = (float)glyph.Width / width;
-            float sourceScaleY = (float)glyph.Height / height;
-            builder.Add(glyph, new MewVGImageQuad(
-                clippedLeft,
-                clippedTop,
-                right - clippedLeft,
-                bottom - clippedTop,
-                glyph.X + ((clippedLeft - left) * sourceScaleX),
-                glyph.Y + ((clippedTop - top) * sourceScaleY),
-                (right - clippedLeft) * sourceScaleX,
-                (bottom - clippedTop) * sourceScaleY));
-        }
+            => builder.AddPlaced(glyph, left, top, width, height, _widthPx, _heightPx, _atlas.IsLinear);
     }
 
     #endregion
