@@ -9,7 +9,7 @@ namespace Aprillz.MewUI.Rendering.DirectWrite;
 /// Rasterizes a text box into a straight-alpha BGRA bitmap through DirectWrite's software glyph
 /// rasterizer. Needs no device context, render target or window.
 /// </summary>
-internal static unsafe class DirectWriteTextRasterizer
+internal static unsafe partial class DirectWriteTextRasterizer
 {
     private static readonly byte[] _emptyPixel = new byte[4];
 

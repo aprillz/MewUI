@@ -1,6 +1,7 @@
 using System.Numerics;
 
 using Aprillz.MewUI.Native;
+using Aprillz.MewUI.Rendering.DirectWrite;
 using Aprillz.MewUI.Rendering.Gdi;
 using Aprillz.MewUI.Rendering.OpenGL;
 using Aprillz.MewUI.Text;
@@ -15,6 +16,8 @@ internal sealed partial class MewVGWin32GraphicsContext
     private readonly MewVGTextCache _textCache;
     private readonly Action<GpuInteropInvalidatedEventArgs>? _gpuInteropInvalidated;
     private readonly HashSet<GpuDeviceIdentity> _reportedExternalMismatches = new();
+    private readonly MewVGGlyphRunBuilder _glyphRunBuilder = new();
+    private MewVGDirectWriteGlyphTarget? _glyphTarget;
     private GdiMeasurementContext? _measureContext;
 
     private MewVGWin32GraphicsContext(
@@ -125,6 +128,7 @@ internal sealed partial class MewVGWin32GraphicsContext
             _frameSession.BindFrameTarget();
             GL.Viewport(0, 0, _viewportWidthPx, _viewportHeightPx);
 
+            FlushGlyphUploads();
             _vg.EndFrame();
 
             _frameSession.EndFrame();
@@ -135,6 +139,8 @@ internal sealed partial class MewVGWin32GraphicsContext
             throw;
         }
     }
+
+    partial void FlushGlyphUploads() => _textCache.FlushGlyphUploads();
 
     private static int GetSwapInterval()
     {
@@ -375,6 +381,12 @@ internal sealed partial class MewVGWin32GraphicsContext
             widthPx, heightPx, color,
             format.HorizontalAlignment, format.VerticalAlignment,
             format.Wrapping, format.Trimming, DpiScale, inkInset, LetterSpacing: format.LetterSpacing, RasterScale: rasterScale);
+        if (format.Font is DirectWriteFont directWriteFont
+            && TryDrawGlyphRun(directWriteFont, text, key, rasterRequest, drawX, drawY, color, rasterScale))
+        {
+            return;
+        }
+
         int characterExtraPx = GdiTextAdvances.ToCharacterExtraPx(format.LetterSpacing, DpiScale);
 
         MewVGTextEntry entry;
@@ -407,6 +419,45 @@ internal sealed partial class MewVGWin32GraphicsContext
         var drawRect = new Rect(drawX, drawY, rasterWidthPx / (DpiScale * rasterScale.X), rasterHeightPx / (DpiScale * rasterScale.Y));
         var srcRect = new Rect(entry.X, entry.Y, entry.WidthPx, entry.HeightPx);
         DrawImagePattern(entry.ImageId, drawRect, alpha: 1f, sourceRect: srcRect, entry.AtlasWidthPx, entry.AtlasHeightPx);
+    }
+
+    /// <summary>
+    /// Draws a DirectWrite text as quads from the glyph atlas, kept from an earlier frame or laid out now; false when the
+    /// text cannot be laid out glyph by glyph and is rasterized whole instead.
+    /// </summary>
+    private bool TryDrawGlyphRun(DirectWriteFont font, ReadOnlySpan<char> text, MewVGTextCacheKey key,
+        in Win32TextRasterizeRequest request, double drawX, double drawY, Color color, TextRasterScale rasterScale)
+    {
+        // The colour is applied when the quads are drawn, so one layout serves a text in every colour, unless colour
+        // glyphs took the text colour in.
+        var uncoloredKey = key with { Core = key.Core with { ColorArgb = 0 } };
+        if (!_transientText
+            && (_textCache.TryGetGlyphRun(uncoloredKey, text, out var cached) || _textCache.TryGetGlyphRun(key, text, out cached)))
+        {
+            DrawGlyphQuads(cached.Quads, cached.Segments, drawX, drawY, color, rasterScale);
+            return true;
+        }
+
+        _glyphTarget ??= new MewVGDirectWriteGlyphTarget(_glyphRunBuilder);
+        _glyphTarget.Begin(_textCache.GlyphAtlasFor(key.Linear), font.FactoryHandle, (float)DpiScale,
+            request.WidthPx, request.HeightPx, rasterScale, color);
+        if (!font.TryLayoutGlyphs(text, request, _glyphTarget))
+        {
+            return false;
+        }
+
+        if (_transientText)
+        {
+            DrawGlyphQuads(_glyphRunBuilder.Quads, _glyphRunBuilder.Segments, drawX, drawY, color, rasterScale);
+        }
+        else
+        {
+            var run = _glyphRunBuilder.ToRun();
+            _textCache.StoreGlyphRun(_glyphTarget.PlacedColorGlyph ? key : uncoloredKey, text, run);
+            DrawGlyphQuads(run.Quads, run.Segments, drawX, drawY, color, rasterScale);
+        }
+
+        return true;
     }
 
     #endregion
