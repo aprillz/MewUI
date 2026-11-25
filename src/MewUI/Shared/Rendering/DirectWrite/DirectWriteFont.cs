@@ -401,6 +401,20 @@ internal sealed unsafe partial class DirectWriteFont : FontBase, IGlyphOutlineFo
             request.LetterSpacing, out coverage);
     }
 
+    /// <summary>The DirectWrite factory this font lays text out with, or zero when it has none.</summary>
+    internal nint FactoryHandle => _dwriteFactoryHandle;
+
+    /// <summary>
+    /// Lays the text out as <see cref="TryRasterize"/> does and hands its glyphs to <paramref name="target"/> instead of
+    /// drawing them; false when it cannot be laid out glyph by glyph.
+    /// </summary>
+    internal bool TryLayoutGlyphs(ReadOnlySpan<char> text, in Win32TextRasterizeRequest request, IDirectWriteGlyphTarget target)
+        => _dwriteFactoryHandle != 0 && DirectWriteTextRasterizer.LayoutGlyphs(
+            _dwriteFactoryHandle, this, text, request.WidthPx, request.HeightPx,
+            request.HorizontalAlignment, request.VerticalAlignment, request.Wrapping, request.Trimming,
+            request.DpiScale > 0 ? (float)request.DpiScale : 1f, request.InkInset, request.LetterSpacing,
+            request.RasterScale, target);
+
     public unsafe bool TryAppendGlyphOutline(PathGeometry path, char ch, Point baselineOrigin, out double advance)
     {
         advance = 0;
