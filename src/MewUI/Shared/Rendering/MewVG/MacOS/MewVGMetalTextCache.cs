@@ -269,25 +269,6 @@ internal sealed partial class MewVGMetalTextCache : IDisposable
         }
 
         private void Add(in MewVGAtlasGlyph glyph, int left, int top)
-        {
-            int right = Math.Min(left + glyph.Width, _rasterWidthPx);
-            int bottom = Math.Min(top + glyph.Height, _rasterHeightPx);
-            int clippedLeft = Math.Max(left, 0);
-            int clippedTop = Math.Max(top, 0);
-            if (right <= clippedLeft || bottom <= clippedTop)
-            {
-                return;
-            }
-
-            owner._builder.Add(glyph, new MewVGImageQuad(
-                clippedLeft,
-                clippedTop,
-                right - clippedLeft,
-                bottom - clippedTop,
-                glyph.X + (clippedLeft - left),
-                glyph.Y + (clippedTop - top),
-                right - clippedLeft,
-                bottom - clippedTop));
-        }
+            => owner._builder.AddPlaced(glyph, left, top, glyph.Width, glyph.Height, _rasterWidthPx, _rasterHeightPx, _atlas.IsLinear);
     }
 }
