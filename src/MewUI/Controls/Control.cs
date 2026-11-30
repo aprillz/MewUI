@@ -711,14 +711,14 @@ public abstract partial class Control : TextElement
             {
                 if (!_nextStyleValues.ContainsKey(pair.Key))
                 {
-                    ApplyStyleCandidate(pair.Value.Property, value: null, hasValue: false, snap);
+                    ApplyStyleCandidate(pair.Value.Property, value: null, hasValue: false, trigger: null, snap);
                 }
             }
         }
 
         foreach (var pair in _nextStyleValues)
         {
-            ApplyStyleCandidate(pair.Value.Property, pair.Value.Value, hasValue: true, snap);
+            ApplyStyleCandidate(pair.Value.Property, pair.Value.Value, hasValue: true, pair.Value.Trigger, snap);
         }
 
         (_appliedStyleValues, _nextStyleValues) = (_nextStyleValues, _appliedStyleValues);
@@ -926,7 +926,7 @@ public abstract partial class Control : TextElement
         }
     }
 
-    private void ApplyStyleCandidate(MewProperty property, object? value, bool hasValue, bool snap)
+    private void ApplyStyleCandidate(MewProperty property, object? value, bool hasValue, StateTrigger? trigger, bool snap)
     {
         object? from = PropertyStore.GetCurrentVisualValue(property.Id)
             ?? GetBindingValue(property);
@@ -935,14 +935,9 @@ public abstract partial class Control : TextElement
             : PropertyStore.ClearSource(property.Id, ValueSource.Style);
 
         if (!snap && mutation.IsEffectiveChange && from != null && mutation.NewValue != null &&
-            FindStyleTransition(property.Id) is Transition transition)
+            (trigger?.FindTransition(property.Id) ?? FindStyleTransition(property.Id)) is Transition transition)
         {
-            Animator.AnimateFromTo(
-                property,
-                from,
-                mutation.NewValue,
-                transition.Duration,
-                transition.Easing);
+            Animator.AnimateFromTo(property, from, mutation.NewValue, transition);
         }
     }
 

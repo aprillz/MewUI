@@ -7,6 +7,7 @@ namespace Aprillz.MewUI;
 public sealed class StateTrigger
 {
     private IReadOnlyList<SetterBase>? _setters;
+    private IReadOnlyList<Transition> _transitions = [];
 
     /// <summary>
     /// Gets the flags that must all be present for this trigger to match; <see cref="VisualStateFlags.None"/>
@@ -42,6 +43,20 @@ public sealed class StateTrigger
     }
 
     /// <summary>
+    /// Gets the transitions used when a property changes to a value this trigger sets, in place of the ones
+    /// in <see cref="Style.Transitions"/>.
+    /// </summary>
+    /// <remarks>
+    /// The state being entered decides: a press animates with the pressed trigger's transition, and the release
+    /// animates with whatever sets the value then, usually the style itself.
+    /// </remarks>
+    public IReadOnlyList<Transition> Transitions
+    {
+        get => _transitions;
+        init => _transitions = value ?? throw new ArgumentNullException(nameof(value));
+    }
+
+    /// <summary>
     /// Returns whether this trigger matches the given flags and control-defined state bits.
     /// </summary>
     public bool Matches(VisualStateFlags flags, uint customFlags = 0)
@@ -58,6 +73,26 @@ public sealed class StateTrigger
         var snapshot = _setters.ToArray();
         _setters = snapshot;
         return snapshot;
+    }
+
+    internal Transition[] SnapshotTransitions()
+    {
+        var snapshot = _transitions.ToArray();
+        _transitions = snapshot;
+        return snapshot;
+    }
+
+    internal Transition? FindTransition(int propertyId)
+    {
+        for (int i = _transitions.Count - 1; i >= 0; i--)
+        {
+            if (_transitions[i].Property.Id == propertyId)
+            {
+                return _transitions[i];
+            }
+        }
+
+        return null;
     }
 }
 

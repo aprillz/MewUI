@@ -2,7 +2,7 @@ namespace Aprillz.MewUI;
 
 /// <summary>
 /// Declares that a property animates when its style-resolved value changes, attached through
-/// <see cref="Style.Transitions"/>.
+/// <see cref="Style.Transitions"/> or, for the values one state sets, <see cref="StateTrigger.Transitions"/>.
 /// </summary>
 public sealed class Transition
 {
@@ -14,6 +14,23 @@ public sealed class Transition
 
     /// <summary>Gets the easing function.</summary>
     public Func<double, double> Easing { get; }
+
+    /// <summary>
+    /// Gets the time the old value stays before the animation starts; the default is zero.
+    /// </summary>
+    public TimeSpan Delay
+    {
+        get;
+        init
+        {
+            if (value < TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Transition delay must not be negative.");
+            }
+
+            field = value;
+        }
+    }
 
     /// <summary>
     /// Creates a transition for <paramref name="property"/>; throws <see cref="ArgumentOutOfRangeException"/>

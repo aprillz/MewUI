@@ -27,9 +27,11 @@ internal sealed class PropertyAnimator
     /// clearing a higher source). Only the overlay animates; the base is not re-set, and on
     /// completion the overlay clears back to the revealed base.
     /// </summary>
-    internal void AnimateFromTo(MewProperty property, object from, object to, TimeSpan duration, Func<double, double> easing)
+    internal void AnimateFromTo(MewProperty property, object from, object to, Transition transition)
     {
         int id = property.Id;
+        var duration = transition.Delay + transition.Duration;
+        var easing = DelayedEasing(transition);
 
         if (Equals(from, to) || !TypeLerp.CanLerp(property.ValueType))
         {
@@ -67,6 +69,19 @@ internal sealed class PropertyAnimator
         // Base is already `to` (revealed by the caller); only overlay the animation.
         _store.SetAnimatedValue(id, from);
         state.Clock.Start();
+    }
+
+    /// <summary>The easing over the delay and the duration together, holding the old value through the delay.</summary>
+    private static Func<double, double> DelayedEasing(Transition transition)
+    {
+        var easing = transition.Easing;
+        if (transition.Delay <= TimeSpan.Zero)
+        {
+            return easing;
+        }
+
+        double delayShare = transition.Delay / (transition.Delay + transition.Duration);
+        return progress => progress <= delayShare ? easing(0) : easing((progress - delayShare) / (1 - delayShare));
     }
 
     /// <summary>
