@@ -125,6 +125,7 @@ Receiver: `TextElement` and derived types (`where T : TextElement`).
 | `Foreground(Color value)` | `Foreground` | Sets the foreground (text) color. |
 | `LetterSpacing(double value)` | `LetterSpacing` | Sets the extra advance after every character in DIPs; negative values tighten. |
 | `LineHeight(TextLineHeight value)` | `LineHeight` | Sets the height of a line box; Auto keeps the natural height of each line. |
+| `TextHintingMode(TextHintingMode value)` | `TextHintingMode` | Sets how text is fitted to device pixels. Set Animated on an element whose transform animates (a press scale, a zoom), so its text looks the same moving and at rest. |
 
 ### Track
 
