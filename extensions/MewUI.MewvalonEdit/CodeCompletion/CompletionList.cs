@@ -130,7 +130,7 @@ public class CompletionList : Control
     {
         if (_listBox is not null)
         {
-            _listBox.ItemHeight = _itemHeight;
+            _listBox.ItemsLayout = new RowsLayout { ItemHeight = _itemHeight };
         }
     }
 

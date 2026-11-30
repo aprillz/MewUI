@@ -334,9 +334,9 @@ public abstract partial class ChartViewBase : Control, IChartView
         CoreChart?.InvokePointerUp(ToChartPoint(e), e.RightButton);
     }
 
-    protected override void OnMouseLeave()
+    protected override void OnMouseLeave(MouseEventArgs e)
     {
-        base.OnMouseLeave();
+        base.OnMouseLeave(e);
         CoreChart?.InvokePointerLeft();
     }
 
