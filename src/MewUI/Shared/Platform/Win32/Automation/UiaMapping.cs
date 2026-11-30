@@ -77,6 +77,7 @@ internal static class UiaMapping
         AutomationEventKind.ToolTipOpened => UiaNative.UIA_TOOL_TIP_OPENED_EVENT_ID,
         AutomationEventKind.ToolTipClosed => UiaNative.UIA_TOOL_TIP_CLOSED_EVENT_ID,
         AutomationEventKind.TextChanged => UiaNative.UIA_TEXT_CHANGED_EVENT_ID,
+        AutomationEventKind.LiveRegionChanged => UiaNative.UIA_LIVE_REGION_CHANGED_EVENT_ID,
         _ => UiaNative.UIA_TEXT_SELECTION_CHANGED_EVENT_ID,
     };
 
@@ -137,8 +138,33 @@ internal static class UiaMapping
         {
             return UiaNative.UIA_SELECTION_ITEM_IS_SELECTED_PROPERTY_ID;
         }
+        else if (property == AutomationProperty.ItemStatusProperty)
+        {
+            return UiaNative.UIA_ITEM_STATUS_PROPERTY_ID;
+        }
+        else if (property == AutomationProperty.LiveSettingProperty)
+        {
+            return UiaNative.UIA_LIVE_SETTING_PROPERTY_ID;
+        }
+        else if (property == AutomationProperty.PositionInSetProperty)
+        {
+            return UiaNative.UIA_POSITION_IN_SET_PROPERTY_ID;
+        }
+        else if (property == AutomationProperty.SizeOfSetProperty)
+        {
+            return UiaNative.UIA_SIZE_OF_SET_PROPERTY_ID;
+        }
+        else if (property == AutomationProperty.IsRequiredForFormProperty)
+        {
+            return UiaNative.UIA_IS_REQUIRED_FOR_FORM_PROPERTY_ID;
+        }
+        else if (property == AutomationProperty.LocalizedControlTypeProperty)
+        {
+            return UiaNative.UIA_LOCALIZED_CONTROL_TYPE_PROPERTY_ID;
+        }
         else
         {
+            // The heading level is read when a reader reaches the element; a change of it is not announced.
             return 0;
         }
     }

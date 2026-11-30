@@ -247,6 +247,10 @@ public sealed class AutomationAnnouncementTests
 
         public void OnEvent(AutomationPeer peer, AutomationEventKind kind) => _events.Add((peer, kind));
 
+        public void OnNotification(AutomationPeer peer, AutomationNotificationKind kind, AutomationNotificationProcessing processing, string text, string activityId)
+        {
+        }
+
         public int EventsOf(AutomationPeer peer, AutomationEventKind kind)
             => _events.Count(entry => entry.Peer == peer && entry.Kind == kind);
 

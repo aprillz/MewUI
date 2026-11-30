@@ -130,6 +130,22 @@ internal partial class UiaNode :
                 return UiaVariant.Create(Peer.GetAutomationId());
             case UiaNative.UIA_HELP_TEXT_PROPERTY_ID:
                 return UiaVariant.Create(Peer.GetHelpText());
+            case UiaNative.UIA_LOCALIZED_CONTROL_TYPE_PROPERTY_ID:
+                // No value has UI Automation supply the standard name of the control type.
+                string localizedType = Peer.GetLocalizedControlType();
+                return localizedType.Length > 0 ? UiaVariant.Create(localizedType) : default;
+            case UiaNative.UIA_LIVE_SETTING_PROPERTY_ID:
+                return UiaVariant.Create((int)Peer.GetLiveSetting());
+            case UiaNative.UIA_ITEM_STATUS_PROPERTY_ID:
+                return UiaVariant.Create(Peer.GetItemStatus());
+            case UiaNative.UIA_POSITION_IN_SET_PROPERTY_ID:
+                return Peer.GetPositionInSet() is int position and > 0 ? UiaVariant.Create(position) : default;
+            case UiaNative.UIA_SIZE_OF_SET_PROPERTY_ID:
+                return Peer.GetSizeOfSet() is int size and > 0 ? UiaVariant.Create(size) : default;
+            case UiaNative.UIA_HEADING_LEVEL_PROPERTY_ID:
+                return UiaVariant.Create(UiaNative.HEADING_LEVEL_NONE + (int)Peer.GetHeadingLevel());
+            case UiaNative.UIA_IS_REQUIRED_FOR_FORM_PROPERTY_ID:
+                return UiaVariant.Create(Peer.IsRequiredForForm());
             case UiaNative.UIA_IS_ENABLED_PROPERTY_ID:
                 return UiaVariant.Create(Peer.IsEnabled());
             case UiaNative.UIA_IS_OFFSCREEN_PROPERTY_ID:

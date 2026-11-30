@@ -129,9 +129,11 @@ internal static unsafe partial class UiaNative
     internal const int UIA_ELEMENT_SELECTED_EVENT_ID = 20012;
     internal const int UIA_TEXT_SELECTION_CHANGED_EVENT_ID = 20014;
     internal const int UIA_TEXT_CHANGED_EVENT_ID = 20015;
+    internal const int UIA_LIVE_REGION_CHANGED_EVENT_ID = 20024;
 
     internal const int UIA_PROCESS_ID_PROPERTY_ID = 30002;
     internal const int UIA_CONTROL_TYPE_PROPERTY_ID = 30003;
+    internal const int UIA_LOCALIZED_CONTROL_TYPE_PROPERTY_ID = 30004;
     internal const int UIA_NAME_PROPERTY_ID = 30005;
     internal const int UIA_HAS_KEYBOARD_FOCUS_PROPERTY_ID = 30008;
     internal const int UIA_IS_KEYBOARD_FOCUSABLE_PROPERTY_ID = 30009;
@@ -144,6 +146,8 @@ internal static unsafe partial class UiaNative
     internal const int UIA_IS_PASSWORD_PROPERTY_ID = 30019;
     internal const int UIA_IS_OFFSCREEN_PROPERTY_ID = 30022;
     internal const int UIA_FRAMEWORK_ID_PROPERTY_ID = 30024;
+    internal const int UIA_IS_REQUIRED_FOR_FORM_PROPERTY_ID = 30025;
+    internal const int UIA_ITEM_STATUS_PROPERTY_ID = 30026;
     internal const int UIA_VALUE_VALUE_PROPERTY_ID = 30045;
     internal const int UIA_VALUE_IS_READ_ONLY_PROPERTY_ID = 30046;
     internal const int UIA_RANGE_VALUE_VALUE_PROPERTY_ID = 30047;
@@ -155,6 +159,12 @@ internal static unsafe partial class UiaNative
     internal const int UIA_EXPAND_COLLAPSE_STATE_PROPERTY_ID = 30070;
     internal const int UIA_SELECTION_ITEM_IS_SELECTED_PROPERTY_ID = 30079;
     internal const int UIA_TOGGLE_STATE_PROPERTY_ID = 30086;
+    internal const int UIA_LIVE_SETTING_PROPERTY_ID = 30135;
+    internal const int UIA_POSITION_IN_SET_PROPERTY_ID = 30152;
+    internal const int UIA_SIZE_OF_SET_PROPERTY_ID = 30153;
+    internal const int UIA_HEADING_LEVEL_PROPERTY_ID = 30173;
+
+    internal const int HEADING_LEVEL_NONE = 80050;
 
     internal const int UIA_BUTTON_CONTROL_TYPE_ID = 50000;
     internal const int UIA_CALENDAR_CONTROL_TYPE_ID = 50001;
@@ -208,6 +218,10 @@ internal static unsafe partial class UiaNative
 
     [LibraryImport("uiautomationcore.dll")]
     internal static partial int UiaRaiseStructureChangedEvent(IRawElementProviderSimple provider, int structureChangeType, int* runtimeId, int runtimeIdLength);
+
+    [LibraryImport("uiautomationcore.dll")]
+    internal static partial int UiaRaiseNotificationEvent(
+        IRawElementProviderSimple provider, int notificationKind, int notificationProcessing, nint displayString, nint activityId);
 
     [LibraryImport("uiautomationcore.dll")]
     internal static partial int UiaClientsAreListening();

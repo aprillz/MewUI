@@ -1,4 +1,5 @@
 using Aprillz.MewUI;
+using Aprillz.MewUI.Automation;
 
 namespace MewUI.WindowAutomationTest;
 
@@ -88,6 +89,22 @@ public sealed class AxProviderTests
         var volume = Single(tree, "AXSlider", "Volume", dump);
         CollectionAssert.Contains(volume.Actions, "AXIncrement", dump);
         CollectionAssert.Contains(volume.Actions, "AXDecrement", dump);
+    });
+
+    [TestMethod]
+    public Task Properties_ReadTheAttachedDescription() => RunAsync(async form =>
+    {
+        var described = await AxProbe.RunAsync("properties", "#name");
+        CollectionAssert.AreEqual(new[] { "type=name field", "status=unsaved", "required=1" }, described);
+        Assert.AreEqual("AXHeading", Parse(await AxProbe.RunAsync("tree", TITLE)).Single(element => element.Label == "Account").Role);
+        CollectionAssert.AreEqual(new[] { "2" }, await AxProbe.RunAsync("value", "Account"));
+
+        var plain = await AxProbe.RunAsync("properties", "Agree");
+        Assert.AreNotEqual("type=", plain[0], "the standard role description is missing");
+
+        form.NameBox.GetAutomationPeer()!.RaiseNotification(
+            AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.ImportantAll, "Saved", "save");
+        form.Heading.Text = "Account changed";
     });
 
     [TestMethod]

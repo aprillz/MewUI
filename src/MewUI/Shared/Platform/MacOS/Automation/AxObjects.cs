@@ -20,6 +20,37 @@ internal static unsafe partial class AxObjects
     [LibraryImport("/System/Library/Frameworks/AppKit.framework/AppKit")]
     private static partial void NSAccessibilityPostNotification(nint element, nint notification);
 
+    [LibraryImport("/System/Library/Frameworks/AppKit.framework/AppKit")]
+    private static partial void NSAccessibilityPostNotificationWithUserInfo(nint element, nint notification, nint userInfo);
+
+    [LibraryImport("/System/Library/Frameworks/AppKit.framework/AppKit")]
+    private static partial nint NSAccessibilityRoleDescription(nint role, nint subrole);
+
+    [LibraryImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
+    private static partial void SetObjectForKey(nint dictionary, nint selector, nint value, nint key);
+
+    // NSAccessibilityPriorityLevel.
+    private const int PRIORITY_MEDIUM = 50;
+    private const int PRIORITY_HIGH = 90;
+
+    /// <summary>The standard description of a role, in the user's language.</summary>
+    internal static nint RoleDescription(nint role, nint subrole) => NSAccessibilityRoleDescription(role, subrole);
+
+    /// <summary>Has VoiceOver speak <paramref name="text"/>; the request goes to the window the text belongs to.</summary>
+    internal static void Announce(nint window, string text, bool interrupt)
+    {
+        if (window == 0 || text.Length == 0)
+        {
+            return;
+        }
+
+        nint userInfo = ObjC.MsgSend_nint(ObjC.GetClass("NSMutableDictionary"), ObjC.Sel("dictionary"));
+        nint selSetObject = ObjC.Sel("setObject:forKey:");
+        SetObjectForKey(userInfo, selSetObject, String(text), String("AXAnnouncementKey"));
+        SetObjectForKey(userInfo, selSetObject, Integer(interrupt ? PRIORITY_HIGH : PRIORITY_MEDIUM), String("AXPriorityKey"));
+        NSAccessibilityPostNotificationWithUserInfo(window, String("AXAnnouncementRequested"), userInfo);
+    }
+
     /// <summary>An autoreleased NSString.</summary>
     internal static nint String(string value) => ObjC.CreateNSString(value);
 

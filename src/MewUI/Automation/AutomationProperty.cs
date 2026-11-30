@@ -40,5 +40,19 @@ public sealed class AutomationProperty
 
     public static AutomationProperty ScrollPercentProperty { get; } = new("ScrollPercent");
 
+    public static AutomationProperty LiveSettingProperty { get; } = new("LiveSetting");
+
+    public static AutomationProperty ItemStatusProperty { get; } = new("ItemStatus");
+
+    public static AutomationProperty PositionInSetProperty { get; } = new("PositionInSet");
+
+    public static AutomationProperty SizeOfSetProperty { get; } = new("SizeOfSet");
+
+    public static AutomationProperty HeadingLevelProperty { get; } = new("HeadingLevel");
+
+    public static AutomationProperty IsRequiredForFormProperty { get; } = new("IsRequiredForForm");
+
+    public static AutomationProperty LocalizedControlTypeProperty { get; } = new("LocalizedControlType");
+
     public override string ToString() => Name;
 }

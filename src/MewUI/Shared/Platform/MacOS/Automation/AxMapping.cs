@@ -8,6 +8,11 @@ internal static class AxMapping
 {
     internal static string Role(AutomationPeer peer)
     {
+        if (peer.GetHeadingLevel() != AutomationHeadingLevel.None)
+        {
+            return "AXHeading";
+        }
+
         var type = peer.GetControlType();
         switch (type)
         {

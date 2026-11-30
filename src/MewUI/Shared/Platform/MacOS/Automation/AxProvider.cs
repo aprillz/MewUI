@@ -136,6 +136,10 @@ internal sealed unsafe class AxProvider : IAutomationEventSink
     {
         Add(cls, "accessibilityRole", (nint)(delegate* unmanaged<nint, nint, nint>)&ElementRole, "@@:");
         Add(cls, "accessibilitySubrole", (nint)(delegate* unmanaged<nint, nint, nint>)&ElementSubrole, "@@:");
+        Add(cls, "accessibilityRoleDescription", (nint)(delegate* unmanaged<nint, nint, nint>)&ElementRoleDescription, "@@:");
+        Add(cls, "accessibilityValueDescription", (nint)(delegate* unmanaged<nint, nint, nint>)&ElementValueDescription, "@@:");
+        Add(cls, "isAccessibilityRequired", (nint)(delegate* unmanaged<nint, nint, byte>)&ElementIsRequired, "B@:");
+        Add(cls, "accessibilityIndex", (nint)(delegate* unmanaged<nint, nint, long>)&ElementIndex, "q@:");
         Add(cls, "accessibilityLabel", (nint)(delegate* unmanaged<nint, nint, nint>)&ElementLabel, "@@:");
         Add(cls, "accessibilityIdentifier", (nint)(delegate* unmanaged<nint, nint, nint>)&ElementIdentifier, "@@:");
         Add(cls, "accessibilityHelp", (nint)(delegate* unmanaged<nint, nint, nint>)&ElementHelp, "@@:");
@@ -294,6 +298,28 @@ internal sealed unsafe class AxProvider : IAutomationEventSink
 
     [UnmanagedCallersOnly]
     private static nint ElementHelp(nint self, nint selector) => Read(self, static node => node.Help());
+
+    [UnmanagedCallersOnly]
+    private static nint ElementRoleDescription(nint self, nint selector) => Read(self, static node => node.RoleDescription());
+
+    [UnmanagedCallersOnly]
+    private static nint ElementValueDescription(nint self, nint selector) => Read(self, static node => node.ValueDescription());
+
+    [UnmanagedCallersOnly]
+    private static byte ElementIsRequired(nint self, nint selector) => Test(self, static node => node.IsRequired());
+
+    [UnmanagedCallersOnly]
+    private static long ElementIndex(nint self, nint selector)
+    {
+        try
+        {
+            return NodeForHandle(self) is AxNode node && node.Surface != null ? node.Index() : 0;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
 
     [UnmanagedCallersOnly]
     private static nint ElementValue(nint self, nint selector) => Read(self, static node => node.Value());
@@ -467,6 +493,12 @@ internal sealed unsafe class AxProvider : IAutomationEventSink
             return;
         }
 
+        if (kind == AutomationEventKind.LiveRegionChanged)
+        {
+            Announce(peer, LiveText(peer), peer.GetLiveSetting() == AutomationLiveSetting.Assertive);
+            return;
+        }
+
         string? notification = kind switch
         {
             AutomationEventKind.MenuOpened => "AXMenuOpened",
@@ -479,6 +511,40 @@ internal sealed unsafe class AxProvider : IAutomationEventSink
         {
             AxObjects.Post(NodeOf(peer).Handle, notification);
         }
+    }
+
+    public void OnNotification(
+        AutomationPeer peer,
+        AutomationNotificationKind kind,
+        AutomationNotificationProcessing processing,
+        string text,
+        string activityId)
+    {
+        if (IsShown(peer))
+        {
+            Announce(peer, text, processing is AutomationNotificationProcessing.ImportantAll or AutomationNotificationProcessing.ImportantMostRecent);
+        }
+    }
+
+    private static void Announce(AutomationPeer peer, string text, bool interrupt)
+        => AxObjects.Announce(AxObjects.WindowOfView(AutomationSurface.Of(peer)?.Handle ?? 0), text, interrupt);
+
+    /// <summary>What a live region says: its name, or its value when it has none, followed by its status.</summary>
+    private static string LiveText(AutomationPeer peer)
+    {
+        string text = peer.GetName();
+        if (text.Length == 0 && peer is IValueProvider value)
+        {
+            text = value.Value;
+        }
+
+        string status = peer.GetItemStatus();
+        if (status.Length == 0)
+        {
+            return text;
+        }
+
+        return text.Length == 0 ? status : $"{text}, {status}";
     }
 
     public void OnPropertyChanged(AutomationPeer peer, AutomationProperty property, object? oldValue, object? newValue)

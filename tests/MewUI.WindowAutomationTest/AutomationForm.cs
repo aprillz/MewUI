@@ -15,6 +15,14 @@ internal sealed class AutomationForm
         Save.Click += () => Saves++;
         NameBox = new TextBox { Width = 160 };
         AutomationProperties.SetAutomationId(NameBox, "name");
+        AutomationProperties.SetIsRequiredForForm(NameBox, true);
+        AutomationProperties.SetItemStatus(NameBox, "unsaved");
+        AutomationProperties.SetLocalizedControlType(NameBox, "name field");
+        AutomationProperties.SetPositionInSet(NameBox, 2);
+        AutomationProperties.SetSizeOfSet(NameBox, 5);
+        Heading = new TextBlock { Text = "Account" };
+        AutomationProperties.SetHeadingLevel(Heading, AutomationHeadingLevel.Level2);
+        AutomationProperties.SetLiveSetting(Heading, AutomationLiveSetting.Polite);
         Agree = new CheckBox().Content("Agree");
         Colors = new ListBox { Height = 90, Width = 160 }.Items("Red", "Green", "Blue");
         Colors.SelectedIndex = 0;
@@ -26,8 +34,8 @@ internal sealed class AutomationForm
         {
             Title = title,
             StartupLocation = WindowStartupLocation.Manual,
-            WindowSize = WindowSize.Fixed(320, 420),
-            Content = new StackPanel { Margin = new Thickness(12) }.Children(Save, NameBox, Agree, Colors, SizeBox, Volume),
+            WindowSize = WindowSize.Fixed(320, 440),
+            Content = new StackPanel { Margin = new Thickness(12) }.Children(Save, NameBox, Agree, Colors, SizeBox, Volume, Heading),
         };
     }
 
@@ -44,4 +52,6 @@ internal sealed class AutomationForm
     public ComboBox SizeBox { get; }
 
     public Slider Volume { get; }
+
+    public TextBlock Heading { get; }
 }

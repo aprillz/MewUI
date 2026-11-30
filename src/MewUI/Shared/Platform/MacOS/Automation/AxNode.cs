@@ -34,8 +34,26 @@ internal sealed class AxNode
 
     internal nint Help() => AxObjects.String(Peer.GetHelpText());
 
+    internal nint RoleDescription()
+    {
+        string localized = Peer.GetLocalizedControlType();
+        return localized.Length > 0 ? AxObjects.String(localized) : AxObjects.RoleDescription(Role(), Subrole());
+    }
+
+    internal nint ValueDescription() => AxObjects.String(Peer.GetItemStatus());
+
+    internal bool IsRequired() => Peer.IsRequiredForForm();
+
+    /// <summary>The position in the set counted from 0, as NSAccessibility counts rows.</summary>
+    internal long Index() => Math.Max(0, Peer.GetPositionInSet() - 1);
+
     internal nint Value()
     {
+        if (Peer.GetHeadingLevel() != AutomationHeadingLevel.None)
+        {
+            return AxObjects.Integer((int)Peer.GetHeadingLevel());
+        }
+
         switch (Peer)
         {
             case IValueProvider value:
@@ -212,7 +230,10 @@ internal sealed class AxNode
         "accessibilityPerformIncrement" or "accessibilityPerformDecrement" or "accessibilityMinValue" or "accessibilityMaxValue"
             => Peer is IRangeValueProvider,
         "setAccessibilityValue:" => (Peer is IValueProvider text && !text.IsReadOnly) || (Peer is IRangeValueProvider range && !range.IsReadOnly),
-        "accessibilityValue" => Peer is IValueProvider or IRangeValueProvider or IToggleProvider || AxMapping.SelectionIsValue(Peer),
+        "accessibilityValueDescription" => Peer.GetItemStatus().Length > 0,
+        "isAccessibilityRequired" => Peer.IsRequiredForForm(),
+        "accessibilityIndex" => Peer.GetPositionInSet() > 0,
+        "accessibilityValue" => Peer.GetHeadingLevel() != AutomationHeadingLevel.None || Peer is IValueProvider or IRangeValueProvider or IToggleProvider || AxMapping.SelectionIsValue(Peer),
         "isAccessibilitySelected" or "setAccessibilitySelected:" => Peer is ISelectionItemProvider,
         "isAccessibilityExpanded" or "setAccessibilityExpanded:" => Peer is IExpandCollapseProvider,
         "accessibilitySelectedChildren" => Peer is ISelectionProvider,

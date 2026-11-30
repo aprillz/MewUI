@@ -49,6 +49,20 @@ public class UIElementAutomationPeer : AutomationPeer
 
     protected override string GetHelpTextCore() => AutomationProperties.GetHelpText(Owner);
 
+    protected override AutomationLiveSetting GetLiveSettingCore() => AutomationProperties.GetLiveSetting(Owner);
+
+    protected override string GetItemStatusCore() => AutomationProperties.GetItemStatus(Owner);
+
+    protected override int GetPositionInSetCore() => AutomationProperties.GetPositionInSet(Owner);
+
+    protected override int GetSizeOfSetCore() => AutomationProperties.GetSizeOfSet(Owner);
+
+    protected override AutomationHeadingLevel GetHeadingLevelCore() => AutomationProperties.GetHeadingLevel(Owner);
+
+    protected override bool IsRequiredForFormCore() => AutomationProperties.GetIsRequiredForForm(Owner);
+
+    protected override string GetLocalizedControlTypeCore() => AutomationProperties.GetLocalizedControlType(Owner);
+
     protected override bool IsEnabledCore() => Owner.IsEffectivelyEnabled;
 
     protected override bool IsOffscreenCore()
@@ -152,6 +166,34 @@ public class UIElementAutomationPeer : AutomationPeer
         else if (property == AutomationProperties.HelpTextProperty)
         {
             RaisePropertyChangedEvent(AutomationProperty.HelpTextProperty, null, GetHelpText());
+        }
+        else if (property == AutomationProperties.LiveSettingProperty)
+        {
+            RaisePropertyChangedEvent(AutomationProperty.LiveSettingProperty, null, (int)GetLiveSetting());
+        }
+        else if (property == AutomationProperties.ItemStatusProperty)
+        {
+            RaisePropertyChangedEvent(AutomationProperty.ItemStatusProperty, null, GetItemStatus());
+        }
+        else if (property == AutomationProperties.PositionInSetProperty)
+        {
+            RaisePropertyChangedEvent(AutomationProperty.PositionInSetProperty, null, GetPositionInSet());
+        }
+        else if (property == AutomationProperties.SizeOfSetProperty)
+        {
+            RaisePropertyChangedEvent(AutomationProperty.SizeOfSetProperty, null, GetSizeOfSet());
+        }
+        else if (property == AutomationProperties.HeadingLevelProperty)
+        {
+            RaisePropertyChangedEvent(AutomationProperty.HeadingLevelProperty, null, (int)GetHeadingLevel());
+        }
+        else if (property == AutomationProperties.IsRequiredForFormProperty)
+        {
+            RaisePropertyChangedEvent(AutomationProperty.IsRequiredForFormProperty, !IsRequiredForForm(), IsRequiredForForm());
+        }
+        else if (property == AutomationProperties.LocalizedControlTypeProperty)
+        {
+            RaisePropertyChangedEvent(AutomationProperty.LocalizedControlTypeProperty, null, GetLocalizedControlType());
         }
     }
 

@@ -3,7 +3,7 @@ using Aprillz.MewUI.Controls;
 namespace Aprillz.MewUI.Automation;
 
 /// <summary>The peer of a <see cref="CheckBox"/>.</summary>
-internal sealed class CheckBoxAutomationPeer : UIElementAutomationPeer, IToggleProvider
+public class CheckBoxAutomationPeer : UIElementAutomationPeer, IToggleProvider
 {
     public CheckBoxAutomationPeer(CheckBox owner)
         : base(owner)
@@ -43,7 +43,7 @@ internal sealed class CheckBoxAutomationPeer : UIElementAutomationPeer, IToggleP
 }
 
 /// <summary>The peer of a <see cref="ToggleButton"/> or a <see cref="ToggleSwitch"/>.</summary>
-internal sealed class ToggleButtonAutomationPeer : UIElementAutomationPeer, IToggleProvider
+public class ToggleButtonAutomationPeer : UIElementAutomationPeer, IToggleProvider
 {
     public ToggleButtonAutomationPeer(ToggleBase owner)
         : base(owner)

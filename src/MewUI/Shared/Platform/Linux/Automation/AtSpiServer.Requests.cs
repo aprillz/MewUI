@@ -155,8 +155,10 @@ internal sealed partial class AtSpiServer
                     writer.WriteUInt32(node == null ? AtSpiMapping.ROLE_APPLICATION : AtSpiMapping.Role(node.Peer));
                     break;
                 case "GetRoleName":
-                case "GetLocalizedRoleName":
                     writer.WriteString(string.Empty);
+                    break;
+                case "GetLocalizedRoleName":
+                    writer.WriteString(node?.Peer.GetLocalizedControlType() ?? string.Empty);
                     break;
                 case "GetState":
                 {
@@ -170,6 +172,16 @@ internal sealed partial class AtSpiServer
                 case "GetAttributes":
                 {
                     var attributes = writer.WriteDictionaryStart();
+                    if (node != null)
+                    {
+                        foreach (var (name, value) in AtSpiMapping.Attributes(node.Peer))
+                        {
+                            writer.WriteDictionaryEntryStart();
+                            writer.WriteString(name);
+                            writer.WriteString(value);
+                        }
+                    }
+
                     writer.WriteDictionaryEnd(attributes);
                     break;
                 }

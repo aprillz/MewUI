@@ -367,7 +367,13 @@ internal sealed partial class AtSpiServer : IPathMethodHandler, IAutomationEvent
         }
 
         var node = NodeOf(peer);
-        if (kind == AutomationEventKind.TextChanged)
+        if (kind == AutomationEventKind.LiveRegionChanged)
+        {
+            string name = peer.GetName();
+            Announce(node, name.Length > 0 || peer is not IValueProvider value ? name : value.Value,
+                peer.GetLiveSetting() == AutomationLiveSetting.Assertive);
+        }
+        else if (kind == AutomationEventKind.TextChanged)
         {
             AnnounceTextChange(node);
         }
@@ -384,6 +390,32 @@ internal sealed partial class AtSpiServer : IPathMethodHandler, IAutomationEvent
         {
             bool shown = kind is AutomationEventKind.MenuOpened or AutomationEventKind.ToolTipOpened;
             Signal(node.Path, EVENT_OBJECT, "StateChanged", "showing", shown ? 1 : 0, 0, null);
+        }
+    }
+
+    // AtspiLive.
+    private const int LIVE_POLITE = 1;
+    private const int LIVE_ASSERTIVE = 2;
+
+    private void Announce(AtSpiNode node, string text, bool interrupt)
+    {
+        if (text.Length > 0)
+        {
+            Signal(node.Path, EVENT_OBJECT, "Announcement", string.Empty, interrupt ? LIVE_ASSERTIVE : LIVE_POLITE, 0, text);
+        }
+    }
+
+    public void OnNotification(
+        AutomationPeer peer,
+        AutomationNotificationKind kind,
+        AutomationNotificationProcessing processing,
+        string text,
+        string activityId)
+    {
+        if (IsShown(peer))
+        {
+            Announce(NodeOf(peer), text,
+                processing is AutomationNotificationProcessing.ImportantAll or AutomationNotificationProcessing.ImportantMostRecent);
         }
     }
 
