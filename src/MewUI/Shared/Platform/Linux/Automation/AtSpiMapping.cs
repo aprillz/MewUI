@@ -41,6 +41,7 @@ internal static class AtSpiMapping
     internal const uint ROLE_HEADER = 71;
     internal const uint ROLE_APPLICATION = 75;
     internal const uint ROLE_ENTRY = 79;
+    internal const uint ROLE_HEADING = 83;
     internal const uint ROLE_LINK = 88;
     internal const uint ROLE_TABLE_ROW = 90;
     internal const uint ROLE_TREE_ITEM = 91;
@@ -63,12 +64,18 @@ internal static class AtSpiMapping
     internal const int STATE_SINGLE_LINE = 26;
     internal const int STATE_VISIBLE = 30;
     internal const int STATE_INDETERMINATE = 32;
+    internal const int STATE_REQUIRED = 33;
     internal const int STATE_CHECKABLE = 41;
     internal const int STATE_HAS_POPUP = 42;
     internal const int STATE_READ_ONLY = 43;
 
     internal static uint Role(AutomationPeer peer)
     {
+        if (peer.GetHeadingLevel() != AutomationHeadingLevel.None)
+        {
+            return ROLE_HEADING;
+        }
+
         switch (peer.GetControlType())
         {
             case AutomationControlType.Button:
@@ -140,6 +147,36 @@ internal static class AtSpiMapping
         }
     }
 
+    /// <summary>The object attributes readers know by the names the ARIA mappings gave them.</summary>
+    internal static IEnumerable<(string Name, string Value)> Attributes(AutomationPeer peer)
+    {
+        if (peer.GetHeadingLevel() != AutomationHeadingLevel.None)
+        {
+            yield return ("level", ((int)peer.GetHeadingLevel()).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        if (peer.GetPositionInSet() > 0)
+        {
+            yield return ("posinset", peer.GetPositionInSet().ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        if (peer.GetSizeOfSet() > 0)
+        {
+            yield return ("setsize", peer.GetSizeOfSet().ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        if (peer.GetLiveSetting() != AutomationLiveSetting.Off)
+        {
+            yield return ("live", peer.GetLiveSetting() == AutomationLiveSetting.Assertive ? "assertive" : "polite");
+        }
+
+        string localizedType = peer.GetLocalizedControlType();
+        if (localizedType.Length > 0)
+        {
+            yield return ("roledescription", localizedType);
+        }
+    }
+
     /// <summary>The state set as the two 32-bit words AT-SPI2 sends.</summary>
     internal static (uint Low, uint High) States(AutomationPeer peer, Window? surface)
     {
@@ -166,6 +203,11 @@ internal static class AtSpiMapping
         if (peer.HasKeyboardFocus())
         {
             Set(STATE_FOCUSED);
+        }
+
+        if (peer.IsRequiredForForm())
+        {
+            Set(STATE_REQUIRED);
         }
 
         if (peer is WindowAutomationPeer && surface != null && surface.IsActive)

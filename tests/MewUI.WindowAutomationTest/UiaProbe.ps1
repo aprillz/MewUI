@@ -91,6 +91,12 @@ switch ($Command) {
     'value' {
         Write-Output (Get-Pattern (Find-Element $Target) ([System.Windows.Automation.ValuePattern]::Pattern)).Current.Value
     }
+    'properties' {
+        $element = Find-Element $Target
+        Write-Output ('status=' + $element.Current.ItemStatus)
+        Write-Output ('required=' + $element.Current.IsRequiredForForm)
+        Write-Output ('type=' + $element.Current.LocalizedControlType)
+    }
     'toggle' {
         $toggle = Get-Pattern (Find-Element $Target) ([System.Windows.Automation.TogglePattern]::Pattern)
         $toggle.Toggle()

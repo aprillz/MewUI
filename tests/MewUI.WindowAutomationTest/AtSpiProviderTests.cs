@@ -126,6 +126,24 @@ public sealed class AtSpiProviderTests
     });
 
     [TestMethod]
+    public Task Description_ReadsTheAttachedProperties() => RunAsync(async (form, client, application) =>
+    {
+        const uint ROLE_HEADING = 83;
+        const int STATE_REQUIRED = 33;
+        var tree = await TreeAsync(client, await FrameAsync(client, application, TITLE));
+        var name = tree.Single(element => element.Id == "name").Reference;
+        Assert.AreNotEqual(0UL, await client.StatesAsync(name) & (1UL << STATE_REQUIRED));
+        Assert.AreEqual("name field", await client.LocalizedRoleNameAsync(name));
+        var attributes = await client.AttributesAsync(name);
+        Assert.AreEqual("2", attributes["posinset"]);
+        Assert.AreEqual("5", attributes["setsize"]);
+
+        var heading = await client.AttributesAsync(Single(tree, ROLE_HEADING, "Account").Reference);
+        Assert.AreEqual("2", heading["level"]);
+        Assert.AreEqual("polite", heading["live"]);
+    });
+
+    [TestMethod]
     public Task Actions_OperateTheControls() => RunAsync(async (form, client, application) =>
     {
         var tree = await TreeAsync(client, await FrameAsync(client, application, TITLE));

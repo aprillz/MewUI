@@ -102,6 +102,11 @@ case "setvalue":
     print("ok")
 case "value":
     print(string(require(target), kAXValueAttribute))
+case "properties":
+    let element = require(target)
+    print("type=" + string(element, kAXRoleDescriptionAttribute))
+    print("status=" + string(element, kAXValueDescriptionAttribute))
+    print("required=" + string(element, "AXRequired"))
 case "select":
     check(AXUIElementSetAttributeValue(require(target), kAXSelectedAttribute as CFString, kCFBooleanTrue), "select")
     print("ok")

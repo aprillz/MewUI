@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 using Aprillz.MewUI.Automation;
 
@@ -14,6 +15,7 @@ internal sealed unsafe class UiaProvider : IAutomationEventSink
     private static readonly ConditionalWeakTable<AutomationPeer, UiaNode> _nodes = new();
     private static readonly ConditionalWeakTable<AutomationPeer, UiaNode>.CreateValueCallback _createNode = CreateNode;
     private static int _lastId;
+    private static bool _notificationsUnavailable;
     private static UiaProvider? _sink;
 
     private UiaProvider()
@@ -102,6 +104,36 @@ internal sealed unsafe class UiaProvider : IAutomationEventSink
         if (IsListening(peer))
         {
             _ = UiaNative.UiaRaiseAutomationEvent(NodeOf(peer), UiaMapping.EventId(kind));
+        }
+    }
+
+    public void OnNotification(
+        AutomationPeer peer,
+        AutomationNotificationKind kind,
+        AutomationNotificationProcessing processing,
+        string text,
+        string activityId)
+    {
+        if (_notificationsUnavailable || !IsListening(peer))
+        {
+            return;
+        }
+
+        nint displayString = Marshal.StringToBSTR(text);
+        nint activity = Marshal.StringToBSTR(activityId);
+        try
+        {
+            _ = UiaNative.UiaRaiseNotificationEvent(NodeOf(peer), (int)kind, (int)processing, displayString, activity);
+        }
+        catch (EntryPointNotFoundException)
+        {
+            // Windows versions before the notification event have no such function.
+            _notificationsUnavailable = true;
+        }
+        finally
+        {
+            Marshal.FreeBSTR(displayString);
+            Marshal.FreeBSTR(activity);
         }
     }
 

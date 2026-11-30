@@ -9,6 +9,7 @@ internal enum AutomationEventKind
     ToolTipClosed,
     TextChanged,
     TextSelectionChanged,
+    LiveRegionChanged,
 }
 
 /// <summary>Receives the automation tree's change notifications; each consumer of the tree registers one.</summary>
@@ -21,6 +22,8 @@ internal interface IAutomationEventSink
     void OnFocusChanged(AutomationPeer peer);
 
     void OnEvent(AutomationPeer peer, AutomationEventKind kind);
+
+    void OnNotification(AutomationPeer peer, AutomationNotificationKind kind, AutomationNotificationProcessing processing, string text, string activityId);
 }
 
 /// <summary>Fans automation events out to the registered sinks. Used on the UI thread only.</summary>
@@ -72,6 +75,19 @@ internal static class AutomationEvents
         foreach (var sink in _sinks)
         {
             sink.OnFocusChanged(peer);
+        }
+    }
+
+    internal static void RaiseNotification(
+        AutomationPeer peer,
+        AutomationNotificationKind kind,
+        AutomationNotificationProcessing processing,
+        string text,
+        string activityId)
+    {
+        foreach (var sink in _sinks)
+        {
+            sink.OnNotification(peer, kind, processing, text, activityId);
         }
     }
 

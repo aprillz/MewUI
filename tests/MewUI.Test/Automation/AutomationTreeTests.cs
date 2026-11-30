@@ -393,6 +393,10 @@ public sealed class AutomationTreeTests
         {
         }
 
+        public void OnNotification(AutomationPeer peer, AutomationNotificationKind kind, AutomationNotificationProcessing processing, string text, string activityId)
+        {
+        }
+
         public int PropertyOf(AutomationPeer peer, AutomationProperty property)
             => _properties.Count(entry => entry.Peer == peer && entry.Property == property);
 

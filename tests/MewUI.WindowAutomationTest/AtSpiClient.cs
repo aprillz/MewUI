@@ -116,6 +116,26 @@ internal sealed class AtSpiClient : IDisposable
             return low | (high << 32);
         }, null);
 
+    public Task<Dictionary<string, string>> AttributesAsync(Reference element)
+        => _bus.CallMethodAsync(Call(_bus, element.Name, element.Path, ACCESSIBLE, "GetAttributes"),
+            static (message, _) =>
+            {
+                var reader = message.GetBodyReader();
+                var attributes = new Dictionary<string, string>();
+                var end = reader.ReadDictionaryStart();
+                while (reader.HasNext(end))
+                {
+                    string name = reader.ReadString();
+                    attributes[name] = reader.ReadString();
+                }
+
+                return attributes;
+            }, null);
+
+    public Task<string> LocalizedRoleNameAsync(Reference element)
+        => _bus.CallMethodAsync(Call(_bus, element.Name, element.Path, ACCESSIBLE, "GetLocalizedRoleName"),
+            static (message, _) => message.GetBodyReader().ReadString(), null);
+
     public Task<string[]> InterfacesAsync(Reference element)
         => _bus.CallMethodAsync(Call(_bus, element.Name, element.Path, ACCESSIBLE, "GetInterfaces"),
             static (message, _) => message.GetBodyReader().ReadArrayOfString(), null);

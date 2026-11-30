@@ -97,6 +97,22 @@ public sealed class UiaProviderTests
     });
 
     [TestMethod]
+    public Task Properties_ReadTheAttachedDescription() => RunAsync(async form =>
+    {
+        var described = await UiaProbe.RunAsync(form.Window, "properties", "#name");
+        CollectionAssert.AreEqual(new[] { "status=unsaved", "required=True", "type=name field" }, described);
+
+        var plain = await UiaProbe.RunAsync(form.Window, "properties", "Agree");
+        Assert.AreEqual("required=False", plain[1]);
+        Assert.AreNotEqual("type=", plain[2], "the standard control type name is missing");
+
+        // Raised with a client listening: neither the notification nor the live region may fail.
+        form.NameBox.GetAutomationPeer()!.RaiseNotification(
+            AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.MostRecent, "Saved", "save");
+        form.Heading.Text = "Account changed";
+    });
+
+    [TestMethod]
     public Task Patterns_OperateTheControls() => RunAsync(async form =>
     {
         await UiaProbe.RunAsync(form.Window, "invoke", "Save");

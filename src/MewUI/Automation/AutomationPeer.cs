@@ -19,6 +19,25 @@ public abstract class AutomationPeer
 
     public string GetHelpText() => GetHelpTextCore();
 
+    /// <summary>How a change of the element's text is announced while the user is elsewhere.</summary>
+    public AutomationLiveSetting GetLiveSetting() => GetLiveSettingCore();
+
+    /// <summary>A short state announced after the value; empty when the element has none.</summary>
+    public string GetItemStatus() => GetItemStatusCore();
+
+    /// <summary>The position in the element's set, counted from 1, or -1 when unknown.</summary>
+    public int GetPositionInSet() => GetPositionInSetCore();
+
+    /// <summary>The number of items in the element's set, or -1 when unknown.</summary>
+    public int GetSizeOfSet() => GetSizeOfSetCore();
+
+    public AutomationHeadingLevel GetHeadingLevel() => GetHeadingLevelCore();
+
+    public bool IsRequiredForForm() => IsRequiredForFormCore();
+
+    /// <summary>The control type in the user's language; empty for the standard one.</summary>
+    public string GetLocalizedControlType() => GetLocalizedControlTypeCore();
+
     public bool IsEnabled() => IsEnabledCore();
 
     /// <summary>True when the element cannot be seen: it or an ancestor is hidden, or it has no area.</summary>
@@ -52,6 +71,20 @@ public abstract class AutomationPeer
 
     protected abstract string GetHelpTextCore();
 
+    protected virtual AutomationLiveSetting GetLiveSettingCore() => AutomationLiveSetting.Off;
+
+    protected virtual string GetItemStatusCore() => string.Empty;
+
+    protected virtual int GetPositionInSetCore() => -1;
+
+    protected virtual int GetSizeOfSetCore() => -1;
+
+    protected virtual AutomationHeadingLevel GetHeadingLevelCore() => AutomationHeadingLevel.None;
+
+    protected virtual bool IsRequiredForFormCore() => false;
+
+    protected virtual string GetLocalizedControlTypeCore() => string.Empty;
+
     protected abstract bool IsEnabledCore();
 
     protected abstract bool IsOffscreenCore();
@@ -76,6 +109,45 @@ public abstract class AutomationPeer
         if (AutomationEvents.HasSinks)
         {
             AutomationEvents.RaisePropertyChanged(this, property, oldValue, newValue);
+            if (property == AutomationProperty.NameProperty || property == AutomationProperty.ValueProperty ||
+                property == AutomationProperty.ItemStatusProperty)
+            {
+                AnnounceLiveRegion();
+            }
+        }
+    }
+
+    /// <summary>Announces the closest live region the change happened in.</summary>
+    private void AnnounceLiveRegion()
+    {
+        for (var peer = this; peer != null; peer = peer.GetParent())
+        {
+            if (peer.GetLiveSetting() != AutomationLiveSetting.Off)
+            {
+                AutomationEvents.RaiseEvent(peer, AutomationEventKind.LiveRegionChanged);
+                return;
+            }
+        }
+    }
+
+    /// <summary>Has readers speak a text that belongs to no change of the element, such as the result of an action.</summary>
+    /// <param name="kind">What the text is about.</param>
+    /// <param name="processing">The order readers speak it in.</param>
+    /// <param name="text">The text to speak.</param>
+    /// <param name="activityId">
+    /// Identifies the activity, so a newer text can replace an older one of the same activity that was not spoken yet.
+    /// </param>
+    public void RaiseNotification(
+        AutomationNotificationKind kind,
+        AutomationNotificationProcessing processing,
+        string text,
+        string activityId)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(activityId);
+        if (AutomationEvents.HasSinks)
+        {
+            AutomationEvents.RaiseNotification(this, kind, processing, text, activityId);
         }
     }
 
