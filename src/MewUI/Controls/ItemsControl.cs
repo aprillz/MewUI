@@ -350,9 +350,9 @@ public sealed partial class ItemsControl : ScrollableItemsBase
         SetHoverIndex(index);
     }
 
-    protected override void OnMouseLeave()
+    protected override void OnMouseLeave(MouseEventArgs e)
     {
-        base.OnMouseLeave();
+        base.OnMouseLeave(e);
 
         _hasLastMousePosition = false;
         SetHoverIndex(-1);

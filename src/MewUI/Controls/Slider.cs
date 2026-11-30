@@ -448,9 +448,9 @@ public sealed partial class Slider : RangeBase
         base.OnDispose();
     }
 
-    protected override void OnMouseLeave()
+    protected override void OnMouseLeave(MouseEventArgs e)
     {
-        base.OnMouseLeave();
+        base.OnMouseLeave(e);
         if (!_isDragging)
         {
             SetPressed(false);

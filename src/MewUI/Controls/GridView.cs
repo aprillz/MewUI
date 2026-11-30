@@ -1807,9 +1807,9 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
             UpdateSeparatorCursor(pos);
         }
 
-        protected override void OnMouseLeave()
+        protected override void OnMouseLeave(MouseEventArgs e)
         {
-            base.OnMouseLeave();
+            base.OnMouseLeave(e);
             if (_resizeColumnIndex < 0)
             {
                 Cursor = null;
