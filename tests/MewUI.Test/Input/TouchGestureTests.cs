@@ -234,7 +234,7 @@ public sealed class TouchGestureTests
 
         var menu = new ContextMenu().Item("First").Item("Second");
         var grid = new GridView()
-            .RowHeight(30)
+            .ItemsLayout(new RowsLayout { ItemHeight = 30 })
             .Columns(new GridViewColumn<string>().Header("Name").Width(200).Text(item => item))
             .PrepareContainer<string>((row, _, _, _) => row.ContextMenu = menu);
         grid.ItemsSource = ItemsView.Create(new[] { "One", "Two", "Three" });

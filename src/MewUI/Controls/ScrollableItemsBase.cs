@@ -18,7 +18,8 @@ public abstract partial class ScrollableItemsBase : Control, ISubtreeInvalidatio
         MewProperty<double>.RegisterReadOnly<ScrollableItemsBase>(nameof(HorizontalOffset), 0);
     public static readonly MewProperty<double> HorizontalOffsetProperty = HorizontalOffsetPropertyKey.Property;
 
-    protected readonly ScrollViewer _scrollViewer;
+    /// <summary>Gets the scroll viewer the items scroll in, which a template shows but does not replace.</summary>
+    protected internal ScrollViewer ScrollHost { get; }
 
     /// <summary>
     /// Set by derived class constructor (after the presenter is created).
@@ -35,15 +36,20 @@ public abstract partial class ScrollableItemsBase : Control, ISubtreeInvalidatio
 
     protected ScrollableItemsBase()
     {
-        _scrollViewer = new ScrollViewer
+        ScrollHost = new ScrollViewer
         {
             BorderThickness = 0,
             Background = default,
             VerticalScroll = ScrollMode.Auto,
             HorizontalScroll = ScrollMode.Auto,
         };
-        _scrollViewer.Parent = this;
-        _scrollViewer.ScrollChanged += OnInnerScrollChanged;
+        ScrollHost.Parent = this;
+        ScrollHost.ScrollChanged += OnInnerScrollChanged;
+    }
+
+    /// <summary>Called when the scroll offset, the extent, or the viewport changed.</summary>
+    private protected virtual void OnScrollHostChanged()
+    {
     }
 
     /// <summary>Raised when the scroll offset, extent, or viewport changes.</summary>
@@ -63,14 +69,15 @@ public abstract partial class ScrollableItemsBase : Control, ISubtreeInvalidatio
 
     private void OnInnerScrollChanged()
     {
-        SetValue(VerticalOffsetPropertyKey, _scrollViewer.VerticalOffset);
-        SetValue(HorizontalOffsetPropertyKey, _scrollViewer.HorizontalOffset);
+        SetValue(VerticalOffsetPropertyKey, ScrollHost.VerticalOffset);
+        SetValue(HorizontalOffsetPropertyKey, ScrollHost.HorizontalOffset);
+        OnScrollHostChanged();
         ScrollChanged?.Invoke();
     }
 
     protected override void OnDispose()
     {
-        _scrollViewer.ScrollChanged -= OnInnerScrollChanged;
+        ScrollHost.ScrollChanged -= OnInnerScrollChanged;
         ScrollChanged = null;
         base.OnDispose();
     }
@@ -121,6 +128,37 @@ public abstract partial class ScrollableItemsBase : Control, ISubtreeInvalidatio
         InvalidateItemBindings();
     }
 
+    /// <summary>The named style of each item's container; null leaves the style to the control.</summary>
+    public static readonly MewProperty<string?> ItemContainerStyleNameProperty =
+        MewProperty<string?>.Register<ScrollableItemsBase>(nameof(ItemContainerStyleName), null, MewPropertyOptions.None,
+            static (self, _, _) => self.OnItemContainerStyleNameChanged());
+
+    /// <summary>
+    /// Gets or sets the name of the style each item's container takes; null leaves the style to the control.
+    /// </summary>
+    public string? ItemContainerStyleName
+    {
+        get => GetValue(ItemContainerStyleNameProperty);
+        set => SetValue(ItemContainerStyleNameProperty, value);
+    }
+
+    private void OnItemContainerStyleNameChanged()
+    {
+        ReapplyItemTemplate();
+        InvalidateItemBindings();
+    }
+
+    private ItemContainer CreateStyledContainer()
+    {
+        var container = CreateContainerForItem();
+        if (ItemContainerStyleName is string styleName)
+        {
+            container.StyleName = styleName;
+        }
+
+        return container;
+    }
+
     /// <summary>
     /// Returns the template to hand the presenter. Every realized item gets a container, because the
     /// container owns that item's visual state and draws it.
@@ -128,29 +166,131 @@ public abstract partial class ScrollableItemsBase : Control, ISubtreeInvalidatio
     private protected IDataTemplate WrapItemTemplate(IDataTemplate template)
         => new ItemContainerTemplate(
             template,
-            IsItemSelectedForContainer,
-            ConfigureItemContainer,
+            IsItemSelected,
+            CreateStyledContainer,
+            PrepareContainerForItem,
+            ClearContainerForItem,
             _prepareContainer,
             _clearContainer);
 
-    /// <summary>Whether the item at that index is selected, for <see cref="ItemContainer.IsSelected"/>.</summary>
-    private protected virtual bool IsItemSelectedForContainer(int index) => false;
+    /// <summary>The presenter realizing this control's items; null when the items are not held by containers.</summary>
+    private protected virtual IItemsPresenter? ContainerPresenter => null;
 
     /// <summary>
-    /// Gives a container the palette and row state it draws with. Called on every bind, before the
-    /// application's prepare hook, so a hook can still override what it sets.
+    /// Creates a container for an item. Containers are recycled across items, so one is not tied to the item it is
+    /// created for.
     /// </summary>
-    private protected virtual void ConfigureItemContainer(ItemContainer container, int index)
+    protected virtual ItemContainer CreateContainerForItem() => new();
+
+    /// <summary>
+    /// Prepares a container for the item it now holds. Called on every bind, and again when the control refreshes its
+    /// containers, before the application's prepare hook, which can still override what this sets.
+    /// </summary>
+    /// <remarks>
+    /// The container keeps what this sets when it is recycled: set the same properties for every item, or put them
+    /// back in <see cref="ClearContainerForItem"/>. Call the base implementation, which sets the state the row draws.
+    /// </remarks>
+    protected virtual void PrepareContainerForItem(ItemContainer container, object? item, int index)
     {
     }
 
-    /// <summary>Re-applies the palette and row state to every realized container.</summary>
-    private protected void RefreshContainerConfiguration(IItemsPresenter presenter)
-        => presenter.VisitRealized((index, element) =>
+    /// <summary>
+    /// Cleans a container up when it gives its item back, after the application's clear hook.
+    /// </summary>
+    protected virtual void ClearContainerForItem(ItemContainer container, object? item)
+    {
+    }
+
+    /// <summary>Returns whether the item at that index is selected, for <see cref="ItemContainer.IsSelected"/>.</summary>
+    protected virtual bool IsItemSelected(int index) => false;
+
+    internal bool IsItemSelectedInternal(int index) => IsItemSelected(index);
+
+    /// <summary>Called when a container's <see cref="ItemContainer.IsSelected"/> was set by other than this control.</summary>
+    internal virtual void OnContainerSelectionRequested(ItemContainer container, bool isSelected)
+    {
+    }
+
+    /// <summary>
+    /// Brings the selection and the prepared state of every realized container up to date without binding it again.
+    /// </summary>
+    protected void RefreshContainers()
+    {
+        RefreshContainerSelection();
+        RefreshContainerConfiguration();
+    }
+
+    /// <summary>Binds every realized container again at the next layout.</summary>
+    protected void InvalidateContainers() => InvalidateItemBindings();
+
+    /// <summary>
+    /// Gets the container currently showing the item at <paramref name="index"/>. False when that
+    /// item is not realized, which is the normal state of one scrolled out of view.
+    /// </summary>
+    /// <remarks>
+    /// Containers are recycled: use the result at once rather than keeping it, since it may hold
+    /// another item after the next layout.
+    /// </remarks>
+    public bool TryGetContainer(int index, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ItemContainer? container)
+    {
+        if (ContainerPresenter is IItemsPresenter presenter)
+        {
+            return TryFindRealizedContainer(presenter, index, out container);
+        }
+        else
+        {
+            container = null;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Gets the index of the item a container currently holds, or -1 when it holds none or belongs to another control.
+    /// </summary>
+    public int IndexFromContainer(ItemContainer container)
+    {
+        ArgumentNullException.ThrowIfNull(container);
+        return ReferenceEquals(ItemsControlFromContainer(container), this) ? container.Index : -1;
+    }
+
+    /// <summary>
+    /// Gets the containers realized now. They are recycled, so use the result at once rather than keeping it.
+    /// </summary>
+    public IEnumerable<ItemContainer> GetRealizedContainers()
+    {
+        var containers = new List<ItemContainer>();
+        ContainerPresenter?.VisitRealized((int _, FrameworkElement element) =>
         {
             if (element is ItemContainer container)
             {
-                ConfigureItemContainer(container, index);
+                containers.Add(container);
+            }
+        });
+        return containers;
+    }
+
+    /// <summary>Gets the control that owns a container, or null when it is not realized by one.</summary>
+    public static ScrollableItemsBase? ItemsControlFromContainer(ItemContainer container)
+    {
+        ArgumentNullException.ThrowIfNull(container);
+        for (var current = container.Parent; current != null; current = current.Parent)
+        {
+            if (current is ScrollableItemsBase owner)
+            {
+                return owner;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Prepares every realized container again.</summary>
+    private protected void RefreshContainerConfiguration()
+        => ContainerPresenter?.VisitRealized((index, element) =>
+        {
+            if (element is ItemContainer container)
+            {
+                PrepareContainerForItem(container, container.Item, index);
             }
         });
 
@@ -173,16 +313,14 @@ public abstract partial class ScrollableItemsBase : Control, ISubtreeInvalidatio
     /// Brings every realized container's <see cref="ItemContainer.IsSelected"/> up to date. Call
     /// from a selection change; it costs one pass over the containers on screen.
     /// </summary>
-    private protected void RefreshContainerSelection(IItemsPresenter presenter)
-    {
-        presenter.VisitRealized((index, element) =>
+    private protected void RefreshContainerSelection()
+        => ContainerPresenter?.VisitRealized((index, element) =>
         {
             if (element is ItemContainer container)
             {
-                container.SetIsSelected(IsItemSelectedForContainer(index));
+                container.SetIsSelected(IsItemSelected(index));
             }
         });
-    }
 
     private protected void RequestScrollIntoView(ScrollIntoViewRequest request)
         => _scrollIntoViewRequest = request;
@@ -203,7 +341,8 @@ public abstract partial class ScrollableItemsBase : Control, ISubtreeInvalidatio
     /// <summary>
     /// Override to visit additional children (e.g. a header row) before or after the scroll viewer.
     /// </summary>
-    protected virtual bool VisitScrollChildren(Func<Element, bool> visitor) => visitor(_scrollViewer);
+    protected virtual bool VisitScrollChildren(Func<Element, bool> visitor)
+        => visitor(ScrollHost);
 
     /// <summary>
     /// Resolves the foreground color for an item, applying the correct priority:
@@ -214,12 +353,20 @@ public abstract partial class ScrollableItemsBase : Control, ISubtreeInvalidatio
             ? Theme.Palette.DisabledText
             : selected ? Theme.Palette.SelectionText : Foreground;
 
+    /// <summary>The element that holds the scroll viewer inside a template; null without one.</summary>
+    private protected virtual Element? TemplateItemsArea => null;
+
     /// <summary>
     /// Returns the current viewport height in DIPs, accounting for border insets and padding.
     /// Returns 0 when the control has not been arranged.
     /// </summary>
     protected double GetViewportHeightDip()
     {
+        if (TemplateItemsArea is Element area)
+        {
+            return LayoutRounding.RoundToPixel(Math.Max(0, area.Bounds.Height - Padding.VerticalThickness), GetDpi() / 96.0);
+        }
+
         if (Bounds.Width > 0 && Bounds.Height > 0)
         {
             var snapped = GetSnappedBorderBounds(Bounds);
@@ -247,7 +394,7 @@ public abstract partial class ScrollableItemsBase : Control, ISubtreeInvalidatio
     /// zero-fallback), since that resolution differs by control and changes the Down/PageDown
     /// result when nothing is currently selected.
     /// </summary>
-    internal static bool TryGetListNavigationTarget(Key key, int currentIndex, int count, int pageStep, bool supportsPaging, out int target)
+    protected internal static bool TryGetListNavigationTarget(Key key, int currentIndex, int count, int pageStep, bool supportsPaging, out int target)
     {
         switch (key)
         {
@@ -348,7 +495,7 @@ public abstract partial class ScrollableItemsBase : Control, ISubtreeInvalidatio
         }
 
         double alignedLocalY = LayoutRounding.RoundToPixel(local.Y, dpiScale);
-        double alignedOffsetY = LayoutRounding.RoundToPixel(_scrollViewer.VerticalOffset, dpiScale);
+        double alignedOffsetY = LayoutRounding.RoundToPixel(ScrollHost.VerticalOffset, dpiScale);
         double yContent = alignedLocalY + alignedOffsetY;
         double xContent = local.X;
         return presenter.TryGetItemIndexAt(xContent, yContent, out index);
@@ -370,7 +517,7 @@ public abstract partial class ScrollableItemsBase : Control, ISubtreeInvalidatio
         }
 
         var dpiScale = GetDpi() / 96.0;
-        double alignedOffsetY = LayoutRounding.RoundToPixel(_scrollViewer.VerticalOffset, dpiScale);
+        double alignedOffsetY = LayoutRounding.RoundToPixel(ScrollHost.VerticalOffset, dpiScale);
         var presenterBounds = presenterElement.Bounds;
         bounds = new Rect(
             presenterBounds.X,
@@ -379,6 +526,4 @@ public abstract partial class ScrollableItemsBase : Control, ISubtreeInvalidatio
             Math.Max(0, bottom - top));
         return bounds.Height > 0;
     }
-
-    internal ScrollViewer ScrollHost => _scrollViewer;
 }

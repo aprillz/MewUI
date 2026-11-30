@@ -5,7 +5,7 @@ TreeView nodes, expansion, and selection.
 
 ### TreeView
 
-Receiver: `TreeView`.
+Receiver: `TreeView` and derived types (`where T : TreeView`).
 
 | Method | Sets | Summary |
 |---|---|---|
@@ -15,13 +15,14 @@ Receiver: `TreeView`.
 | `ExpandTrigger(TreeViewExpandTrigger value)` | `ExpandTrigger` | Sets which user interactions toggle node expansion. |
 | `HorizontalScroll(ScrollMode value)` | `HorizontalScroll` | Sets the horizontal scroll mode, Auto by default, so items wider than the viewport scroll horizontally. |
 | `Indent(double value)` | `Indent` | Sets the horizontal indentation per tree level. |
-| `ItemHeight(double value)` | `ItemHeight` | Sets the height of each tree node row. |
+| `ItemContainerStyleName(string value)` | `ItemContainerStyleName` | Sets the name of the style each row takes; null uses the style of the row type. |
 | `ItemPadding(Thickness value)` | `ItemPadding` | Sets the padding around each node's text. |
 | `ItemTemplate(Func<TemplateContext, FrameworkElement> build, Action<FrameworkElement, TItem, int, TemplateContext> bind, Action<FrameworkElement, TItem, int, TemplateContext> unbind = null)` |  | Sets the node template using delegate-based templating. |
 | `ItemTemplate(Func<TemplateContext, TElement> build, Action<TElement, TItem, int, TemplateContext> bind, Action<TElement, TItem, int, TemplateContext> unbind = null)` |  | Sets the node template; the bind callback receives the root the build callback returned. |
 | `ItemTemplate(Func<TemplateContext, TElement> build, Action<TElement, TItem> bind)` |  | Sets the node template from a root element and a bind callback that needs only the item. |
 | `ItemTemplate(IDataTemplate template)` | `ItemTemplate` | Sets the node template. |
 | `Items(IReadOnlyList<T> roots, Func<T, IReadOnlyList<T>> childrenSelector, Func<T, string> textSelector = null, Func<T, object> keySelector = null, Func<T, bool> isExpandableSelector = null)` |  | Sets a hierarchical items source using a children selector. |
+| `ItemsLayout(RowsLayout value)` | `ItemsLayout` | Sets how the rows are laid out; null uses rows of the theme's height. |
 | `ItemsSource(IReadOnlyList<TreeViewNode> items)` | `ItemsSource` | Sets the items source. |
 | `ItemsSource(ITreeItemsView itemsView)` | `ItemsSource` | Sets the items source directly from an ITreeItemsView. |
 | `OnCollapsing(Action<TreeViewExpansionEventArgs> handler)` | `event Collapsing` | Adds a handler that runs immediately before a tree item is collapsed. |

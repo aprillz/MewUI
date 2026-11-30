@@ -6,15 +6,24 @@ namespace Aprillz.MewUI.Controls;
 /// <summary>
 /// A scrollable items host without built-in selection semantics.
 /// </summary>
-public sealed partial class ItemsControl : ScrollableItemsBase
+public partial class ItemsControl : ScrollableItemsBase
 {
     static ItemsControl() { }
 
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<ItemsControl>(DefaultStyles.CreateItemsControlStyle);
 
-    private IItemsPresenter _presenter;
-    private IDataTemplate _itemTemplate;
+    /// <summary>
+    /// The host part of a template: a <see cref="Border"/> the control puts its scrolling items into. They are the
+    /// control's own working element, so a template without this part cannot show the items.
+    /// </summary>
+    public const string PART_ITEMS_HOST = "PART_ItemsHost";
+
+    private protected IItemsPresenter _presenter;
+    private readonly IDataTemplate _defaultItemTemplate;
+    private ItemsArea? _itemsArea;
+    private Border? _itemsHost;
+    private IDisposable? _itemsHostCorner;
 
     private bool _showRowHover;
 
@@ -29,17 +38,56 @@ public sealed partial class ItemsControl : ScrollableItemsBase
             }
 
             _showRowHover = value;
-            RefreshContainerConfiguration(_presenter);
+            RefreshContainerConfiguration();
             InvalidateVisual();
         }
     }
 
-    private int _hoverIndex = -1;
+    private protected int _hoverIndex = -1;
     private bool _hasLastMousePosition;
     private Point _lastMousePosition;
 
-    private IItemsView _itemsSource = ItemsView.Empty;
-    // Presenter mode is determined by the IItemsPresenter instance set via SetPresenter().
+    private IItemsView _itemsSource = ItemsView.EmptySelectable;
+
+    /// <summary>How the items are laid out; null uses the control's own layout.</summary>
+    public static readonly MewProperty<ItemsLayout?> ItemsLayoutProperty =
+        MewProperty<ItemsLayout?>.Register<ItemsControl>(nameof(ItemsLayout), null, MewPropertyOptions.AffectsLayout,
+            static (self, _, _) => self.ApplyItemsLayout(),
+            validate: static (_, value) => value?.Validate());
+
+    /// <summary>
+    /// Gets or sets how the items are laid out; null uses the control's own layout, rows of the theme's height unless
+    /// the control says otherwise.
+    /// </summary>
+    /// <remarks>
+    /// A layout of the same kind with other numbers keeps the scroll position and the realized items.
+    /// </remarks>
+    public ItemsLayout? ItemsLayout
+    {
+        get => GetValue(ItemsLayoutProperty);
+        set => SetValue(ItemsLayoutProperty, value);
+    }
+
+    /// <summary>The layout used while <see cref="ItemsLayout"/> is null.</summary>
+    private protected virtual ItemsLayout DefaultItemsLayout => new RowsLayout { ItemHeight = RowsLayout.DefaultListRowHeight(Theme) };
+
+    private void ApplyItemsLayout()
+    {
+        var layout = ItemsLayout ?? DefaultItemsLayout;
+        if (_presenter != null && !layout.TryApply(_presenter))
+        {
+            SetPresenter(layout.CreatePresenter());
+        }
+    }
+
+    /// <summary>The panel of a <see cref="PanelLayout"/>; null under any other layout.</summary>
+    private protected Panel? LayoutPanel => (_presenter as PanelItemsPresenter)?.Panel;
+
+    /// <summary>The items the control shows; null shows none.</summary>
+    public static readonly MewProperty<IItemsView> ItemsSourceProperty =
+        MewProperty<IItemsView>.Register<ItemsControl>(nameof(ItemsSource), ItemsView.EmptySelectable, MewPropertyOptions.None,
+            static (self, _, newValue) => self.ChangeItemsSource(newValue),
+            validate: static (self, value) => self.ValidateItemsSource(value));
 
     /// <summary>
     /// Gets or sets the items source.
@@ -47,36 +95,36 @@ public sealed partial class ItemsControl : ScrollableItemsBase
     public IItemsView ItemsSource
     {
         get => _itemsSource;
-        set
-        {
-            value ??= ItemsView.Empty;
-            if (ReferenceEquals(_itemsSource, value))
-            {
-                return;
-            }
-
-            _itemsSource.Changed -= OnItemsChanged;
-            _itemsSource = value;
-            _itemsSource.Changed += OnItemsChanged;
-
-            _presenter.ItemsSource = _itemsSource;
-
-            _hoverIndex = -1;
-            InvalidateItemBindings();
-        }
+        set => SetValue(ItemsSourceProperty, value ?? ItemsView.EmptySelectable);
     }
 
-    /// <summary>
-    /// Gets or sets the height of each item (in DIPs). Use NaN to use theme default.
-    /// </summary>
-    public static readonly MewProperty<double> ItemHeightProperty =
-        MewProperty<double>.Register<ItemsControl>(nameof(ItemHeight), double.NaN, MewPropertyOptions.AffectsLayout);
-
-    /// <summary>Gets or sets the height of each item in DIPs; NaN uses the theme default.</summary>
-    public double ItemHeight
+    private void ChangeItemsSource(IItemsView value)
     {
-        get => GetValue(ItemHeightProperty);
-        set => SetValue(ItemHeightProperty, value);
+        if (ReferenceEquals(_itemsSource, value))
+        {
+            return;
+        }
+
+        var previous = _itemsSource;
+        previous.Changed -= HandleItemsChanged;
+        _itemsSource = value;
+        value.Changed += HandleItemsChanged;
+
+        _presenter.ItemsSource = value;
+
+        _hoverIndex = -1;
+        InvalidateItemBindings();
+        OnItemsSourceChanged(previous, value);
+    }
+
+    /// <summary>Rejects an items source the control cannot show.</summary>
+    private protected virtual void ValidateItemsSource(IItemsView? value)
+    {
+    }
+
+    /// <summary>Called after the items source was replaced.</summary>
+    private protected virtual void OnItemsSourceChanged(IItemsView previous, IItemsView current)
+    {
     }
 
     /// <summary>
@@ -84,22 +132,7 @@ public sealed partial class ItemsControl : ScrollableItemsBase
     /// </summary>
     public static readonly MewProperty<Thickness> ItemPaddingProperty =
         MewProperty<Thickness>.Register<ItemsControl>(nameof(ItemPadding), default, MewPropertyOptions.AffectsLayout,
-            static (self, _, newValue) =>
-            {
-                // Propagate to the live presenter. InitializePresenter only copies ItemPadding when a
-                // presenter is created, so without this a later ItemPadding change would not reach an
-                // already-created presenter. (_presenter is null while the constructor sets the initial
-                // theme value before creating the presenter.)
-                if (self._presenter == null)
-                {
-                    return;
-                }
-
-                self._presenter.ItemPadding = newValue;
-                var presenterElement = (UIElement)self._presenter;
-                presenterElement.InvalidateMeasure();
-                presenterElement.InvalidateVisual();
-            });
+            static (self, _, _) => self.OnItemPaddingChanged());
 
     /// <summary>Gets or sets the padding for each item.</summary>
     public Thickness ItemPadding
@@ -108,44 +141,119 @@ public sealed partial class ItemsControl : ScrollableItemsBase
         set => SetValue(ItemPaddingProperty, value);
     }
 
-    /// <summary>Gets or sets the item template; unset, a default label template is used.</summary>
-    public IDataTemplate ItemTemplate
+    private void OnItemPaddingChanged()
     {
-        get => _itemTemplate;
-        set
+        // The constructor sets the theme's padding before there is a presenter.
+        if (_presenter != null)
         {
-            ArgumentNullException.ThrowIfNull(value);
-            _itemTemplate = value;
-            _presenter.ItemTemplate = WrapItemTemplate(value);
+            RefreshContainerConfiguration();
             InvalidateItemBindings();
         }
     }
 
-    private protected override void ReapplyItemTemplate() => _presenter.ItemTemplate = WrapItemTemplate(_itemTemplate);
+    /// <summary>The template of an item; null uses the default template, which shows the item's text.</summary>
+    public static readonly MewProperty<IDataTemplate?> ItemTemplateProperty =
+        MewProperty<IDataTemplate?>.Register<ItemsControl>(nameof(ItemTemplate), null, MewPropertyOptions.AffectsLayout,
+            static (self, _, _) => self.OnItemTemplateChanged());
 
-    /// <summary>
-    /// Gets the container currently showing the item at <paramref name="index"/>. False when that
-    /// item is not realized, which is the normal state of one scrolled out of view.
-    /// </summary>
-    /// <remarks>
-    /// Containers are recycled: use the result at once rather than keeping it, since it may hold
-    /// another item after the next layout.
-    /// </remarks>
-    public bool TryGetContainer(int index, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ItemContainer? container)
-        => TryFindRealizedContainer(_presenter, index, out container);
+    /// <summary>Gets or sets the item template; null uses the default template, which shows the item's text.</summary>
+    public IDataTemplate? ItemTemplate
+    {
+        get => GetValue(ItemTemplateProperty);
+        set => SetValue(ItemTemplateProperty, value);
+    }
+
+    private void OnItemTemplateChanged()
+    {
+        if (_presenter != null)
+        {
+            ReapplyItemTemplate();
+            InvalidateItemBindings();
+        }
+    }
+
+    private protected override Element? TemplateItemsArea => _itemsArea;
+
+    private protected override void OnTemplateInstanceAttached()
+    {
+        base.OnTemplateInstanceAttached();
+
+        _itemsHost = GetTemplateChild<Border>(PART_ITEMS_HOST)
+            ?? throw new InvalidOperationException(
+                $"The {GetType().Name} template must register a {nameof(Border)} part named '{PART_ITEMS_HOST}'.");
+        ScrollHost.Parent = null;
+        _itemsArea = new ItemsArea(this);
+        _itemsHost.Child = _itemsArea;
+        _itemsHostCorner = _itemsHost.ObserveProperty(CornerRadiusProperty, _ => _itemsArea?.InvalidateArrange());
+    }
+
+    private protected override void OnTemplateInstanceDetached()
+    {
+        base.OnTemplateInstanceDetached();
+        if (_itemsHost == null || _itemsArea == null)
+        {
+            return;
+        }
+
+        _itemsHostCorner?.Dispose();
+        _itemsHostCorner = null;
+        _itemsArea.Release();
+        if (ReferenceEquals(_itemsHost.Child, _itemsArea))
+        {
+            _itemsHost.Child = null;
+        }
+
+        _itemsArea = null;
+        _itemsHost = null;
+        ScrollHost.Parent = this;
+        InvalidateMeasure();
+    }
+
+    protected override bool VisitScrollChildren(Func<Element, bool> visitor)
+        => _itemsArea != null && TemplateVisualRoot is Element root ? visitor(root) : base.VisitScrollChildren(visitor);
+
+    /// <summary>Holds the scroll viewer in the host part, laying it out as the control does without a template.</summary>
+    private sealed class ItemsArea : FrameworkElement, IVisualTreeHost
+    {
+        private readonly ItemsControl _owner;
+
+        public ItemsArea(ItemsControl owner)
+        {
+            _owner = owner;
+            owner.ScrollHost.Parent = this;
+        }
+
+        public void Release() => _owner.ScrollHost.Parent = null;
+
+        protected override Size MeasureContent(Size availableSize) => _owner.MeasureItemsArea(availableSize, 0);
+
+        protected override void ArrangeContent(Rect bounds) => _owner.ArrangeItemsArea(bounds);
+
+        protected override UIElement? OnHitTest(Point point)
+            => IsVisible && IsHitTestVisible && IsEffectivelyEnabled ? _owner.ScrollHost.HitTest(point) : null;
+
+        bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor) => visitor(_owner.ScrollHost);
+    }
+
+    /// <summary>Whether the item at that index shows the pointer being over it.</summary>
+    private protected virtual bool ShowsHover(int index) => true;
+
+    private protected override IItemsPresenter? ContainerPresenter => _presenter;
+
+    private protected override void ReapplyItemTemplate() => _presenter.ItemTemplate = WrapItemTemplate(ItemTemplate ?? _defaultItemTemplate);
 
     public ItemsControl()
     {
-        _itemsSource.Changed += OnItemsChanged;
+        _itemsSource.Changed += HandleItemsChanged;
 
         ItemPadding = Theme.Metrics.ItemPadding;
 
-        _scrollViewer.SetBinding(PaddingProperty, this, PaddingProperty);
-        _scrollViewer.ScrollChanged += OnScrollViewerChanged;
+        ScrollHost.SetBinding(PaddingProperty, this, PaddingProperty);
 
-        _itemTemplate = CreateDefaultItemTemplate();
-        _presenter = CreateDefaultPresenter();
-        _scrollViewer.Content = (UIElement)_presenter;
+        _defaultItemTemplate = CreateDefaultItemTemplate();
+        _presenter = DefaultItemsLayout.CreatePresenter();
+        InitializePresenter(_presenter);
+        ScrollHost.Content = (UIElement)_presenter;
     }
 
     protected override void OnThemeChanged(Theme oldTheme, Theme newTheme)
@@ -160,8 +268,25 @@ public sealed partial class ItemsControl : ScrollableItemsBase
     }
 
     protected override Size MeasureContent(Size availableSize)
+        => HasTemplateInstance ? base.MeasureContent(availableSize) : MeasureItemsArea(availableSize, GetBorderVisualInset());
+
+    private Size MeasureItemsArea(Size availableSize, double borderInset)
     {
-        var borderInset = GetBorderVisualInset();
+        _presenter.ItemBindingGeneration = ItemBindingGeneration;
+        if (_presenter is PanelItemsPresenter)
+        {
+            // A panel decides its own size, so the text of the items says nothing about it.
+            var inset = new Thickness(borderInset);
+            ScrollHost.Measure(availableSize.Deflate(inset));
+            return ScrollHost.DesiredSize.Inflate(inset);
+        }
+
+        return MeasureItems(availableSize, borderInset);
+    }
+
+    /// <summary>Measures the control from the natural width of its items and the height the presenter prefers.</summary>
+    private protected virtual Size MeasureItems(Size availableSize, double borderInset)
+    {
         var dpi = GetDpi();
 
         double widthLimit = double.IsPositiveInfinity(availableSize.Width)
@@ -192,7 +317,7 @@ public sealed partial class ItemsControl : ScrollableItemsBase
 
                 if (count > 4096)
                 {
-                    double itemHeightEstimate = ResolveItemHeight();
+                    double itemHeightEstimate = RowHeight;
                     double viewportEstimate = double.IsPositiveInfinity(availableSize.Height)
                         ? _presenter.PreferredViewportHeight
                         : Math.Max(0, availableSize.Height - Padding.VerticalThickness - borderInset * 2);
@@ -240,7 +365,7 @@ public sealed partial class ItemsControl : ScrollableItemsBase
 
         }
 
-        double itemHeight = ResolveItemHeight();
+        double itemHeight = RowHeight;
         _presenter.ItemHeightHint = itemHeight;
         _presenter.ExtentWidth = maxWidth;
 
@@ -248,7 +373,7 @@ public sealed partial class ItemsControl : ScrollableItemsBase
         var childAvailable = new Size(
             double.IsPositiveInfinity(availableSize.Width) ? double.PositiveInfinity : Math.Max(0, availableSize.Width - borderInset * 2),
             double.IsPositiveInfinity(availableSize.Height) ? double.PositiveInfinity : Math.Max(0, availableSize.Height - borderInset * 2));
-        _scrollViewer.Measure(childAvailable);
+        ScrollHost.Measure(childAvailable);
 
         double heightLimit = double.IsPositiveInfinity(availableSize.Height)
             ? double.PositiveInfinity
@@ -267,15 +392,10 @@ public sealed partial class ItemsControl : ScrollableItemsBase
     protected override void ArrangeContent(Rect bounds)
     {
         base.ArrangeContent(bounds);
-
-        var snapped = GetSnappedBorderBounds(Bounds);
-        var borderInset = GetBorderVisualInset();
-        var innerBounds = snapped.Deflate(new Thickness(borderInset));
-        _presenter.ItemBindingGeneration = ItemBindingGeneration;
-
-        UpdateItemCornerRadius();
-
-        _scrollViewer.Arrange(innerBounds);
+        if (!HasTemplateInstance)
+        {
+            ArrangeItemsArea(GetSnappedBorderBounds(Bounds).Deflate(new Thickness(GetBorderVisualInset())));
+        }
 
         if (TryConsumeScrollIntoViewRequest(out var request) &&
             request.Kind == ScrollIntoViewRequestKind.Index)
@@ -284,19 +404,34 @@ public sealed partial class ItemsControl : ScrollableItemsBase
         }
     }
 
-    /// <summary>Re-derives the item corner radius from the control's own radius, before the items bind.</summary>
+    private void ArrangeItemsArea(Rect bounds)
+    {
+        _presenter.ItemBindingGeneration = ItemBindingGeneration;
+        UpdateItemCornerRadius();
+        ScrollHost.Arrange(bounds);
+    }
+
+    /// <summary>Re-derives the item corner radius from the border around the items, before they bind.</summary>
     private void UpdateItemCornerRadius()
     {
         var dpiScale = GetDpi() / 96.0;
-        var clipRadius = Math.Max(0, LayoutRounding.RoundToPixel(CornerRadius, dpiScale) - GetBorderVisualInset());
-        if (clipRadius == _presenter.ItemRadius && clipRadius == _scrollViewer.CornerRadius)
+        double radius = CornerRadius;
+        double inset = GetBorderVisualInset();
+        if (_itemsHost != null)
+        {
+            radius = _itemsHost.CornerRadius;
+            inset = _itemsHost.BorderThickness <= 0 ? 0 : LayoutRounding.SnapThicknessToPixels(_itemsHost.BorderThickness, dpiScale, 1);
+        }
+
+        var clipRadius = Math.Max(0, LayoutRounding.RoundToPixel(radius, dpiScale) - inset);
+        if (clipRadius == _presenter.ItemRadius && clipRadius == ScrollHost.CornerRadius)
         {
             return;
         }
 
-        _scrollViewer.CornerRadius = clipRadius;
+        ScrollHost.CornerRadius = clipRadius;
         _presenter.ItemRadius = clipRadius;
-        RefreshContainerConfiguration(_presenter);
+        RefreshContainerConfiguration();
     }
 
     protected override void OnMewPropertyChanged(MewProperty property)
@@ -312,6 +447,12 @@ public sealed partial class ItemsControl : ScrollableItemsBase
 
     protected override void OnRender(IGraphicsContext context)
     {
+        // A template owns the control's entire visuals.
+        if (HasTemplateInstance)
+        {
+            return;
+        }
+
         var bounds = GetSnappedBorderBounds(Bounds);
         double radius = CornerRadius;
 
@@ -341,7 +482,7 @@ public sealed partial class ItemsControl : ScrollableItemsBase
         _hasLastMousePosition = true;
         _lastMousePosition = e.GetPosition(this);
 
-        if (!TryGetItemIndexAtCore(_lastMousePosition, out int index))
+        if (!TryGetItemIndexAtCore(_lastMousePosition, out int index) || !ShowsHover(index))
         {
             SetHoverIndex(-1);
             return;
@@ -383,16 +524,24 @@ public sealed partial class ItemsControl : ScrollableItemsBase
     /// <param name="horizontalOffset">The horizontal offset in DIPs.</param>
     /// <param name="verticalOffset">The vertical offset in DIPs.</param>
     public void SetScrollOffsets(double horizontalOffset, double verticalOffset)
-        => _scrollViewer.SetScrollOffsets(horizontalOffset, verticalOffset);
+        => ScrollHost.SetScrollOffsets(horizontalOffset, verticalOffset);
 
-    private void OnItemsChanged(ItemsChange _)
+    private void HandleItemsChanged(ItemsChange change) => OnItemsChanged(change);
+
+    private protected virtual void OnItemsChanged(ItemsChange change)
     {
         InvalidateItemBindings();
     }
 
-    private void OnScrollViewerChanged()
+    private protected override void OnScrollHostChanged()
     {
-        if (_hasLastMousePosition && TryGetItemIndexAtCore(_lastMousePosition, out int hover))
+        // The base constructor lays nothing out yet, and a presenter is only there after this one has run.
+        if (_presenter == null)
+        {
+            return;
+        }
+
+        if (_hasLastMousePosition && TryGetItemIndexAtCore(_lastMousePosition, out int hover) && ShowsHover(hover))
         {
             SetHoverIndex(hover);
         }
@@ -414,18 +563,45 @@ public sealed partial class ItemsControl : ScrollableItemsBase
         return ROW_STYLE_NAME;
     }
 
-    private protected override void ConfigureItemContainer(ItemContainer container, int index)
+    protected override void PrepareContainerForItem(ItemContainer container, object? item, int index)
     {
-        container.StyleName = _rowStyleName;
+        base.PrepareContainerForItem(container, item, index);
+        PrepareRowState(container, index);
+    }
+
+    /// <summary>
+    /// Whether the control sets the look of a container; a derived container type gets it from its own style, and a
+    /// container with a style the application named gets it from that.
+    /// </summary>
+    private protected bool OwnsContainerLook(ItemContainer container)
+        => ItemContainerStyleName == null && container.GetType() == typeof(ItemContainer);
+
+    /// <summary>Gives a container the padding of the items; a derived container type keeps the one of its own style.</summary>
+    private protected void ApplyItemPadding(ItemContainer container)
+    {
+        if (container.GetType() == typeof(ItemContainer))
+        {
+            container.Padding = ItemPadding;
+        }
+    }
+
+    /// <summary>Gives a container the row state it draws.</summary>
+    private protected virtual void PrepareRowState(ItemContainer container, int index)
+    {
         container.ShowsRowState = ShowRowHover && IsEffectivelyEnabled;
-        // The row hover always filled a square rectangle, whatever the control's own corner radius.
-        container.RowPadding = _presenter.ItemPadding;
-        container.CornerRadius = 0;
+        ApplyItemPadding(container);
+        if (OwnsContainerLook(container))
+        {
+            container.StyleName = _rowStyleName;
+            // The row hover always filled a square rectangle, whatever the control's own corner radius.
+            container.CornerRadius = 0;
+        }
+
         container.SetIsHovered(index == _hoverIndex);
     }
 
     /// <summary>Moves the hover to one item, repainting only the containers that change.</summary>
-    private void SetHoverIndex(int index)
+    private protected void SetHoverIndex(int index)
     {
         if (_hoverIndex == index)
         {
@@ -436,7 +612,7 @@ public sealed partial class ItemsControl : ScrollableItemsBase
         RefreshContainerHover(_presenter, index);
     }
 
-    private IDataTemplate CreateDefaultItemTemplate()
+    private protected virtual IDataTemplate CreateDefaultItemTemplate()
         => new DelegateTemplate<object?>(
             build: _ => new TextBlock(),
             bind: (view, _, index, _) =>
@@ -447,10 +623,9 @@ public sealed partial class ItemsControl : ScrollableItemsBase
                 }
 
                 label.Text = ItemsSource.GetText(index);
-                label.Margin = ItemPadding;
             });
 
-    private bool TryGetItemIndexAtCore(Point position, out int index)
+    private protected virtual bool TryGetItemIndexAtCore(Point position, out int index)
     {
         index = -1;
 
@@ -465,19 +640,12 @@ public sealed partial class ItemsControl : ScrollableItemsBase
         return TryMapPointToItemIndex(position, _presenter, out index);
     }
 
-    private double ResolveItemHeight()
-    {
-        if (!double.IsNaN(ItemHeight) && ItemHeight > 0)
-        {
-            return ItemHeight;
-        }
-
-        return Math.Max(18, Theme.Metrics.BaseControlHeight - 2);
-    }
+    /// <summary>The row height the layout gives, or the theme's where it gives none.</summary>
+    private protected double RowHeight => RowsLayout.HeightOf(ItemsLayout, RowsLayout.DefaultListRowHeight(Theme));
 
     protected override void OnDispose()
     {
-        _itemsSource.Changed -= OnItemsChanged;
+        _itemsSource.Changed -= HandleItemsChanged;
         _presenter.OffsetCorrectionRequested -= OnPresenterOffsetCorrectionRequested;
         if (_presenter is IDisposable dp)
         {
@@ -487,69 +655,50 @@ public sealed partial class ItemsControl : ScrollableItemsBase
         base.OnDispose();
     }
 
-    /// <summary>
-    /// Returns the current presenter when it is already of the requested kind, installing a new one
-    /// otherwise. Reuse is what lets a presenter option change at runtime without the swap dropping
-    /// measured heights and jumping the scroll position.
-    /// </summary>
-    internal TPresenter EnsurePresenter<TPresenter>() where TPresenter : class, IItemsPresenter, new()
+    private void SetPresenter(IItemsPresenter presenter)
     {
-        if (_presenter is TPresenter existing)
-        {
-            return existing;
-        }
-
-        var created = new TPresenter();
-        SetPresenter(created);
-        return created;
-    }
-
-    internal void SetPresenter(IItemsPresenter presenter)
-    {
-        double oldX = _scrollViewer.HorizontalOffset;
-        double oldY = _scrollViewer.VerticalOffset;
+        double oldX = ScrollHost.HorizontalOffset;
+        double oldY = ScrollHost.VerticalOffset;
 
         _presenter.OffsetCorrectionRequested -= OnPresenterOffsetCorrectionRequested;
         if (_presenter is IDisposable d)
         {
+            ScrollHost.Content = null;
             d.Dispose();
         }
 
         InitializePresenter(presenter);
 
         _presenter = presenter;
-        _presenter.ItemPadding = ItemPadding;
-        _scrollViewer.Content = (UIElement)_presenter;
-        _scrollViewer.HorizontalScroll = ScrollMode.Disabled;
-        _scrollViewer.VerticalScroll = presenter is StackItemsPresenter
-            ? ScrollMode.Disabled
-            : ScrollMode.Auto;
-        _scrollViewer.SetScrollOffsets(oldX, oldY);
+        ScrollHost.Content = (UIElement)_presenter;
+        ApplyScrollModes(presenter);
 
+        ScrollHost.SetScrollOffsets(oldX, oldY);
+
+        InvalidateItemBindings();
         _hoverIndex = -1;
         InvalidateMeasure();
         InvalidateVisual();
     }
 
-    private IItemsPresenter CreateDefaultPresenter()
+    /// <summary>Sets the scroll modes the scroll viewer needs for a presenter.</summary>
+    private protected virtual void ApplyScrollModes(IItemsPresenter presenter)
     {
-        var p = new FixedHeightItemsPresenter();
-        InitializePresenter(p);
-        return p;
+        ScrollHost.HorizontalScroll = ScrollMode.Disabled;
+        ScrollHost.VerticalScroll = ScrollMode.Auto;
     }
 
-    private void InitializePresenter(IItemsPresenter presenter)
+    private protected virtual void InitializePresenter(IItemsPresenter presenter)
     {
         presenter.ItemsSource = _itemsSource;
-        presenter.ItemTemplate = WrapItemTemplate(_itemTemplate);
-        presenter.ItemPadding = ItemPadding;
+        presenter.ItemTemplate = WrapItemTemplate(ItemTemplate ?? _defaultItemTemplate);
         presenter.ItemBindingGeneration = ItemBindingGeneration;
-        presenter.ItemHeightHint = ResolveItemHeight();
+        presenter.ItemHeightHint = RowHeight;
         presenter.OffsetCorrectionRequested += OnPresenterOffsetCorrectionRequested;
     }
 
     private void OnPresenterOffsetCorrectionRequested(Point offset)
     {
-        _scrollViewer.SetScrollOffsets(_scrollViewer.HorizontalOffset, offset.Y);
+        ScrollHost.SetScrollOffsets(ScrollHost.HorizontalOffset, offset.Y);
     }
 }

@@ -106,7 +106,7 @@ Receiver: `ContentControl` and derived types (`where T : ContentControl`).
 
 ### TabControl
 
-Receiver: `TabControl`.
+Receiver: `TabControl` and derived types (`where T : TabControl`).
 
 | Method | Sets | Summary |
 |---|---|---|
@@ -137,6 +137,14 @@ Receiver: `HeaderedContentControl` and derived types (`where T : HeaderedContent
 | `Header(Element header)` | `Header` | Sets the header element. |
 | `Header(string text, bool accessKey = true)` | `Header` | Sets the header text. |
 | `HeaderSpacing(double value)` | `HeaderSpacing` | Sets the spacing between header and content. |
+
+### ItemContainer
+
+Receiver: `ItemContainer` and derived types (`where T : ItemContainer`).
+
+| Method | Sets | Summary |
+|---|---|---|
+| `IsSelected(bool value = true)` | `IsSelected` | Sets whether the item this container holds is selected. A change goes to the selection of the owner, which brings the value back when it cannot take it. |
 
 ### ScrollBar
 

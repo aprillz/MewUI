@@ -45,7 +45,7 @@ public sealed class ArrangeTimeInvalidationTests
     }
 
     [TestMethod]
-    public void ItemUnderVariableHeightPresenter_IsMeasuredAndArrangedAgain()
+    public void ItemUnderContentSizedRows_IsMeasuredAndArrangedAgain()
     {
         HeadlessTestHost.WithSession(new HeadlessOptions { Rendering = HeadlessRendering.Offscreen }, session =>
         {
@@ -61,7 +61,7 @@ public sealed class ArrangeTimeInvalidationTests
                         return host;
                     },
                     bind: static (_, _, _, _) => { }),
-            }.VariableHeightPresenter(ItemsAnchor.Bottom);
+            }.ItemsLayout(new RowsLayout { Anchor = ItemsAnchor.Bottom });
 
             var window = Show(session, list);
             session.Run(() => window.PerformLayout());

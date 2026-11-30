@@ -20,13 +20,40 @@ internal sealed class WrapItemsPresenter : Control, IItemsPresenter
     private double _renderItemH;
     private int _renderCols;
     private Rect _renderBounds;
-    private Thickness _renderPad;
     private Func<int, Rect, Rect>? _cachedGetContainerRect;
 
     private IItemsView _itemsSource = ItemsView.Empty;
 
-    public double ItemWidth { get; set; } = 100;
-    public double ItemHeight { get; set; } = 100;
+    public double ItemWidth
+    {
+        get;
+        set
+        {
+            if (Set(ref field, value))
+            {
+                OnItemSizeChanged();
+            }
+        }
+    } = 100;
+
+    public double ItemHeight
+    {
+        get;
+        set
+        {
+            if (Set(ref field, value))
+            {
+                OnItemSizeChanged();
+            }
+        }
+    } = 100;
+
+    private void OnItemSizeChanged()
+    {
+        RecomputeExtent();
+        InvalidateMeasure();
+        InvalidateVisual();
+    }
 
     public IItemsView ItemsSource
     {
@@ -61,13 +88,11 @@ internal sealed class WrapItemsPresenter : Control, IItemsPresenter
     public double ExtentWidth { get; set; }
     public double ItemRadius { get => _itemRadius; set { if (Set(ref _itemRadius, value)) InvalidateVisual(); } }
     public Func<int, Rect, Rect>? GetContainerRect { get; set; }
-    public Thickness ItemPadding { get; set; }
     public uint ItemBindingGeneration { get; set; }
     public double ItemHeightHint { get => ItemHeight; set { /* Wrap uses its own ItemHeight; ignore hint */ } }
     public bool UseHorizontalExtentForLayout { get; set; }
 
-    // Multi-column wrap layout has no bottom-anchor support, and no public overload sets it,
-    // so this stays at Top.
+    // A wrap layout has no bottom anchor, so this stays at Top.
     public ItemsAnchor Anchor { get; set; }
     public bool FillsAvailableWidth => true;
 
@@ -82,6 +107,12 @@ internal sealed class WrapItemsPresenter : Control, IItemsPresenter
             double alignedH = GetPixelAlignedItemHeight();
             return Math.Min(rows * alignedH, alignedH * 12);
         }
+    }
+
+    public double MeasureItemsHeight(double viewportWidth, double limit)
+    {
+        int columns = ComputeColumns(viewportWidth);
+        return (ItemsSource.Count + columns - 1) / columns * GetPixelAlignedItemHeight();
     }
 
     public event Action<Point>? OffsetCorrectionRequested;
@@ -153,9 +184,9 @@ internal sealed class WrapItemsPresenter : Control, IItemsPresenter
             return;
         }
 
-        double itemW = Math.Max(0, ItemWidth);
-        double itemH = Math.Max(0, ItemHeight);
-        if (itemW <= 0 || itemH <= 0 || _viewport.Height <= 0 || _viewport.Width <= 0)
+        double alignedItemW = GetPixelAlignedItemWidth();
+        double alignedItemH = GetPixelAlignedItemHeight();
+        if (alignedItemW <= 0 || alignedItemH <= 0 || _viewport.Height <= 0 || _viewport.Width <= 0)
         {
             _itemsHost.RecycleAll();
             return;
@@ -165,8 +196,6 @@ internal sealed class WrapItemsPresenter : Control, IItemsPresenter
         var viewportBounds = Bounds;
         var contentBounds = LayoutRounding.SnapViewportRectToPixels(viewportBounds, dpiScale);
 
-        double alignedItemW = LayoutRounding.RoundToPixel(itemW, dpiScale);
-        double alignedItemH = LayoutRounding.RoundToPixel(itemH, dpiScale);
         double alignedOffsetY = LayoutRounding.RoundToPixel(_offset.Y, dpiScale);
 
         int cols = ComputeColumns(_viewport.Width);
@@ -211,7 +240,6 @@ internal sealed class WrapItemsPresenter : Control, IItemsPresenter
         _renderItemH = alignedItemH;
         _renderCols = cols;
         _renderBounds = contentBounds;
-        _renderPad = ItemPadding;
 
         _itemsHost.Layout = new TemplatedItemsHost.ItemsRangeLayout
         {
@@ -226,11 +254,7 @@ internal sealed class WrapItemsPresenter : Control, IItemsPresenter
 
         _itemsHost.Options = new TemplatedItemsHost.ItemsRangeOptions
         {
-            GetContainerRect = _cachedGetContainerRect ??= (index, _) =>
-            {
-                var cell = RenderCellRect(index);
-                return _renderPad != default ? cell.Deflate(_renderPad) : cell;
-            },
+            GetContainerRect = _cachedGetContainerRect ??= (index, _) => RenderCellRect(index),
         };
 
         _itemsHost.Arrange();
@@ -315,19 +339,9 @@ internal sealed class WrapItemsPresenter : Control, IItemsPresenter
 
     // Must match the pixel-aligned height/width used in ArrangeContent so hit-test, extent,
     // and ScrollIntoView stay consistent with the visual layout (esp. at 125% DPI).
-    private double GetPixelAlignedItemHeight()
-    {
-        double h = Math.Max(0, ItemHeight);
-        if (h <= 0 || double.IsNaN(h) || double.IsInfinity(h)) return 0;
-        return LayoutRounding.RoundToPixel(h, GetDpi() / 96.0);
-    }
+    private double GetPixelAlignedItemHeight() => ItemsViewportMath.AlignItemSize(ItemHeight, GetDpi() / 96.0);
 
-    private double GetPixelAlignedItemWidth()
-    {
-        double w = Math.Max(0, ItemWidth);
-        if (w <= 0 || double.IsNaN(w) || double.IsInfinity(w)) return 0;
-        return LayoutRounding.RoundToPixel(w, GetDpi() / 96.0);
-    }
+    private double GetPixelAlignedItemWidth() => ItemsViewportMath.AlignItemSize(ItemWidth, GetDpi() / 96.0);
 
     public void RequestScrollIntoView(int index)
     {

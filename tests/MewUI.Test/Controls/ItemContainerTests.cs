@@ -257,9 +257,9 @@ public sealed class ItemContainerReachTests
     {
         (string Name, Func<ListBox, ListBox> Select)[] presenters =
         [
-            ("fixed", static box => box.FixedHeightPresenter()),
-            ("variable", static box => box.VariableHeightPresenter()),
-            ("stack", static box => box.StackPresenter()),
+            ("fixed", static box => box.ItemsLayout(null)),
+            ("variable", static box => box.ItemsLayout(new RowsLayout())),
+            ("stack", static box => box.ItemsLayout(new StackLayout())),
         ];
 
         foreach (var presenter in presenters)

@@ -2,6 +2,10 @@ namespace Aprillz.MewUI.Controls;
 
 internal static class ItemsViewportMath
 {
+    /// <summary>Aligns an item size to device pixels, never below one; 0 when the size cannot lay anything out.</summary>
+    public static double AlignItemSize(double size, double dpiScale)
+        => double.IsFinite(size) && size > 0 ? Math.Max(1 / dpiScale, LayoutRounding.RoundToPixel(size, dpiScale)) : 0;
+
     public static double ComputeScrollOffsetToBringItemIntoView(
         int index,
         double itemHeight,

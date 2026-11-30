@@ -110,7 +110,7 @@ public sealed class CaptureEligibilityTests
         }
 
         var list = new ItemsControl { Height = 200, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(20) }
-            .FixedHeightPresenter(28)
+            .ItemsLayout(new RowsLayout { ItemHeight = 28 })
             .ItemTemplate(new DelegateTemplate<string>(
                 static _ => new SegmentButton(),
                 static (_, _, _, _) => { }))

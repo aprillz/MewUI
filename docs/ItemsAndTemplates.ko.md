@@ -208,18 +208,28 @@ list.PrepareContainer<TodoItem>((container, todo, _, ctx) =>
 
 `ContextMenu`와 `ToolTip`은 `FrameworkElement`의 속성이다. 컨테이너뿐 아니라 도형처럼 컨트롤이 아닌 요소에도 달 수 있다. 우클릭은 요소에서 조상 방향으로 전달되므로, 템플릿 안의 어느 요소를 눌러도 컨테이너에 단 메뉴가 열린다.
 
-## TemplatedItemsHost와 가상화
+## 배치와 가상화
 
-`TemplatedItemsHost`는 아이템 컨트롤의 내부 헬퍼다.
+`ItemsLayout`은 아이템 컨트롤이 아이템을 배치하는 방법이다. 값이므로 스타일이나 바인딩으로 지정할 수 있다. 종류가 같고 수치만 다른 배치로 바꾸면 스크롤 위치와 만들어진 컨테이너를 유지한다.
 
-역할:
+| 배치 | 아이템 | 가상화 |
+|---|---|---|
+| `new RowsLayout { ItemHeight = 40 }` | 한 줄에 하나, 모든 줄이 그 높이 | 함 |
+| `new RowsLayout()` | 한 줄에 하나, 줄마다 내용 높이 | 함 |
+| `new WrapLayout { ItemWidth = 80, ItemHeight = 80 }` | 같은 크기의 칸, 한 줄을 채우고 다음 줄로 | 함 |
+| `new PanelLayout { Template = new ItemsPanelTemplate(() => new WrapPanel()) }` | 패널이 배치 | 안 함 |
 
-1. `IDataTemplate.Build`로 컨테이너 생성
-2. `IDataTemplate.Bind`로 아이템 바인딩
-3. 재사용 시 `TemplateContext` 정리
-4. 레이아웃과 가상화는 `VirtualizedItemsPresenter`에 위임
+```csharp
+new ListBox()
+    .Items(people, p => p.Name)
+    .ItemsLayout(new RowsLayout { ItemHeight = 40 });
+```
 
-`ListBox`, `ComboBox`, `TreeView`, `GridView`가 이 경로를 사용한다.
+`RowsLayout.Anchor`를 `ItemsAnchor.Bottom`으로 지정하면 줄이 아래쪽 가장자리에 붙고 채팅처럼 마지막 줄을 따라간다.
+
+`ItemsLayout`을 지정하지 않으면 컨트롤의 기본 배치를 쓴다. 테마 높이의 줄이고, `NavigationList`는 내용 높이의 줄을 모두 만든다. `TreeView`와 `GridView`는 `RowsLayout`만 받는다. `ComboBox`는 `ItemsLayout`을 드롭다운 목록에 전달하고, 배치의 높이만큼 `MaxDropDownHeight`까지 연다.
+
+`ItemPadding`은 각 컨테이너의 `Padding`이 된다. `ItemContainerStyleName`은 컨테이너가 쓸 스타일의 이름이다.
 
 ## 컨트롤 사용
 
@@ -292,6 +302,8 @@ grid.Columns(
             build: ctx => new TextBlock().Register(ctx, "Text"),
             bind: (TextBlock t, Person p, int _, TemplateContext __) => t.Text = p.Name));
 ```
+
+`grid.Columns`는 열의 컬렉션이다. 열은 한 번에 한 그리드에만 속하고, 표시 중에도 속성을 바인딩하거나 바꿀 수 있으며, 사용자가 폭을 바꾸면 열의 `Width`에 기록된다. 셀 템플릿이 없는 열은 아이템의 텍스트를 보여준다.
 
 ## 기본 템플릿
 

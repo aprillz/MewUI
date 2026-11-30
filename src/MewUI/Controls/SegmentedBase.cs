@@ -17,7 +17,7 @@ namespace Aprillz.MewUI.Controls;
 public abstract class SegmentedBase : Control, IVisualTreeHost
 {
     /// <summary>
-    /// Gets or sets the per-segment padding (mirrors <see cref="ListBox.ItemPadding"/>). The strip
+    /// Gets or sets the per-segment padding (mirrors <see cref="ItemsControl.ItemPadding"/>). The strip
     /// height follows the control, so use a small value for a compact, icon-only strip. The
     /// container's <c>Padding</c> stays the outer padding.
     /// </summary>
@@ -36,16 +36,13 @@ public abstract class SegmentedBase : Control, IVisualTreeHost
 
     private Panel _panel;
     private Border? _itemsHost;
-    private SegmentSizing _sizing;
     private ISelectableItemsView _itemsSource = ItemsView.EmptySelectable;
-    private IDataTemplate? _itemTemplate;
     private Action<SegmentButton, object?, int>? _prepareContainer;
 
-    protected SegmentedBase(SegmentSizing defaultSizing)
+    protected SegmentedBase()
     {
-        _sizing = defaultSizing;
         _defaultTemplate = CreateDefaultItemTemplate();
-        _panel = CreatePanel(_sizing);
+        _panel = CreatePanel(Sizing);
         HostPanel();
 
         _itemsSource.SelectionChanged += OnItemsViewSelectionChangedCore;
@@ -62,41 +59,43 @@ public abstract class SegmentedBase : Control, IVisualTreeHost
         set => SetValue(ItemPaddingProperty, value);
     }
 
+    /// <summary>How segments are sized along the horizontal axis.</summary>
+    public static readonly MewProperty<SegmentSizing> SizingProperty =
+        MewProperty<SegmentSizing>.Register<SegmentedBase>(nameof(Sizing), default, MewPropertyOptions.AffectsLayout,
+            static (self, _, _) => self.RebuildPanel());
+
     /// <summary>Gets or sets how segments are sized along the horizontal axis.</summary>
     public SegmentSizing Sizing
     {
-        get => _sizing;
-        set
-        {
-            if (_sizing == value)
-            {
-                return;
-            }
-
-            _sizing = value;
-            RebuildPanel();
-        }
+        get => GetValue(SizingProperty);
+        set => SetValue(SizingProperty, value);
     }
+
+    /// <summary>The items shown as segments; null shows none.</summary>
+    public static readonly MewProperty<ISelectableItemsView> ItemsSourceProperty =
+        MewProperty<ISelectableItemsView>.Register<SegmentedBase>(nameof(ItemsSource), ItemsView.EmptySelectable, MewPropertyOptions.None,
+            static (self, _, newValue) => self.ApplyItemsSource(newValue));
 
     /// <summary>Gets or sets the items source; the default is an empty selectable view.</summary>
     public ISelectableItemsView ItemsSource
     {
         get => _itemsSource;
-        set => ApplyItemsSource(value);
+        set => SetValue(ItemsSourceProperty, value ?? ItemsView.EmptySelectable);
     }
 
-    /// <summary>Gets or sets the segment template; unset, a centered text template is used.</summary>
+    /// <summary>The template of a segment; null uses a centered text template.</summary>
+    public static readonly MewProperty<IDataTemplate?> ItemTemplateProperty =
+        MewProperty<IDataTemplate?>.Register<SegmentedBase>(nameof(ItemTemplate), null, MewPropertyOptions.AffectsLayout,
+            static (self, _, _) => self.RebuildSegments());
+
+    /// <summary>Gets or sets the segment template; null uses a centered text template.</summary>
     public IDataTemplate? ItemTemplate
     {
-        get => _itemTemplate;
-        set
-        {
-            _itemTemplate = value;
-            RebuildSegments();
-        }
+        get => GetValue(ItemTemplateProperty);
+        set => SetValue(ItemTemplateProperty, value);
     }
 
-    private IDataTemplate EffectiveTemplate => _itemTemplate ?? _defaultTemplate;
+    private IDataTemplate EffectiveTemplate => ItemTemplate ?? _defaultTemplate;
 
     // --- Protected surface for subclasses -------------------------------------------------------
 
@@ -152,9 +151,8 @@ public abstract class SegmentedBase : Control, IVisualTreeHost
 
     // --- Items / panel plumbing -----------------------------------------------------------------
 
-    private void ApplyItemsSource(ISelectableItemsView? value)
+    private void ApplyItemsSource(ISelectableItemsView value)
     {
-        value ??= ItemsView.EmptySelectable;
         if (ReferenceEquals(_itemsSource, value))
         {
             return;
@@ -188,7 +186,7 @@ public abstract class SegmentedBase : Control, IVisualTreeHost
         _panel.Clear();
         UnhostPanel();
 
-        _panel = CreatePanel(_sizing);
+        _panel = CreatePanel(Sizing);
         HostPanel();
 
         RebuildSegments();

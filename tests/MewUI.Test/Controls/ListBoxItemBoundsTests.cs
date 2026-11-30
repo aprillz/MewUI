@@ -96,7 +96,7 @@ public sealed class ListBoxItemBoundsTests
     private static (Window window, ListBox list) CreateList(int count)
     {
         var window = HeadlessWindow.Create(400, 200);
-        var list = new ListBox { ItemHeight = ITEM_HEIGHT, Height = 120, VerticalAlignment = VerticalAlignment.Top };
+        var list = new ListBox { ItemsLayout = new RowsLayout { ItemHeight = ITEM_HEIGHT }, Height = 120, VerticalAlignment = VerticalAlignment.Top };
         list.ItemsSource = ItemsView.Create(
             Enumerable.Range(0, count).Select(index => $"Item {index}").ToList());
         window.Content = list;

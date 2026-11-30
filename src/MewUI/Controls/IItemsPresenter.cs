@@ -12,8 +12,6 @@ internal interface IItemsPresenter : IScrollContent, IVisualTreeHost
 
     double ItemRadius { get; set; }
 
-    Thickness ItemPadding { get; set; }
-
     uint ItemBindingGeneration { get; set; }
 
     /// <summary>
@@ -44,6 +42,12 @@ internal interface IItemsPresenter : IScrollContent, IVisualTreeHost
     /// Whether this presenter fills the available width rather than sizing to content.
     /// </summary>
     bool FillsAvailableWidth { get; }
+
+    /// <summary>
+    /// The height the items take at a viewport width, without laying them out. Counting stops once it reaches
+    /// <paramref name="limit"/>, so a larger total is reported as at least that.
+    /// </summary>
+    double MeasureItemsHeight(double viewportWidth, double limit);
 
     bool TryGetItemIndexAtY(double yContent, out int index);
 

@@ -186,8 +186,6 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
 
     public Func<int, Rect, Rect>? GetContainerRect { get; set; }
 
-    public Thickness ItemPadding { get; set; }
-
     public uint ItemBindingGeneration { get; set; }
 
     public double ItemRadius
@@ -219,6 +217,28 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
     }
 
     public bool FillsAvailableWidth => true;
+
+    public double MeasureItemsHeight(double viewportWidth, double limit)
+    {
+        int count = ItemsSource.Count;
+        EnsureHeightsCapacity(count);
+        double dpiScale = GetDpi() / 96.0;
+        double total = 0;
+        bool changed = false;
+        for (int index = 0; index < count && total < limit; index++)
+        {
+            changed |= MeasureAndCacheItemHeight(index, viewportWidth, dpiScale);
+            total += _heights[index];
+        }
+
+        if (changed)
+        {
+            InvalidatePrefix();
+            RecomputeExtent();
+        }
+
+        return total;
+    }
 
     public VariableHeightItemsPresenter()
     {
@@ -464,11 +484,6 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
 
                 var itemRect = new Rect(x, y, width, alignedH);
                 var containerRect = GetContainerRect != null ? GetContainerRect(i, itemRect) : itemRect;
-                var padding = ItemPadding;
-                if (padding != default)
-                {
-                    containerRect = containerRect.Deflate(padding);
-                }
                 containerRect = LayoutRounding.RoundRectToPixels(containerRect, dpiScale);
 
                 element.Arrange(containerRect);
@@ -744,14 +759,10 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
             double w = Math.Max(0, _viewport.Width);
             if (w > 0 && !double.IsNaN(w) && !double.IsInfinity(w))
             {
-                var padding = ItemPadding;
-                double measureW = padding != default ? Math.Max(0, w - padding.HorizontalThickness) : w;
-                realized.Measure(new Size(measureW, double.PositiveInfinity));
+                realized.Measure(new Size(w, double.PositiveInfinity));
 
                 var dpiScale = GetDpi() / 96.0;
                 double desiredH = Math.Max(0, realized.DesiredSize.Height);
-                if (padding != default)
-                    desiredH += padding.VerticalThickness;
                 double alignedH = LayoutRounding.RoundToPixel(desiredH, dpiScale);
                 if (alignedH <= 0 || double.IsNaN(alignedH) || double.IsInfinity(alignedH))
                 {
@@ -813,20 +824,9 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
     {
         var element = GetOrCreate(index, ItemBindingGeneration);
 
-        // Measure with ItemPadding-deflated width so the child measures within
-        // the actual space it will receive after Arrange Deflate.
-        var padding = ItemPadding;
-        double measureW = padding != default ? Math.Max(0, width - padding.HorizontalThickness) : width;
-        element.Measure(new Size(Math.Max(0, measureW), double.PositiveInfinity));
+        element.Measure(new Size(Math.Max(0, width), double.PositiveInfinity));
 
-        // Include ItemPadding in the slot height so Arrange's Deflate
-        // doesn't shrink below the child's DesiredSize.
         double desiredH = Math.Max(0, element.DesiredSize.Height);
-        if (padding != default)
-        {
-            desiredH += padding.VerticalThickness;
-        }
-
         double alignedH = LayoutRounding.RoundToPixel(desiredH, dpiScale);
         if (alignedH <= 0 || double.IsNaN(alignedH) || double.IsInfinity(alignedH))
         {

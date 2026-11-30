@@ -171,7 +171,7 @@ public sealed class ItemContainerBackgroundTests
         var window = HeadlessWindow.Create(SURFACE_WIDTH, SURFACE_HEIGHT);
         var list = new ListBox
         {
-            ItemHeight = ITEM_HEIGHT,
+            ItemsLayout = new RowsLayout { ItemHeight = ITEM_HEIGHT },
             ZebraStriping = zebraStriping,
         };
         list.ItemsSource = ItemsView.Create(

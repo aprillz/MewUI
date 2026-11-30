@@ -208,18 +208,28 @@ A `TreeView` container covers the whole row, so menus and tooltips work over the
 
 `ContextMenu` and `ToolTip` are `FrameworkElement` properties, so they attach to containers and to non-control elements such as shapes alike. A right-click travels from the element toward its ancestors, so pressing any element inside the template opens the menu attached to the container.
 
-## TemplatedItemsHost and Virtualization
+## Layout and Virtualization
 
-`TemplatedItemsHost` is the internal helper used by item controls.
+`ItemsLayout` says how an items control lays its items out. It is a value, so it can be set by a style or a binding. A layout of the same kind with other numbers keeps the scroll position and the realized items.
 
-Responsibilities:
+| Layout | Items | Virtualizes |
+|---|---|---|
+| `new RowsLayout { ItemHeight = 40 }` | One per row, every row of that height | Yes |
+| `new RowsLayout()` | One per row, each as tall as its content | Yes |
+| `new WrapLayout { ItemWidth = 80, ItemHeight = 80 }` | Cells of one size, filling each line before the next | Yes |
+| `new PanelLayout { Template = new ItemsPanelTemplate(() => new WrapPanel()) }` | Laid out by a panel | No |
 
-1. Create containers using `IDataTemplate.Build`.
-2. Bind items using `IDataTemplate.Bind`.
-3. Reset `TemplateContext` when reusing containers.
-4. Delegate actual virtualization and layout to `VirtualizedItemsPresenter`.
+```csharp
+new ListBox()
+    .Items(people, p => p.Name)
+    .ItemsLayout(new RowsLayout { ItemHeight = 40 });
+```
 
-This is the common path used by `ListBox`, `ComboBox`, `TreeView`, and `GridView`.
+`RowsLayout.Anchor` with `ItemsAnchor.Bottom` rests the rows against the bottom edge and follows the last one, as a chat does.
+
+Without `ItemsLayout` a control uses its own layout: rows of the theme's height, except for a `NavigationList`, whose rows are as tall as their content and realized all at once. `TreeView` and `GridView` take a `RowsLayout` only. A `ComboBox` passes its `ItemsLayout` to the drop-down list and opens it as tall as the layout, up to `MaxDropDownHeight`.
+
+`ItemPadding` becomes the `Padding` of each container. `ItemContainerStyleName` names the style the containers take.
 
 ## Control Usage
 
@@ -293,6 +303,8 @@ grid.Columns(
             build: ctx => new TextBlock().Register(ctx, "Text"),
             bind: (TextBlock t, Person p, int _, TemplateContext __) => t.Text = p.Name));
 ```
+
+`grid.Columns` is the collection of columns. A column is in one grid at a time, its properties can be bound or changed while it is shown, and a resize by the user writes its `Width`. Without a cell template a column shows the item's text.
 
 ## Default Templates
 

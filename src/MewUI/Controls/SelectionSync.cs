@@ -17,6 +17,10 @@ internal sealed class SelectionSync
     private readonly Action<object?> _commitSelectedItem;
     private bool _syncing;
 
+    // What was asked of a source with no items yet. The properties keep it until the item is there.
+    private int _pendingIndex = -1;
+    private object? _pendingItem;
+
     public SelectionSync(
         Func<ISelectableItemsView> view,
         Action<int> setSelectedIndex,
@@ -40,6 +44,62 @@ internal sealed class SelectionSync
 
     public bool IsSelected(int index) => _view().IsItemSelected(index);
 
+    /// <summary>Whether a selection asked of an empty source waits for its item.</summary>
+    public bool HasPending => _pendingIndex >= 0 || _pendingItem != null;
+
+    /// <summary>The index of the waiting selection in the view, or -1.</summary>
+    public int FindPending()
+    {
+        var view = _view();
+        int count = view.Count;
+        if (_pendingItem == null)
+        {
+            return _pendingIndex < count ? _pendingIndex : -1;
+        }
+
+        for (int index = 0; index < count; index++)
+        {
+            if (Equals(view.GetItem(index), _pendingItem))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// Selects what was asked of the source while it was empty, once its item is there. With
+    /// <paramref name="isFinal"/> a source that has items but not that one drops the request.
+    /// </summary>
+    public void TryApplyPending(bool isFinal, Func<int, bool>? canSelect = null)
+    {
+        if (_syncing || !HasPending || _view().Count == 0)
+        {
+            return;
+        }
+
+        int index = FindPending();
+        if (index < 0 && !isFinal)
+        {
+            return;
+        }
+
+        DropPending();
+        if (index >= 0 && (canSelect == null || canSelect(index)))
+        {
+            _view().SelectedIndex = index;
+        }
+
+        SyncFromModel();
+    }
+
+    public void DropPending()
+    {
+        _pendingIndex = -1;
+        _pendingItem = null;
+    }
+
     /// <summary>Pushes a selected-index set from the bindable property down to the model.</summary>
     public void PushIndex(int index)
     {
@@ -47,6 +107,14 @@ internal sealed class SelectionSync
         _syncing = true;
         try
         {
+            DropPending();
+            if (index >= 0 && _view().Count == 0)
+            {
+                _pendingIndex = index;
+                _setSelectedItem(null);
+                return;
+            }
+
             _view().SelectedIndex = index;
             SyncFromModel();
         }
@@ -60,6 +128,14 @@ internal sealed class SelectionSync
         _syncing = true;
         try
         {
+            DropPending();
+            if (item != null && _view().Count == 0)
+            {
+                _pendingItem = item;
+                _setSelectedIndex(-1);
+                return;
+            }
+
             _view().SelectedItem = item;
             SyncFromModel();
         }
@@ -74,6 +150,15 @@ internal sealed class SelectionSync
     public void SyncFromModel()
     {
         var view = _view();
+        if (view.SelectedIndex >= 0)
+        {
+            DropPending();
+        }
+        else if (HasPending)
+        {
+            return;
+        }
+
         bool wasSyncing = _syncing;
         _syncing = true;
         try
@@ -128,6 +213,12 @@ internal sealed class SelectionSync
 
     public void ClearSelection()
     {
+        if (HasPending)
+        {
+            DropPending();
+            SyncFromModel();
+        }
+
         var view = _view();
         var multi = view.AsMultiSelectable();
         if (multi != null)

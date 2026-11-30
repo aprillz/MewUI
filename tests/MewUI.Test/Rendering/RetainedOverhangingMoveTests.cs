@@ -37,7 +37,7 @@ public sealed class RetainedOverhangingMoveTests
         items[LONG_ITEM_INDEX] = "Abcdefghij klmnopqrst uvwxyz 0123456789 ABCDEFGHIJ KLMNOPQRST UVWXYZ the end";
 
         var window = HeadlessWindow.Create(SURFACE_WIDTH, SURFACE_HEIGHT);
-        var list = new ListBox { ItemHeight = 24 };
+        var list = new ListBox { ItemsLayout = new RowsLayout { ItemHeight = 24 } };
         list.ItemsSource = ItemsView.Create(items);
         window.Content = list;
         window.PerformLayout();

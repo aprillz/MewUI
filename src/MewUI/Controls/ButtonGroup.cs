@@ -15,7 +15,7 @@ public sealed partial class ButtonGroup : SegmentedBase
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<ButtonGroup>(DefaultStyles.CreateButtonGroupStyle);
 
-    public ButtonGroup() : base(SegmentSizing.Auto)
+    public ButtonGroup()
     {
         // Segments take their own content width (toolbar-like); a slightly larger padding gives a
         // button-like feel versus the compact segmented strip default.

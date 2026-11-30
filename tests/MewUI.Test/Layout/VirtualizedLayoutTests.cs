@@ -14,16 +14,16 @@ public sealed class VirtualizedLayoutTests
 
     [TestMethod]
     [LayoutDpis]
-    public void VariableHeightItems(uint dpi) => Scroll(dpi, items => items.VariableHeightPresenter(), wrapped: true);
+    public void VariableHeightItems(uint dpi) => Scroll(dpi, items => items.ItemsLayout(new RowsLayout()), wrapped: true);
 
     /// <summary>Rows of a fixed height clip what does not fit by design, so they hold single line labels.</summary>
     [TestMethod]
     [LayoutDpis]
-    public void FixedHeightItems(uint dpi) => Scroll(dpi, items => items.FixedHeightPresenter(), wrapped: false);
+    public void FixedHeightItems(uint dpi) => Scroll(dpi, items => items.ItemsLayout(null), wrapped: false);
 
     [TestMethod]
     [LayoutDpis]
-    public void StackedItems(uint dpi) => Scroll(dpi, items => items.StackPresenter(), wrapped: true);
+    public void StackedItems(uint dpi) => Scroll(dpi, items => items.ItemsLayout(new StackLayout()), wrapped: true);
 
     private static void Scroll(uint dpi, Func<ItemsControl, ItemsControl> presenter, bool wrapped)
     {

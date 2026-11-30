@@ -189,7 +189,7 @@ public sealed class RetainedItemsPresenterTests
         var fixedList = new ListBox
         {
             Height = 120,
-            ItemHeight = FIXED_ITEM_HEIGHT,
+            ItemsLayout = new RowsLayout { ItemHeight = FIXED_ITEM_HEIGHT },
             ItemsSource = ItemsView.Create(CreateItems(20)),
             SelectedIndex = 2,
         };
@@ -200,7 +200,7 @@ public sealed class RetainedItemsPresenterTests
             ItemsSource = ItemsView.Create(CreateItems(6)),
             SelectedIndex = 1,
         };
-        stackList.SetPresenter(new StackItemsPresenter());
+        stackList.ItemsLayout = new StackLayout();
 
         var stack = new StackPanel { Orientation = Orientation.Vertical };
         stack.Children(fixedList, stackList);

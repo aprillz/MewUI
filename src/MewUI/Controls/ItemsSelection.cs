@@ -1,11 +1,9 @@
 namespace Aprillz.MewUI.Controls;
 
 /// <summary>
-/// Selection queries over <see cref="ISelectableItemsView"/>, bridging the single- and
-/// multi-selection interfaces. Lives with the view interfaces rather than on any control base,
-/// since both scrollable (ListBox/GridView) and non-scrollable (TreeView) controls share them.
+/// Selection queries over <see cref="ISelectableItemsView"/> that answer for a view of either selection mode.
 /// </summary>
-internal static class ItemsSelection
+public static class ItemsSelection
 {
     /// <summary>Casts to the multi-selection interface, or null when the view is single-selection only.</summary>
     public static IMultiSelectableItemsView? AsMultiSelectable(this ISelectableItemsView itemsSource)

@@ -67,6 +67,11 @@ public static class ItemsSelectionInput
     public static void HandleClick(IMultiSelectableItemsView view, int index, ModifierKeys modifiers)
     {
         ArgumentNullException.ThrowIfNull(view);
+        HandleClick(view, index, modifiers, view.SelectRange);
+    }
+
+    internal static void HandleClick(IMultiSelectableItemsView view, int index, ModifierKeys modifiers, Action<int, int, bool> selectRange)
+    {
         if (index < 0)
         {
             return;
@@ -84,7 +89,7 @@ public static class ItemsSelectionInput
             case ItemsSelectionMode.Multiple:
                 if (shift && view.AnchorIndex >= 0)
                 {
-                    view.SelectRange(view.AnchorIndex, index, clearExisting: false);
+                    selectRange(view.AnchorIndex, index, false);
                 }
                 else
                 {
@@ -95,7 +100,7 @@ public static class ItemsSelectionInput
             default: // Extended
                 if (shift && view.AnchorIndex >= 0)
                 {
-                    view.SelectRange(view.AnchorIndex, index, clearExisting: !control);
+                    selectRange(view.AnchorIndex, index, !control);
                 }
                 else if (control)
                 {
@@ -113,6 +118,11 @@ public static class ItemsSelectionInput
     public static void HandleKeyboardMove(IMultiSelectableItemsView view, int targetIndex, bool extend)
     {
         ArgumentNullException.ThrowIfNull(view);
+        HandleKeyboardMove(view, targetIndex, extend, view.SelectRange);
+    }
+
+    internal static void HandleKeyboardMove(IMultiSelectableItemsView view, int targetIndex, bool extend, Action<int, int, bool> selectRange)
+    {
         if (targetIndex < 0)
         {
             return;
@@ -120,7 +130,7 @@ public static class ItemsSelectionInput
 
         if (extend && view.SelectionMode != ItemsSelectionMode.Single && view.AnchorIndex >= 0)
         {
-            view.SelectRange(view.AnchorIndex, targetIndex, clearExisting: true);
+            selectRange(view.AnchorIndex, targetIndex, true);
         }
         else
         {

@@ -88,10 +88,10 @@ public sealed class DesiredSizeContractTests
     }
 
     [TestMethod]
-    public void ItemsControl_StackPresenter_DesiredHeightIsTotalMeasuredHeight()
+    public void ItemsControl_StackLayout_DesiredHeightIsTotalMeasuredHeight()
     {
         var itemsControl = CreateItemsControl(3);
-        itemsControl.SetPresenter(new StackItemsPresenter());
+        itemsControl.ItemsLayout = new StackLayout();
 
         itemsControl.Measure(new Size(PROBE_W, 1000));
 

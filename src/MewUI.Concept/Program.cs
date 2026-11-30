@@ -344,7 +344,6 @@ internal static class Program
                             .OnClick(() => Application.Current.SetTheme(ThemeVariant.System))
                     ),
                 new ListBox()
-                    .FixedHeightPresenter()
                     .Height(240)
                     .Items(
                         "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot",

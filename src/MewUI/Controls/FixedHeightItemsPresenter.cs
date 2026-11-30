@@ -21,12 +21,6 @@ internal sealed class FixedHeightItemsPresenter : Control, IItemsPresenter
     // request can be told apart from a move the user made. NaN when no correction is outstanding.
     private double _requestedCorrectionOffsetY = double.NaN;
 
-    // Cached composed GetContainerRect delegates (avoid closure allocation per ArrangeContent).
-    // Both read ItemPadding/GetContainerRect live through the properties, so they stay valid
-    // across ItemPadding/GetContainerRect changes without needing invalidation.
-    private Func<int, Rect, Rect>? _cachedGetContainerRectWithPad;
-    private Func<int, Rect, Rect>? _cachedDeflateOnlyGetContainerRect;
-
     public IItemsView ItemsSource
     {
         get => _itemsSource;
@@ -107,8 +101,6 @@ internal sealed class FixedHeightItemsPresenter : Control, IItemsPresenter
 
     public Func<int, Rect, Rect>? GetContainerRect { get; set; }
 
-    public Thickness ItemPadding { get; set; }
-
     public uint ItemBindingGeneration { get; set; }
 
     public double ItemHeightHint
@@ -146,6 +138,8 @@ internal sealed class FixedHeightItemsPresenter : Control, IItemsPresenter
     }
 
     public bool FillsAvailableWidth => false;
+
+    public double MeasureItemsHeight(double viewportWidth, double limit) => ItemsSource.Count * GetPixelAlignedItemHeight();
 
     public event Action<Point>? OffsetCorrectionRequested;
 
@@ -273,8 +267,8 @@ internal sealed class FixedHeightItemsPresenter : Control, IItemsPresenter
             return;
         }
 
-        double itemHeight = Math.Max(0, ItemHeight);
-        if (itemHeight <= 0 || _viewport.Height <= 0)
+        double alignedItemHeight = GetPixelAlignedItemHeight();
+        if (alignedItemHeight <= 0 || _viewport.Height <= 0)
         {
             _itemsHost.RecycleAll();
             return;
@@ -283,7 +277,6 @@ internal sealed class FixedHeightItemsPresenter : Control, IItemsPresenter
         var dpiScale = GetDpi() / 96.0;
         var contentBounds = LayoutRounding.SnapViewportRectToPixels(bounds, dpiScale);
 
-        double alignedItemHeight = LayoutRounding.RoundToPixel(itemHeight, dpiScale);
         double alignedOffsetY = LayoutRounding.RoundToPixel(_offset.Y, dpiScale);
         double alignedOffsetX = LayoutRounding.RoundToPixel(_offset.X, dpiScale);
 
@@ -351,23 +344,9 @@ internal sealed class FixedHeightItemsPresenter : Control, IItemsPresenter
             ItemBindingGeneration = ItemBindingGeneration,
         };
 
-        Func<int, Rect, Rect>? effectiveGetContainerRect;
-        if (ItemPadding == default)
-        {
-            effectiveGetContainerRect = GetContainerRect;
-        }
-        else if (GetContainerRect != null)
-        {
-            effectiveGetContainerRect = _cachedGetContainerRectWithPad ??= (i, r) => GetContainerRect!(i, r).Deflate(ItemPadding);
-        }
-        else
-        {
-            effectiveGetContainerRect = _cachedDeflateOnlyGetContainerRect ??= (_, r) => r.Deflate(ItemPadding);
-        }
-
         _itemsHost.Options = new TemplatedItemsHost.ItemsRangeOptions
         {
-            GetContainerRect = effectiveGetContainerRect,
+            GetContainerRect = GetContainerRect,
         };
 
         _itemsHost.Arrange();
@@ -516,17 +495,7 @@ internal sealed class FixedHeightItemsPresenter : Control, IItemsPresenter
     // Must match the pixel-aligned height used in ArrangeContent so hit-test
     // and ScrollIntoView stay consistent with the visual layout (esp. at 125% DPI,
     // where 26 DIP rounds to 26.4 DIP per item).
-    private double GetPixelAlignedItemHeight()
-    {
-        double itemHeight = Math.Max(0, ItemHeight);
-        if (itemHeight <= 0 || double.IsNaN(itemHeight) || double.IsInfinity(itemHeight))
-        {
-            return 0;
-        }
-
-        var dpiScale = GetDpi() / 96.0;
-        return LayoutRounding.RoundToPixel(itemHeight, dpiScale);
-    }
+    private double GetPixelAlignedItemHeight() => ItemsViewportMath.AlignItemSize(ItemHeight, GetDpi() / 96.0);
 
     public void RequestScrollIntoView(int index)
     {

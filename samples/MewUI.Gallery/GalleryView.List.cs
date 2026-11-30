@@ -50,12 +50,12 @@ partial class GalleryView
             ),
 
             Card(
-                "ListBox (WrapPresenter)",
+                "ListBox (WrapLayout)",
                 ListBoxWrapPresenterCard()
             ),
 
             Card("ListBox (Search highlight)", ListBoxSearchHighlightDemo()),
-            Card("ItemsControl (WrapPresenter)", ItemsControlWrapPresenterCard()),
+            Card("ItemsControl (WrapLayout)", ItemsControlWrapLayoutCard()),
             ChatVariableHeightCard()
         );
     }
@@ -83,7 +83,7 @@ partial class GalleryView
                 .ItemPadding(new(2))
                 .Height(240)
                 .Width(402)
-                .WrapPresenter(80, 80)
+                .ItemsLayout(new WrapLayout { ItemWidth = 80, ItemHeight = 80 })
                 .Items(wrapItems)
                 .ItemTemplate(new DelegateTemplate<string>(
                     build: ctx => new Border()
@@ -111,7 +111,7 @@ partial class GalleryView
                     selectedText);
         }
 
-        FrameworkElement ItemsControlWrapPresenterCard()
+        FrameworkElement ItemsControlWrapLayoutCard()
         {
             var colors = new[]
             {
@@ -126,7 +126,7 @@ partial class GalleryView
                 .ItemPadding(new(2))
                 .Height(240)
                 .Width(402)
-                .WrapPresenter(80, 80)
+                .ItemsLayout(new WrapLayout { ItemWidth = 80, ItemHeight = 80 })
                 .ItemsSource(ItemsView.Create(wrapItems))
                 .ItemTemplate(new DelegateTemplate<string>(
                     build: ctx => new Border()
@@ -218,7 +218,7 @@ partial class GalleryView
                         .Ref(out listBox)
                         .Height(170)
                         .Width(260)
-                        .ItemHeight(40)
+                        .ItemsLayout(new RowsLayout { ItemHeight = 40 })
                         .ItemsSource(view)
                         .OnSelectionChanged(obj =>
                         {
@@ -615,7 +615,7 @@ partial class GalleryView
                                 .Content("_Anchor bottom")
                                 .IsChecked(true)
                                 .OnCheckedChanged(bottom =>
-                                    list.VariableHeightPresenter(bottom ? ItemsAnchor.Bottom : ItemsAnchor.Top)),
+                                    list.ItemsLayout = new RowsLayout { Anchor = bottom ? ItemsAnchor.Bottom : ItemsAnchor.Top }),
 
                             new TextBlock()
                                 .BindText(status)
@@ -652,7 +652,7 @@ partial class GalleryView
                         // after mutating the list would report the previous position.
                         .OnScrollChanged(UpdateStatus)
                         .HorizontalAlignment(HorizontalAlignment.Stretch)
-                        .VariableHeightPresenter(ItemsAnchor.Bottom)
+                        .ItemsLayout(new RowsLayout { Anchor = ItemsAnchor.Bottom })
                         .WithTheme((t, _) => list
                             .BorderBrush(t.Palette.ControlBorder)
                             .BorderThickness(t.Metrics.ControlBorderThickness))
