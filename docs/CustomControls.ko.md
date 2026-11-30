@@ -534,9 +534,9 @@ public sealed class SimpleNumericUpDown : RangeBase
         }
     }
 
-    protected override void OnMouseLeave()
+    protected override void OnMouseLeave(MouseEventArgs e)
     {
-        base.OnMouseLeave();
+        base.OnMouseLeave(e);
 
         // 캡처 중이 아닐 때만 hover 해제.
         if (_hoverPart != ButtonPart.None && !IsMouseCaptured)
