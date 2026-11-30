@@ -67,12 +67,13 @@ internal static class FluentSymbolReader
         string ownerNamespace = type.ContainingNamespace.IsGlobalNamespace
             ? string.Empty
             : type.ContainingNamespace.ToDisplayString();
-        string className = type.Name + "MarkupExtensions";
+        bool sharesName = type.IsGenericType && type.ContainingNamespace.GetTypeMembers(type.Name, 0).Length > 0;
+        string className = type.Name + (sharesName ? "Generic" : string.Empty) + "MarkupExtensions";
         string classMetadataName = ownerNamespace.Length == 0 ? className : ownerNamespace + "." + className;
 
         return new FluentOwnerModel(
             ownerNamespace,
-            type.Name,
+            className,
             Key(type),
             type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
             Cref(type),
