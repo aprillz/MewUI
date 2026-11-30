@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Aprillz.MewUI.Animation;
 
 /// <summary>
@@ -91,8 +93,34 @@ public static class Lerp
     /// <summary>Linearly interpolates between two floats.</summary>
     public static float Float(float a, float b, double t) => (float)(a + (b - a) * t);
 
-    /// <summary>Linearly interpolates between two colors per component.</summary>
-    public static Color Color(Color a, Color b, double t) => a.Lerp(b, t);
+    /// <summary>
+    /// Interpolates between two colors in premultiplied alpha, so a color fading to or from a transparent one
+    /// keeps its own hue instead of passing through the transparent color's.
+    /// </summary>
+    public static Color Color(Color a, Color b, double t)
+    {
+        t = Math.Clamp(t, 0, 1);
+        if (a.A == b.A)
+        {
+            return a.Lerp(b, t);
+        }
+
+        double alpha = a.A + (b.A - a.A) * t;
+        if (alpha <= 0)
+        {
+            return new Color(0, b.R, b.G, b.B);
+        }
+
+        // Premultiplied channels interpolate linearly; dividing by the interpolated alpha returns straight color.
+        double red = (a.R * a.A + (b.R * b.A - a.R * a.A) * t) / alpha;
+        double green = (a.G * a.A + (b.G * b.A - a.G * a.A) * t) / alpha;
+        double blue = (a.B * a.A + (b.B * b.A - a.B * a.A) * t) / alpha;
+        return new Color(
+            (byte)Math.Round(alpha),
+            (byte)Math.Clamp(Math.Round(red), 0, 255),
+            (byte)Math.Clamp(Math.Round(green), 0, 255),
+            (byte)Math.Clamp(Math.Round(blue), 0, 255));
+    }
 
     /// <summary>Linearly interpolates between two points.</summary>
     public static Point Point(Point a, Point b, double t) =>
@@ -104,6 +132,28 @@ public static class Lerp
             Double(a.Top, b.Top, t),
             Double(a.Right, b.Right, t),
             Double(a.Bottom, b.Bottom, t));
+
+    /// <summary>Linearly interpolates between two vectors.</summary>
+    public static Vector Vector(Vector a, Vector b, double t) =>
+        new(Double(a.X, b.X, t), Double(a.Y, b.Y, t));
+
+    /// <summary>Linearly interpolates between two sizes.</summary>
+    public static Size Size(Size a, Size b, double t) =>
+        new(Double(a.Width, b.Width, t), Double(a.Height, b.Height, t));
+
+    /// <summary>Linearly interpolates between two rectangles per edge.</summary>
+    public static Rect Rect(Rect a, Rect b, double t) =>
+        new(Double(a.X, b.X, t), Double(a.Y, b.Y, t), Double(a.Width, b.Width, t), Double(a.Height, b.Height, t));
+
+    /// <summary>Linearly interpolates between two corner radii per corner; a radius never goes below zero.</summary>
+    public static CornerRadius CornerRadius(CornerRadius a, CornerRadius b, double t) =>
+        new(Math.Max(0, Double(a.TopLeft, b.TopLeft, t)),
+            Math.Max(0, Double(a.TopRight, b.TopRight, t)),
+            Math.Max(0, Double(a.BottomRight, b.BottomRight, t)),
+            Math.Max(0, Double(a.BottomLeft, b.BottomLeft, t)));
+
+    /// <summary>Linearly interpolates between two matrices per element.</summary>
+    public static Matrix3x2 Matrix(Matrix3x2 a, Matrix3x2 b, double t) => Matrix3x2.Lerp(a, b, (float)t);
 }
 
 /// <summary>
@@ -120,6 +170,11 @@ public static class TypeLerp
         Register<Color>(Lerp.Color);
         Register<Point>(Lerp.Point);
         Register<Thickness>(Lerp.Thickness);
+        Register<Vector>(Lerp.Vector);
+        Register<Size>(Lerp.Size);
+        Register<Rect>(Lerp.Rect);
+        Register<CornerRadius>(Lerp.CornerRadius);
+        Register<Matrix3x2>(Lerp.Matrix);
     }
 
     /// <summary>
