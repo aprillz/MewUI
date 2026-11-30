@@ -359,7 +359,7 @@ public sealed partial class MultiLineTextBox : TextBase, IVisualTreeHost, ITextV
         }
     }
 
-    private bool ShowsPlaceholder => _document.TextLength == 0 && !string.IsNullOrEmpty(Placeholder) && !IsFocused;
+    private bool ShowsPlaceholder => _document.TextLength == 0 && !string.IsNullOrEmpty(Placeholder);
 
     private Rect GetTextClip() => LayoutRounding.MakeClipRect(GetEditorContentBounds(), GetDpi() / 96.0);
 
@@ -386,7 +386,7 @@ public sealed partial class MultiLineTextBox : TextBase, IVisualTreeHost, ITextV
 
     void ITextViewLayerDrawing.DrawLayerGroup(IGraphicsContext context, TextViewLayerAnchor anchor)
     {
-        if (_view is null || ShowsPlaceholder)
+        if (_view is null || (ShowsPlaceholder && !IsFocused))
         {
             return;
         }
@@ -508,7 +508,7 @@ public sealed partial class MultiLineTextBox : TextBase, IVisualTreeHost, ITextV
         }
         var caret = GetCharRectInWindow(_editor.CaretPosition);
         _graphics!.FillRectangle(
-            new Rect(caret.X, caret.Y, 1, Math.Max(1, caret.Height)), Foreground);
+            new Rect(caret.X, caret.Y, 1, Math.Max(1, caret.Height)), CaretBrush ?? Foreground);
     }
 
     /// <summary>
@@ -585,7 +585,7 @@ public sealed partial class MultiLineTextBox : TextBase, IVisualTreeHost, ITextV
     {
         var request = CreateTextRequest(Placeholder, TextWrapping.NoWrap, _contentBounds.Width);
         var layout = GetGraphicsFactory().TextEngine.GetOrCreateLayout(request, TextLayoutCachePolicy.Owner, this);
-        var options = new TextDrawOptions(Theme.Palette.PlaceholderText, Owner: this);
+        var options = new TextDrawOptions(EffectivePlaceholderForeground, Owner: this);
         context.Text.Draw(layout, _contentBounds.Position, in options);
     }
 
