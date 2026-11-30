@@ -52,7 +52,7 @@ public class MouseHoverLogic : IDisposable
         // Handled is left alone so others still see the move.
     }
 
-    private void OnMouseLeave() => StopHovering();
+    private void OnMouseLeave(MouseEventArgs e) => StopHovering();
 
     private void StartHovering(MouseEventArgs e)
     {
