@@ -16,10 +16,11 @@ internal sealed class MenuTextLayouts
         string text,
         uint dpi,
         in TextRunStyle style,
-        TextAlignment alignment = TextAlignment.Left)
+        TextAlignment alignment = TextAlignment.Left,
+        double letterSpacing = 0)
         => string.IsNullOrEmpty(text)
             ? Size.Empty
-            : GetOrCreate(factory, text, dpi, in style, double.PositiveInfinity, double.PositiveInfinity, alignment)!.MeasuredSize;
+            : GetOrCreate(factory, text, dpi, in style, double.PositiveInfinity, double.PositiveInfinity, alignment, letterSpacing)!.MeasuredSize;
 
     public ITextLayout? GetOrCreate(
         IGraphicsFactory factory,
@@ -28,7 +29,8 @@ internal sealed class MenuTextLayouts
         in TextRunStyle style,
         double width,
         double height,
-        TextAlignment alignment = TextAlignment.Left)
+        TextAlignment alignment = TextAlignment.Left,
+        double letterSpacing = 0)
     {
         if (string.IsNullOrEmpty(text))
         {
@@ -41,7 +43,8 @@ internal sealed class MenuTextLayouts
             style,
             NormalizeForKey(width),
             NormalizeForKey(height),
-            alignment);
+            alignment,
+            letterSpacing);
         if (_layouts.TryGetValue(key, out var layout))
         {
             return layout;
@@ -59,7 +62,8 @@ internal sealed class MenuTextLayouts
             in style,
             width,
             height,
-            alignment: alignment);
+            alignment: alignment,
+            letterSpacing: letterSpacing);
         _layouts.Add(key, layout);
         return layout;
     }
@@ -108,5 +112,6 @@ internal sealed class MenuTextLayouts
         TextRunStyle Style,
         double Width,
         double Height,
-        TextAlignment Alignment);
+        TextAlignment Alignment,
+        double LetterSpacing);
 }

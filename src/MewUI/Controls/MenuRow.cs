@@ -232,7 +232,8 @@ internal sealed class MenuRow : Control, IVisualTreeHost
         var showAccessKeys = GetValue(Window.ShowAccessKeysProperty);
         var parsed = item.GetParsedText();
         var textLayout = menu.TextLayouts.GetOrCreate(
-            factory, parsed.displayText, dpi, in style, textRect.Width, textRect.Height);
+            factory, parsed.displayText, dpi, in style, textRect.Width, textRect.Height,
+            letterSpacing: LetterSpacing);
         if (textLayout != null)
         {
             MenuTextLayouts.Draw(context, textLayout, textRect, foreground, showAccessKeys, parsed.underlineIndex);
@@ -251,7 +252,8 @@ internal sealed class MenuRow : Control, IVisualTreeHost
                 in style,
                 shortcutRect.Width,
                 shortcutRect.Height,
-                TextAlignment.Right);
+                TextAlignment.Right,
+                LetterSpacing);
             if (shortcutLayout != null)
             {
                 MenuTextLayouts.Draw(context, shortcutLayout, shortcutRect, foreground);

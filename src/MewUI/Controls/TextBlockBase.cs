@@ -148,6 +148,8 @@ public abstract partial class TextBlockBase : TextElement, IDisposable
         if (property.Id == TextElement.FontFamilyProperty.Id ||
             property.Id == TextElement.FontSizeProperty.Id ||
             property.Id == TextElement.FontWeightProperty.Id ||
+            property.Id == TextElement.LineHeightProperty.Id ||
+            property.Id == TextElement.LetterSpacingProperty.Id ||
             property.Id == TextAlignmentProperty.Id)
         {
             InvalidateTextLayout();
@@ -167,11 +169,15 @@ public abstract partial class TextBlockBase : TextElement, IDisposable
         // Built here rather than through Control's helper: a text block is a TextElement, not a Control.
         var style = new TextRunStyle(FontFamily, FontSize, FontWeight, FontStyle == FontStyle.Italic);
         uint dpi = GetDpi();
+        double? lineHeight = ResolvedLineHeight;
+        double letterSpacing = LetterSpacing;
         if (slot.Layout is not null &&
             slot.MaxWidth.Equals(maxWidth) &&
             slot.MaxHeight.Equals(maxHeight) &&
             slot.Wrapping == wrapping &&
             slot.Dpi == dpi &&
+            slot.LineHeight.Equals(lineHeight) &&
+            slot.LetterSpacing.Equals(letterSpacing) &&
             slot.Style == style)
         {
             return slot.Layout;
@@ -181,6 +187,8 @@ public abstract partial class TextBlockBase : TextElement, IDisposable
         slot.MaxHeight = maxHeight;
         slot.Wrapping = wrapping;
         slot.Dpi = dpi;
+        slot.LineHeight = lineHeight;
+        slot.LetterSpacing = letterSpacing;
         slot.Style = style;
         _geometryRuns.Clear();
         OnGetTextGeometryRuns(style, _geometryRuns);
@@ -200,6 +208,8 @@ public abstract partial class TextBlockBase : TextElement, IDisposable
                     Wrapping = wrapping,
                     Trimming = TextTrimming,
                     Alignment = TextAlignment,
+                    LineHeight = lineHeight,
+                    LetterSpacing = letterSpacing,
                     LineSpacing = LineSpacing,
                     LineBoxTrim = LineBoxTrim,
                     Culture = System.Globalization.CultureInfo.CurrentUICulture
@@ -395,6 +405,8 @@ public abstract partial class TextBlockBase : TextElement, IDisposable
         public TextRunStyle Style;
         public TextWrapping Wrapping;
         public uint Dpi;
+        public double? LineHeight;
+        public double LetterSpacing;
     }
 
     internal string DisplayTextInternal => DisplayText;

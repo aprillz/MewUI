@@ -167,7 +167,7 @@ public sealed partial class DatePicker : DropDownBase
         // Measure a representative date string to determine width
         string sample = DateTime.Today.ToString(DateFormat);
         var style = GetTextRunStyle();
-        var textSize = TextLayoutOperations.Measure(GetGraphicsFactory(), sample, GetDpi(), in style);
+        var textSize = TextLayoutOperations.Measure(GetGraphicsFactory(), sample, GetDpi(), in style, letterSpacing: LetterSpacing);
 
         double width = textSize.Width + ArrowAreaWidth;
         return new Size(width, headerHeight);
@@ -208,7 +208,8 @@ public sealed partial class DatePicker : DropDownBase
         {
             var style = GetTextRunStyle();
             var layout = TextLayoutOperations.GetOrCreate(
-                GetGraphicsFactory(), text, GetDpi(), in style, textRect.Width, textRect.Height);
+                GetGraphicsFactory(), text, GetDpi(), in style, textRect.Width, textRect.Height,
+                letterSpacing: LetterSpacing);
             TextLayoutOperations.DrawInBounds(
                 context, layout, textRect, textColor, TextAlignment.Center, this);
         }

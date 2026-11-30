@@ -289,7 +289,9 @@ public abstract class SingleLineTextBase : TextBase
         if (property.Id == FontFamilyProperty.Id ||
             property.Id == FontSizeProperty.Id ||
             property.Id == FontWeightProperty.Id ||
-            property.Id == FontStyleProperty.Id)
+            property.Id == FontStyleProperty.Id ||
+            property.Id == LineHeightProperty.Id ||
+            property.Id == LetterSpacingProperty.Id)
         {
             ResetView();
         }
@@ -344,6 +346,8 @@ public abstract class SingleLineTextBase : TextBase
             new TextParagraphStyle
             {
                 Wrapping = TextWrapping.NoWrap,
+                LineHeight = ResolvedLineHeight,
+                LetterSpacing = LetterSpacing,
                 Culture = CultureInfo.CurrentUICulture
             },
             _extensions,
@@ -452,6 +456,8 @@ public abstract class SingleLineTextBase : TextBase
             {
                 MaxWidth = double.PositiveInfinity,
                 Wrapping = TextWrapping.NoWrap,
+                LineHeight = ResolvedLineHeight,
+                LetterSpacing = LetterSpacing,
                 Culture = CultureInfo.CurrentUICulture
             }
         };

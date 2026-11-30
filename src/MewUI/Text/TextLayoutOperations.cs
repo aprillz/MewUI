@@ -17,7 +17,9 @@ internal static class TextLayoutOperations
         TextAlignment alignment = TextAlignment.Left,
         object? owner = null,
         long revision = 0,
-        bool transient = false)
+        bool transient = false,
+        double letterSpacing = 0,
+        double? lineHeight = null)
     {
         var request = new TextLayoutRequest
         {
@@ -30,7 +32,9 @@ internal static class TextLayoutOperations
                 MaxHeight = NormalizeConstraint(maxHeight),
                 Wrapping = wrapping,
                 Trimming = trimming,
-                Alignment = alignment
+                Alignment = alignment,
+                LineHeight = lineHeight,
+                LetterSpacing = letterSpacing
             },
             Revision = revision,
             Transient = transient
@@ -49,10 +53,13 @@ internal static class TextLayoutOperations
         in TextRunStyle style,
         double maxWidth = double.PositiveInfinity,
         TextWrapping wrapping = TextWrapping.NoWrap,
-        bool transient = false)
+        bool transient = false,
+        double letterSpacing = 0,
+        double? lineHeight = null)
         => string.IsNullOrEmpty(text)
             ? Size.Empty
-            : GetOrCreate(factory, text, dpi, in style, maxWidth, wrapping: wrapping, transient: transient).MeasuredSize;
+            : GetOrCreate(factory, text, dpi, in style, maxWidth, wrapping: wrapping, transient: transient,
+                letterSpacing: letterSpacing, lineHeight: lineHeight).MeasuredSize;
 
     public static void DrawInBounds(
         IGraphicsContext context,

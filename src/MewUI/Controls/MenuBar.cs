@@ -254,7 +254,7 @@ public sealed partial class MenuBar : Control, IPopupOwner, IVisualTreeHost
         {
             var item = _items[i];
             var text = GetDisplayText(item);
-            var textSize = _textLayouts.Measure(factory, text, dpi, in style);
+            var textSize = _textLayouts.Measure(factory, text, dpi, in style, letterSpacing: LetterSpacing);
             var itemW = textSize.Width + (ITEM_HORIZONTAL_PADDING * 2);
             var itemH = textSize.Height + (ITEM_VERTICAL_PADDING * 2);
 
@@ -288,7 +288,7 @@ public sealed partial class MenuBar : Control, IPopupOwner, IVisualTreeHost
         {
             var item = _items[i];
             var text = GetDisplayText(item);
-            var textSize = _textLayouts.Measure(factory, text, dpi, in style);
+            var textSize = _textLayouts.Measure(factory, text, dpi, in style, letterSpacing: LetterSpacing);
             var itemW = textSize.Width + (ITEM_HORIZONTAL_PADDING * 2);
             var itemH = Math.Min(innerH, textSize.Height + (ITEM_VERTICAL_PADDING * 2));
 

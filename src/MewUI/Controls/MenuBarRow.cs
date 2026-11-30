@@ -151,7 +151,8 @@ internal sealed class MenuBarRow : Control
         var showAccessKeys = GetValue(Window.ShowAccessKeysProperty);
         var parsed = _item.GetParsedText();
         var layout = bar.TextLayouts.GetOrCreate(
-            GetGraphicsFactory(), parsed.displayText, GetDpi(), in style, textRect.Width, textRect.Height);
+            GetGraphicsFactory(), parsed.displayText, GetDpi(), in style, textRect.Width, textRect.Height,
+            letterSpacing: LetterSpacing);
         if (layout != null)
         {
             MenuTextLayouts.Draw(context, layout, textRect, Foreground, showAccessKeys, parsed.underlineIndex);

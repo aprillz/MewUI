@@ -456,7 +456,7 @@ public partial class ListBox : ScrollableItemsBase, IVirtualizedTabNavigationHos
                         continue;
                     }
 
-                    maxWidth = Math.Max(maxWidth, TextLayoutOperations.Measure(factory, item, dpi, in style).Width + itemPadW);
+                    maxWidth = Math.Max(maxWidth, TextLayoutOperations.Measure(factory, item, dpi, in style, letterSpacing: LetterSpacing).Width + itemPadW);
                     if (maxWidth >= widthLimit)
                     {
                         // Stop measuring, but keep the uncapped width: the scroll extent must stay
@@ -470,7 +470,7 @@ public partial class ListBox : ScrollableItemsBase, IVirtualizedTabNavigationHos
                     var item = ItemsSource.GetText(SelectedIndex);
                     if (!string.IsNullOrEmpty(item))
                     {
-                        maxWidth = Math.Max(maxWidth, TextLayoutOperations.Measure(factory, item, dpi, in style).Width + itemPadW);
+                        maxWidth = Math.Max(maxWidth, TextLayoutOperations.Measure(factory, item, dpi, in style, letterSpacing: LetterSpacing).Width + itemPadW);
                     }
                 }
             }
@@ -485,7 +485,7 @@ public partial class ListBox : ScrollableItemsBase, IVirtualizedTabNavigationHos
                         continue;
                     }
 
-                    maxWidth = Math.Max(maxWidth, TextLayoutOperations.Measure(factory, item, dpi, in style).Width + itemPadW);
+                    maxWidth = Math.Max(maxWidth, TextLayoutOperations.Measure(factory, item, dpi, in style, letterSpacing: LetterSpacing).Width + itemPadW);
                     if (maxWidth >= widthLimit)
                     {
                         // Stop measuring, but keep the uncapped width: the scroll extent must stay
