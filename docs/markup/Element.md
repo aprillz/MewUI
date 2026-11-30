@@ -23,6 +23,7 @@ Receiver: `Element` and derived types (`where T : Element`).
 | `DockTop()` |  | Docks the element to the top. |
 | `GridPosition(int row, int column)` |  | Sets the grid position. |
 | `GridPosition(int row, int column, int rowSpan, int columnSpan)` |  | Sets the grid position with spans. |
+| `OnVisualRootChanged(Action<Element, Element> handler)` | `event VisualRootChanged` | Subscribes handler to VisualRootChanged. Occurs after this element's visual root changes, with the old and new root; a null new root means the element left its window. Handlers must not change the tree that is being attached or detached. |
 | `Row(int row)` |  | Sets the grid row. |
 | `RowSpan(int rowSpan)` |  | Sets the grid row span. |
 

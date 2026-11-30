@@ -53,6 +53,29 @@ public sealed class ParentContextTests
         Assert.AreSame(window, tracker.Changes[1].NewRoot);
     }
 
+    // An observer that does not own the element's type sees the same attach and detach through the
+    // event, including for a descendant of the element whose parent changed.
+    [TestMethod]
+    public void VisualRootChangedEvent_ReportsAttachAndDetachOfADescendant()
+    {
+        var window = new Window();
+        var container = new Border();
+        var descendant = new Border();
+        container.Child = descendant;
+
+        var changes = new List<(Element? OldRoot, Element? NewRoot)>();
+        descendant.VisualRootChanged += (oldRoot, newRoot) => changes.Add((oldRoot, newRoot));
+
+        window.Content = container;
+        window.Content = null;
+
+        Assert.HasCount(2, changes);
+        Assert.IsNull(changes[0].OldRoot);
+        Assert.AreSame(window, changes[0].NewRoot);
+        Assert.AreSame(window, changes[1].OldRoot);
+        Assert.IsNull(changes[1].NewRoot);
+    }
+
     // Moving a styled element between two containers with different StyleSheets inside the
     // same window must re-resolve StyleName against the new location.
     [TestMethod]
