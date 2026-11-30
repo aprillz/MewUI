@@ -273,6 +273,13 @@ public sealed class Style
                         $"Style.Triggers[{i}] requires and excludes the same visual state flags.");
                 }
 
+                if ((trigger.MatchCustom & trigger.ExcludeCustom) != 0)
+                {
+                    throw new InvalidOperationException(
+                        $"Style.Triggers[{i}] requires and excludes the same control-defined state bits: " +
+                        $"0x{trigger.MatchCustom & trigger.ExcludeCustom:X8}.");
+                }
+
                 ValidateSetters(trigger.SnapshotSetters(), $"Style.Triggers[{i}].Setters");
             }
 
