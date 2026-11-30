@@ -197,6 +197,7 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
         {
             D2D1VTable.SetTextRenderingParams((ID2D1RenderTarget*)_renderTarget, textParams);
         }
+        _appliedTextRenderingParams = textParams;
     }
 
     // True when this context's BeginGpuPixelSurfaceFrame was the outermost entry on the
@@ -344,8 +345,29 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
                 D2D1VTable.SetTextAntialiasMode((ID2D1RenderTarget*)_renderTarget,
                     value ? D2D1_TEXT_ANTIALIAS_MODE.CLEARTYPE : D2D1_TEXT_ANTIALIAS_MODE.GRAYSCALE);
             }
+            ApplyTextGridFit();
         }
     }
+
+    /// <summary>
+    /// Selects the text rendering params for the current snap state. Unsnapped text sits under a transform that may
+    /// change every frame; grid-fitted outlines would be refitted at each new scale and their stems would jump between
+    /// pixels, so they are drawn unfitted, as Skia and WPF's animated text hinting do.
+    /// </summary>
+    private void ApplyTextGridFit()
+    {
+        nint wanted = _textPixelSnap ? _ownerFactory.TextRenderingParams : _ownerFactory.UnsnappedTextRenderingParams;
+        if (wanted == 0 || wanted == _appliedTextRenderingParams)
+        {
+            return;
+        }
+
+        D2D1VTable.SetTextRenderingParams((ID2D1RenderTarget*)_renderTarget, wanted);
+        _appliedTextRenderingParams = wanted;
+    }
+
+    // The params last set on the render target, so a snap change only calls into Direct2D when they differ.
+    private nint _appliedTextRenderingParams;
 
     protected override void OnEndFrame()
     {
@@ -1451,6 +1473,10 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
         {
             D2D1VTable.SetTextAntialiasMode((ID2D1RenderTarget*)_renderTarget,
                 _textPixelSnap ? D2D1_TEXT_ANTIALIAS_MODE.CLEARTYPE : D2D1_TEXT_ANTIALIAS_MODE.GRAYSCALE);
+        }
+        if (snapChanged && _renderTarget != 0)
+        {
+            ApplyTextGridFit();
         }
     }
 

@@ -76,6 +76,31 @@ internal static unsafe class DWriteVTable
         return hr;
     }
 
+    /// <summary>
+    /// IDWriteFactory2::CreateCustomRenderingParams (vtable index 29), which additionally sets whether glyph
+    /// outlines are fitted to the pixel grid. Caller must Release.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int CreateCustomRenderingParams2(
+        nint factory2,
+        float gamma,
+        float enhancedContrast,
+        float grayscaleEnhancedContrast,
+        float clearTypeLevel,
+        DWRITE_PIXEL_GEOMETRY pixelGeometry,
+        DWRITE_RENDERING_MODE renderingMode,
+        DWRITE_GRID_FIT_MODE gridFitMode,
+        out nint renderingParams)
+    {
+        renderingParams = 0;
+        nint prms = 0;
+        var vtbl = *(nint**)factory2;
+        var fn = (delegate* unmanaged[Stdcall]<nint, float, float, float, float, DWRITE_PIXEL_GEOMETRY, DWRITE_RENDERING_MODE, DWRITE_GRID_FIT_MODE, nint*, int>)vtbl[29];
+        int hr = fn(factory2, gamma, enhancedContrast, grayscaleEnhancedContrast, clearTypeLevel, pixelGeometry, renderingMode, gridFitMode, &prms);
+        renderingParams = prms;
+        return hr;
+    }
+
     /// <summary>Reads the four IDWriteRenderingParams getters (vtable indices 3..6), each a
     /// by-value return: GetGamma, GetEnhancedContrast, GetClearTypeLevel, GetPixelGeometry.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
