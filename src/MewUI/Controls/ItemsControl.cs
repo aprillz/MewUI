@@ -208,7 +208,7 @@ public sealed partial class ItemsControl : ScrollableItemsBase
                             continue;
                         }
 
-                        maxWidth = Math.Max(maxWidth, TextLayoutOperations.Measure(factory, text, dpi, in style).Width + itemPadW);
+                        maxWidth = Math.Max(maxWidth, TextLayoutOperations.Measure(factory, text, dpi, in style, letterSpacing: LetterSpacing).Width + itemPadW);
                         if (maxWidth >= widthLimit)
                         {
                             // Stop measuring, but keep the uncapped width: the scroll extent must
@@ -227,7 +227,7 @@ public sealed partial class ItemsControl : ScrollableItemsBase
                             continue;
                         }
 
-                        maxWidth = Math.Max(maxWidth, TextLayoutOperations.Measure(factory, text, dpi, in style).Width + itemPadW);
+                        maxWidth = Math.Max(maxWidth, TextLayoutOperations.Measure(factory, text, dpi, in style, letterSpacing: LetterSpacing).Width + itemPadW);
                         if (maxWidth >= widthLimit)
                         {
                             // Stop measuring, but keep the uncapped width: the scroll extent must

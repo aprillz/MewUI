@@ -122,6 +122,8 @@ Receiver: `TextElement` and derived types (`where T : TextElement`).
 | `FontStyle(FontStyle value)` | `FontStyle` | Sets the font style, which selects the family's italic face. |
 | `FontWeight(FontWeight value)` | `FontWeight` | Sets the font weight. |
 | `Foreground(Color value)` | `Foreground` | Sets the foreground (text) color. |
+| `LetterSpacing(double value)` | `LetterSpacing` | Sets the extra advance after every character in DIPs; negative values tighten. |
+| `LineHeight(TextLineHeight value)` | `LineHeight` | Sets the height of a line box; Auto keeps the natural height of each line. |
 
 ### Track
 

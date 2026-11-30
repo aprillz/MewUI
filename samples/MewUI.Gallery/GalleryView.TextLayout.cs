@@ -70,7 +70,7 @@ partial class GalleryView
                             .Text("One logical text surface with per-range color, weight, italic, decoration, font, and size.")),
                 minWidth: 650),
 
-            Card("Line Box (LineSpacing / LineBoxTrim)", LineBoxDemo(), minWidth: 500),
+            Card("Line Box (LineHeight / LineSpacing / LineBoxTrim)", LineBoxDemo(), minWidth: 500),
 
             Card(
                 "Label Wrap/Alignment",
@@ -175,13 +175,18 @@ partial class GalleryView
         );
     }
 
+    private static TextLineHeight ToLineHeight(double multiple)
+        => multiple < 0.5 ? TextLineHeight.Auto : TextLineHeight.Relative(Math.Round(multiple, 2));
+
     private FrameworkElement LineBoxDemo()
     {
         var lineSpacing = new ObservableValue<double>();
+        var lineHeight = new ObservableValue<double>();
 
         var sample = new TextBlock()
             .FontSize(ThemeFontSize.Large)
             .Bind(TextBlock.LineSpacingProperty, lineSpacing)
+            .Bind(TextBlock.LineHeightProperty, lineHeight, ToLineHeight)
             .Text("Àccents float above the cap line,\nglyphs like g, y and p hang\ntheir descenders below the baseline,\nand spacing opens the leading.");
 
         // The border's height tracks the measured box, so trimming visibly pulls the top and
@@ -197,6 +202,11 @@ partial class GalleryView
             .FontSize(ThemeFontSize.Small)
             .CenterVertical()
             .Bind(TextBlock.TextProperty, lineSpacing, x => $"LineSpacing: {x:0.#}");
+
+        var heightLabel = new TextBlock()
+            .FontSize(ThemeFontSize.Small)
+            .CenterVertical()
+            .Bind(TextBlock.TextProperty, lineHeight, x => $"LineHeight: {ToLineHeight(x)}");
 
         return new StackPanel()
             .Vertical()
@@ -231,6 +241,20 @@ partial class GalleryView
                             .Content("Reset")
                             .OnClick(() => lineSpacing.Value = 0),
                         spacingLabel),
+                new StackPanel()
+                    .Horizontal()
+                    .Spacing(10)
+                    .Children(
+                        new Slider()
+                            .Width(120)
+                            .Minimum(0)
+                            .Maximum(3)
+                            .Value(0)
+                            .BindValue(lineHeight),
+                        new Button()
+                            .Content("Reset")
+                            .OnClick(() => lineHeight.Value = 0),
+                        heightLabel),
                 new TextBlock()
                     .FontSize(ThemeFontSize.Small)
                     .Text("The border tracks the measured box: trimming cuts it to cap and baseline while the ink overflows; the slider tightens or opens the leading."));

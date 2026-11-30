@@ -606,6 +606,8 @@ public sealed partial class MultiLineTextBox : TextBase, IVisualTreeHost, ITextV
             {
                 Wrapping = Wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
                 TabSize = TabSize,
+                LineHeight = ResolvedLineHeight,
+                LetterSpacing = LetterSpacing,
                 Culture = System.Globalization.CultureInfo.CurrentUICulture
             },
             Extensions,
@@ -882,6 +884,8 @@ public sealed partial class MultiLineTextBox : TextBase, IVisualTreeHost, ITextV
                 MaxWidth = width,
                 Wrapping = wrapping,
                 TabSize = TabSize,
+                LineHeight = ResolvedLineHeight,
+                LetterSpacing = LetterSpacing,
                 Culture = System.Globalization.CultureInfo.CurrentUICulture
             }
         };
@@ -1380,7 +1384,9 @@ public sealed partial class MultiLineTextBox : TextBase, IVisualTreeHost, ITextV
         if (property.Id == FontFamilyProperty.Id ||
             property.Id == FontSizeProperty.Id ||
             property.Id == FontWeightProperty.Id ||
-            property.Id == FontStyleProperty.Id)
+            property.Id == FontStyleProperty.Id ||
+            property.Id == LineHeightProperty.Id ||
+            property.Id == LetterSpacingProperty.Id)
         {
             ResetView();
         }

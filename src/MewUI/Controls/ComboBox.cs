@@ -423,12 +423,12 @@ public sealed partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
                 continue;
             }
 
-            maxWidth = Math.Max(maxWidth, TextLayoutOperations.Measure(factory, item, dpi, in style).Width);
+            maxWidth = Math.Max(maxWidth, TextLayoutOperations.Measure(factory, item, dpi, in style, letterSpacing: LetterSpacing).Width);
         }
 
         if (!string.IsNullOrEmpty(Placeholder))
         {
-            maxWidth = Math.Max(maxWidth, TextLayoutOperations.Measure(factory, Placeholder, dpi, in style).Width);
+            maxWidth = Math.Max(maxWidth, TextLayoutOperations.Measure(factory, Placeholder, dpi, in style, letterSpacing: LetterSpacing).Width);
         }
 
         width = maxWidth + ArrowAreaWidth;

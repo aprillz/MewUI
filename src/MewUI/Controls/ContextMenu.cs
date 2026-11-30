@@ -854,7 +854,7 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
             if (entry is MenuItem item)
             {
                 var text = GetDisplayText(item);
-                var size = _textLayouts.Measure(factory, text, dpi, in style);
+                var size = _textLayouts.Measure(factory, text, dpi, in style, letterSpacing: LetterSpacing);
                 _maxTextWidth = Math.Max(_maxTextWidth, size.Width);
 
                 var shortcutText = item.GetShortcutDisplayText();
@@ -862,7 +862,7 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
                 {
                     _hasAnyShortcut = true;
                     var shortcutSize = _textLayouts.Measure(
-                        factory, shortcutText, dpi, in style, TextAlignment.Right);
+                        factory, shortcutText, dpi, in style, TextAlignment.Right, LetterSpacing);
                     _maxShortcutWidth = Math.Max(_maxShortcutWidth, shortcutSize.Width);
                 }
 

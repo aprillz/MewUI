@@ -1005,7 +1005,9 @@ public abstract partial class Control : TextElement
         if (property.Id == FontFamilyProperty.Id ||
             property.Id == FontSizeProperty.Id ||
             property.Id == FontWeightProperty.Id ||
-            property.Id == FontStyleProperty.Id)
+            property.Id == FontStyleProperty.Id ||
+            property.Id == LineHeightProperty.Id ||
+            property.Id == LetterSpacingProperty.Id)
         {
             OnFontCacheInvalidated(property);
         }
@@ -1035,7 +1037,8 @@ public abstract partial class Control : TextElement
 
         var style = GetTextRunStyle();
         return TextLayoutOperations.Measure(
-            GetGraphicsFactory(), text.ToString(), GetDpi(), in style, maxWidth, wrapping, transient);
+            GetGraphicsFactory(), text.ToString(), GetDpi(), in style, maxWidth, wrapping, transient,
+            LetterSpacing, ResolvedLineHeight);
     }
 
     protected void DrawEngineText(
@@ -1066,7 +1069,9 @@ public abstract partial class Control : TextElement
             wrapping,
             trimming,
             horizontalAlignment,
-            transient: transient);
+            transient: transient,
+            letterSpacing: LetterSpacing,
+            lineHeight: ResolvedLineHeight);
         TextLayoutOperations.DrawInBounds(
             context, layout, bounds, color, verticalAlignment, owner ?? this, transient: transient);
     }

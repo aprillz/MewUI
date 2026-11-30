@@ -770,7 +770,7 @@ public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocus
 
                 int depth = _itemsSource.GetDepth(idx);
                 double indentW = depth * Indent + Indent; // includes glyph column
-                double itemW = indentW + TextLayoutOperations.Measure(factory, text, dpi, in style).Width + padW;
+                double itemW = indentW + TextLayoutOperations.Measure(factory, text, dpi, in style, letterSpacing: LetterSpacing).Width + padW;
                 extentWidth = Math.Max(extentWidth, itemW);
             }
         }

@@ -32,6 +32,23 @@ public abstract class TextElement : FrameworkElement
         MewProperty<FontStyle>.Register<TextElement>(nameof(FontStyle), FontStyle.Normal,
             MewPropertyOptions.AffectsLayout | MewPropertyOptions.Inherits);
 
+    /// <summary>The height of a line box; inherited by descendants.</summary>
+    public static readonly MewProperty<TextLineHeight> LineHeightProperty =
+        MewProperty<TextLineHeight>.Register<TextElement>(nameof(LineHeight), TextLineHeight.Auto,
+            MewPropertyOptions.AffectsLayout | MewPropertyOptions.Inherits);
+
+    /// <summary>The extra advance after every character in DIPs; inherited by descendants.</summary>
+    public static readonly MewProperty<double> LetterSpacingProperty =
+        MewProperty<double>.Register<TextElement>(nameof(LetterSpacing), 0.0,
+            MewPropertyOptions.AffectsLayout | MewPropertyOptions.Inherits,
+            validate: static (_, value) =>
+            {
+                if (!double.IsFinite(value))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(value), "Letter spacing must be finite.");
+                }
+            });
+
     #endregion
 
     /// <summary>
@@ -86,4 +103,31 @@ public abstract class TextElement : FrameworkElement
         get => GetValue(FontStyleProperty);
         set => SetValue(FontStyleProperty, value);
     }
+    /// <summary>
+    /// Gets or sets the height of a line box; <see cref="TextLineHeight.Auto"/> keeps the natural height of each line.
+    /// </summary>
+    /// <remarks>
+    /// Any other value fixes every line at that height, so a larger run or an inline object does not grow its line.
+    /// Controls that place lines on a grid of their own, such as code viewers and the calendar, ignore it.
+    /// </remarks>
+    public TextLineHeight LineHeight
+    {
+        get => GetValue(LineHeightProperty);
+        set => SetValue(LineHeightProperty, value);
+    }
+
+    /// <summary>
+    /// Gets or sets the extra advance after every character in DIPs; negative values tighten.
+    /// </summary>
+    /// <remarks>
+    /// Controls that place lines on a grid of their own, such as code viewers and the calendar, ignore it.
+    /// </remarks>
+    public double LetterSpacing
+    {
+        get => GetValue(LetterSpacingProperty);
+        set => SetValue(LetterSpacingProperty, value);
+    }
+
+    /// <summary>The line box height in DIPs for the current font size, or null for the natural height.</summary>
+    internal double? ResolvedLineHeight => LineHeight.Resolve(FontSize);
 }
