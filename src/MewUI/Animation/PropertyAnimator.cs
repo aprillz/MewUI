@@ -119,7 +119,9 @@ internal sealed class PropertyAnimator
 
         var interpolated = Interpolate(state, progress);
 
-        if (progress >= 1.0)
+        // The clock decides the end. An easing that overshoots (a spring, a back ease) passes 1 midway.
+        var clock = state.Clock;
+        if (clock != null && !clock.IsRunning)
         {
             // Animation complete - clear animated overlay, target value takes effect
             _store.ClearAnimatedValue(propertyId);
