@@ -1112,6 +1112,64 @@ public abstract partial class MewObject : IPropertyOwner
         PropertyStore.ClearSource(propertyId, ValueSource.Local);
     }
 
+    /// <summary>
+    /// Calls <paramref name="changed"/> with the new value whenever the effective value of a property changes, from any
+    /// source: a direct set, a style, a binding, an animation, or an inherited value. It is not called on registration.
+    /// </summary>
+    /// <param name="property">The property to observe; a read-only one can be observed too.</param>
+    /// <param name="changed">Receives the new effective value on the UI thread.</param>
+    /// <returns>Ends the observation when disposed; disposing it again does nothing.</returns>
+    /// <remarks>
+    /// This object holds the callback, as it does an event handler, and the returned registration does not keep this
+    /// object alive. A value that only follows another element's is better written as a property-to-property binding.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">The call is not on the UI thread of a running application.</exception>
+    public IDisposable ObserveProperty<T>(MewProperty<T> property, Action<T> changed)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        ArgumentNullException.ThrowIfNull(changed);
+        ThrowIfNotOnUIThread();
+
+        // Inherited changes reach only an object that has a store.
+        _ = PropertyStore;
+        Action callback = () => changed(GetValue(property));
+        AddPropertyBindingCallback(property.Id, callback);
+        return new PropertyObservation(this, property.Id, callback);
+    }
+
+    private static void ThrowIfNotOnUIThread()
+    {
+        var dispatcher = Application.IsRunning ? Application.Current.Dispatcher : null;
+        if (dispatcher != null && !dispatcher.IsOnUIThread)
+        {
+            throw new InvalidOperationException("Properties can be observed on the UI thread only.");
+        }
+    }
+
+    private sealed class PropertyObservation(MewObject owner, int propertyId, Action callback) : IDisposable
+    {
+        private readonly WeakReference<MewObject> _owner = new(owner);
+
+        // Weak as well: the callback reads the owner, which holds it.
+        private readonly WeakReference<Action> _callback = new(callback);
+        private bool _disposed;
+
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            ThrowIfNotOnUIThread();
+            _disposed = true;
+            if (_owner.TryGetTarget(out var target) && _callback.TryGetTarget(out var registered))
+            {
+                target.RemovePropertyBindingCallback(propertyId, registered);
+            }
+        }
+    }
+
     internal void AddPropertyBindingCallback(int propertyId, Action callback)
     {
         _propertyBindingCallbacks ??= new Dictionary<int, Action>(capacity: 2);
