@@ -276,7 +276,23 @@ internal static class WindowInputRouter
             // by the post-bubbling close policy pass.
             // A press that closed a popup by hitting that popup's own trigger has already been spent on
             // the close; routing it on would let the trigger reopen what the press just closed.
-            args.Handled = window.RequestClosePopups(PopupCloseRequest.PointerDown(actualHit));
+            bool spentOnPopup = window.RequestClosePopups(PopupCloseRequest.PointerDown(actualHit));
+            args.Handled = spentOnPopup;
+
+            var heldBeforePress = window.CapturedElement;
+            RaisePreviewMouseDown(window, args);
+            if (window.IsClosed)
+            {
+                return;
+            }
+
+            if (args.Handled && !spentOnPopup)
+            {
+                return;
+            }
+
+            // A handler cannot hand a press that closed a popup back to the popup's trigger.
+            args.Handled = spentOnPopup;
 
             if (actualHit?.Focusable == true)
             {
@@ -311,7 +327,6 @@ internal static class WindowInputRouter
                 }
             }
 
-            var heldBeforePress = window.CapturedElement;
             for (var current = element; current != null && !args.Handled; current = GetInputBubbleParent(window, current))
             {
                 args.Source = current;
@@ -351,6 +366,7 @@ internal static class WindowInputRouter
         else
         {
             var heldBeforeRelease = window.CapturedElement;
+            RaisePreviewMouseUp(window, args);
             for (var current = element; current != null && !args.Handled; current = GetInputBubbleParent(window, current))
             {
                 args.Source = current;
@@ -382,6 +398,26 @@ internal static class WindowInputRouter
         if (target?.FindVisualRoot() is Window root && !ReferenceEquals(root, window))
         {
             root.FocusManager.NoteInput(fromKeyboard);
+        }
+    }
+
+    private static void RaisePreviewMouseDown(Window window, MouseEventArgs args)
+    {
+        window.RaisePreviewMouseDown(args);
+
+        // A dialog living in this window's surface is not the routed window, so it would never see the preview.
+        for (var dialog = window.ActiveInSurfaceDialog; dialog != null && !args.Handled; dialog = dialog.ActiveInSurfaceDialog)
+        {
+            dialog.RaisePreviewMouseDown(args);
+        }
+    }
+
+    private static void RaisePreviewMouseUp(Window window, MouseEventArgs args)
+    {
+        window.RaisePreviewMouseUp(args);
+        for (var dialog = window.ActiveInSurfaceDialog; dialog != null && !args.Handled; dialog = dialog.ActiveInSurfaceDialog)
+        {
+            dialog.RaisePreviewMouseUp(args);
         }
     }
 
