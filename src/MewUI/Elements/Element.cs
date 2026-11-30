@@ -820,6 +820,12 @@ public abstract partial class Element : MewObject
     protected virtual void OnVisualRootChanged(Element? oldRoot, Element? newRoot) { }
 
     /// <summary>
+    /// Occurs after this element's visual root changes, with the old and new root; a null new root means
+    /// the element left its window. Handlers must not change the tree that is being attached or detached.
+    /// </summary>
+    public event Action<Element?, Element?>? VisualRootChanged;
+
+    /// <summary>
     /// Called on the element whose <see cref="Parent"/> is being cleared, before the link is severed
     /// (parent chain still intact). Override to release state that depends on the old ancestor chain.
     /// </summary>
@@ -896,7 +902,11 @@ public abstract partial class Element : MewObject
 
     private void NotifyVisualRootChanged(Element? oldRoot, Element? newRoot)
     {
-        VisualTree.Visit(this, element => element.OnVisualRootChanged(oldRoot, newRoot));
+        VisualTree.Visit(this, element =>
+        {
+            element.OnVisualRootChanged(oldRoot, newRoot);
+            element.VisualRootChanged?.Invoke(oldRoot, newRoot);
+        });
     }
 
     /// <summary>The last DPI resolved by <see cref="GetDpiCached"/>, or 0 if never resolved.
