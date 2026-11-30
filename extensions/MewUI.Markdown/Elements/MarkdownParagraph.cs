@@ -26,6 +26,8 @@ internal sealed class MarkdownParagraph : TextElement, ISelectableText
     private double _width = double.NaN;
     private uint _dpi;
     private TextRunStyle _style;
+    private double? _lineHeight;
+    private double _letterSpacing;
     private int _focusedLink;
     private int _pressedLink = -1;
 
@@ -171,8 +173,11 @@ internal sealed class MarkdownParagraph : TextElement, ISelectableText
         var style = new TextRunStyle(FontFamily, FontSize * FontScale, Heading ? FontWeight.Bold : FontWeight,
             FontStyle == FontStyle.Italic);
         uint dpi = GetDpi();
+        double? lineHeight = LineHeight.Resolve(style.FontSize);
+        double letterSpacing = LetterSpacing;
         var engine = GetGraphicsFactory().TextEngine;
-        if (_layout != null && _width == width && _dpi == dpi && _style == style && ReferenceEquals(_engine, engine))
+        if (_layout != null && _width == width && _dpi == dpi && _style == style && _lineHeight == lineHeight &&
+            _letterSpacing == letterSpacing && ReferenceEquals(_engine, engine))
         {
             return _layout;
         }
@@ -189,6 +194,8 @@ internal sealed class MarkdownParagraph : TextElement, ISelectableText
         _width = width;
         _dpi = dpi;
         _style = style;
+        _lineHeight = lineHeight;
+        _letterSpacing = letterSpacing;
         int imageIndex = 0;
         var runs = new List<GeometryStyleRun>();
         var inlines = new List<InlineRun>();
@@ -225,7 +232,15 @@ internal sealed class MarkdownParagraph : TextElement, ISelectableText
         _layout = engine.GetOrCreateLayout(new TextLayoutRequest
         {
             Text = Text.AsMemory(), DefaultStyle = style, Dpi = dpi, Runs = runs, Inlines = inlines,
-            Paragraph = new TextParagraphStyle { MaxWidth = width, Wrapping = Wrap ? TextWrapping.Wrap : TextWrapping.NoWrap, Alignment = Alignment }
+            Paragraph = new TextParagraphStyle
+            {
+                MaxWidth = width,
+                Wrapping = Wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                Alignment = Alignment,
+                // Images and formulas stand taller than text, and a fixed line would let them overlap its neighbours.
+                LineHeight = inlines.Count == 0 ? lineHeight : null,
+                LetterSpacing = letterSpacing
+            }
         }, TextLayoutCachePolicy.Owner, this);
         return _layout;
     }
@@ -476,9 +491,9 @@ internal sealed class MarkdownParagraph : TextElement, ISelectableText
         }
     }
 
-    protected override void OnMouseLeave()
+    protected override void OnMouseLeave(MouseEventArgs e)
     {
-        base.OnMouseLeave();
+        base.OnMouseLeave(e);
         _pressedLink = -1;
         Cursor = null;
     }
