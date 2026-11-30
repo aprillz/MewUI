@@ -1408,6 +1408,22 @@ public partial class Window : ContentControl, ILayoutRoundingHost
     public event Action<KeyEventArgs>? PreviewKeyUp;
 
     /// <summary>
+    /// Occurs before the element under the pointer, or the one holding the capture, receives a mouse
+    /// button press; a handled event is not delivered to it and moves no focus.
+    /// </summary>
+    /// <remarks>
+    /// Popups the press dismisses are already closed, and a press spent on closing one arrives handled.
+    /// <see cref="MouseEventArgs.OriginalSource"/> is the element the press is for.
+    /// </remarks>
+    public event Action<MouseEventArgs>? PreviewMouseDown;
+
+    /// <summary>
+    /// Occurs before the element under the pointer, or the one holding the capture, receives a mouse
+    /// button release; a handled event is not delivered to it.
+    /// </summary>
+    public event Action<MouseEventArgs>? PreviewMouseUp;
+
+    /// <summary>
     /// Occurs before the focused element receives text input; a handled event is not delivered to
     /// it.
     /// </summary>
@@ -1453,7 +1469,10 @@ public partial class Window : ContentControl, ILayoutRoundingHost
 
     internal void RaisePreviewKeyDown(KeyEventArgs e) => PreviewKeyDown?.Invoke(e);
 
+    internal void RaisePreviewMouseDown(MouseEventArgs e) => PreviewMouseDown?.Invoke(e);
+
     internal void RaisePreviewKeyUp(KeyEventArgs e) => PreviewKeyUp?.Invoke(e);
+    internal void RaisePreviewMouseUp(MouseEventArgs e) => PreviewMouseUp?.Invoke(e);
 
     internal void RaisePreviewTextInput(TextInputEventArgs e) => PreviewTextInput?.Invoke(e);
 
