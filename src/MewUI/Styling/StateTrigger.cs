@@ -98,5 +98,12 @@ public enum VisualStateFlags : uint
     /// <summary>One or more bindings on the control currently have an error.</summary>
     Invalid = 1 << 9,
 
-    // Bits 10-31: reserved for future framework extension
+    // Tier 5 - input modality
+    /// <summary>
+    /// The control is <see cref="Focused"/> and the window's last input came from the keyboard, so the focus position
+    /// should be shown to the user.
+    /// </summary>
+    FocusVisible = 1 << 10,
+
+    // Bits 11-31: reserved for future framework extension
 }

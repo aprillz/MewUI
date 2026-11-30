@@ -18,9 +18,25 @@ public sealed class FocusManager
     private readonly HashSet<UIElement> _focusChainVisitedScratch = new();
     private readonly HashSet<UIElement> _newFocusSetScratch = new();
 
+    // Null until the window receives input of its own.
+    private bool? _lastInputWasKeyboard;
+
     internal FocusManager(Window window)
     {
         _window = window;
+    }
+
+    /// <summary>Whether the focus position is shown; a window without input of its own follows its owner.</summary>
+    internal bool IsFocusVisible => _lastInputWasKeyboard ?? _window.Owner?.FocusManager.IsFocusVisible ?? true;
+
+    internal void NoteInput(bool fromKeyboard)
+    {
+        bool wasVisible = IsFocusVisible;
+        _lastInputWasKeyboard = fromKeyboard;
+        if (wasVisible != fromKeyboard)
+        {
+            InvalidateFocusVisualStates();
+        }
     }
 
     /// <summary>

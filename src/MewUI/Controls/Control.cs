@@ -241,10 +241,17 @@ public abstract partial class Control : TextElement
         {
             f |= VisualStateFlags.Enabled;
             if (IsMouseOver || IsMouseCaptured) f |= VisualStateFlags.Hot;
-            if ((IsFocused || IsFocusWithin) &&
-                (FindVisualRoot() is not Window window || window.IsActive))
+            if (IsFocused || IsFocusWithin)
             {
-                f |= VisualStateFlags.Focused;
+                var window = FindVisualRoot() as Window;
+                if (window == null || window.IsActive)
+                {
+                    f |= VisualStateFlags.Focused;
+                    if (window == null || window.FocusManager.IsFocusVisible)
+                    {
+                        f |= VisualStateFlags.FocusVisible;
+                    }
+                }
             }
             if (IsPressed) f |= VisualStateFlags.Pressed;
         }
@@ -1341,6 +1348,8 @@ public abstract partial class Control : TextElement
         public bool IsHot => (Flags & VisualStateFlags.Hot) != 0;
 
         public bool IsFocused => (Flags & VisualStateFlags.Focused) != 0;
+
+        public bool IsFocusVisible => (Flags & VisualStateFlags.FocusVisible) != 0;
 
         public bool IsPressed => (Flags & VisualStateFlags.Pressed) != 0;
 

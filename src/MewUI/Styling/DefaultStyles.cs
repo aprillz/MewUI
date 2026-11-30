@@ -161,6 +161,17 @@ public static class DefaultStyles
         Type targetType,
         bool includeValidationBorder,
         params SetterBase[] extraSetters)
+        => CreateControlBasedStyle(targetType, includeValidationBorder, VisualStateFlags.Focused, extraSetters);
+
+    /// <summary>A control that is pressed rather than edited shows its focus only for keyboard navigation.</summary>
+    private static Style CreatePressableControlStyle(Type targetType, params SetterBase[] extraSetters)
+        => CreateControlBasedStyle(targetType, includeValidationBorder: true, VisualStateFlags.FocusVisible, extraSetters);
+
+    private static Style CreateControlBasedStyle(
+        Type targetType,
+        bool includeValidationBorder,
+        VisualStateFlags focusFlag,
+        SetterBase[] extraSetters)
     {
         EnsureRegistered<Control>(CreateControlBaseStyle);
         return new(targetType)
@@ -183,7 +194,7 @@ public static class DefaultStyles
                 },
                 new StateTrigger
                 {
-                    Match = VisualStateFlags.Focused,
+                    Match = focusFlag,
                     Setters = [Setter.Create(Control.BorderBrushProperty, t => t.Palette.Accent)],
                 },
                 new StateTrigger
@@ -202,11 +213,11 @@ public static class DefaultStyles
     }
 
     internal static Style CreateCheckBoxStyle()
-        => CreateValidationControlBasedStyle(typeof(CheckBox),
+        => CreatePressableControlStyle(typeof(CheckBox),
             Setter.Create(Control.PaddingProperty, new Thickness(4, 2, 4, 2)));
 
     internal static Style CreateRadioButtonStyle()
-        => CreateValidationControlBasedStyle(typeof(RadioButton),
+        => CreatePressableControlStyle(typeof(RadioButton),
             Setter.Create(Control.PaddingProperty, new Thickness(4, 2, 4, 2)));
 
     internal static Style CreateNumericUpDownStyle()
@@ -440,14 +451,14 @@ public static class DefaultStyles
                 // Focused (unchecked)
                 new StateTrigger
                 {
-                    Match = VisualStateFlags.Focused,
+                    Match = VisualStateFlags.FocusVisible,
                     Exclude = VisualStateFlags.Checked,
                     Setters = [Setter.Create(Control.BorderBrushProperty, t => t.Palette.Accent)],
                 },
                 // Focused + Checked
                 new StateTrigger
                 {
-                    Match = VisualStateFlags.Focused | VisualStateFlags.Checked,
+                    Match = VisualStateFlags.FocusVisible | VisualStateFlags.Checked,
                     Setters = [Setter.Create(Control.BorderBrushProperty, t => t.Palette.Accent)],
                 },
                 // Disabled
@@ -500,7 +511,7 @@ public static class DefaultStyles
                 },
                 new StateTrigger
                 {
-                    Match = VisualStateFlags.Focused,
+                    Match = VisualStateFlags.FocusVisible,
                     Setters = [Setter.Create(Slider.ThumbBorderBrushProperty, t => t.Palette.Accent)],
                 },
                 new StateTrigger
@@ -617,7 +628,7 @@ public static class DefaultStyles
             [
                 new StateTrigger
                 {
-                    Match = VisualStateFlags.Focused,
+                    Match = VisualStateFlags.FocusVisible,
                     Setters = [Setter.Create(Control.BorderBrushProperty, t => t.Palette.Accent)],
                 },
                 new StateTrigger
@@ -669,7 +680,7 @@ public static class DefaultStyles
                 // Focus ring on the container.
                 new StateTrigger
                 {
-                    Match = VisualStateFlags.Focused,
+                    Match = VisualStateFlags.FocusVisible,
                     Setters = [Setter.Create(Control.BorderBrushProperty, t => t.Palette.Accent)],
                 },
                 CreateValidationBorderTrigger(),
@@ -699,12 +710,12 @@ public static class DefaultStyles
                 // makes segments focusable; SegmentedControl segments are non-focusable so this never shows.
                 new StateTrigger
                 {
-                    Match = VisualStateFlags.Focused,
+                    Match = VisualStateFlags.FocusVisible,
                     Setters = [Setter.Create(Control.BackgroundProperty, t => Color.Composite(t.Palette.ButtonFace, t.Palette.Accent.WithAlpha(72)))],
                 },
                 new StateTrigger
                 {
-                    Match = VisualStateFlags.Focused | VisualStateFlags.Hot,
+                    Match = VisualStateFlags.FocusVisible | VisualStateFlags.Hot,
                     Setters = [Setter.Create(Control.BackgroundProperty, t => Color.Composite(t.Palette.ButtonHoverBackground, t.Palette.Accent.WithAlpha(72)))],
                 },
                 new StateTrigger
@@ -805,7 +816,7 @@ public static class DefaultStyles
                 // Focused (border only)
                 new StateTrigger
                 {
-                    Match = VisualStateFlags.Focused,
+                    Match = VisualStateFlags.FocusVisible,
                     Setters = [Setter.Create(Control.BorderBrushProperty, t => t.Palette.Accent)],
                 },
                 // Pressed
@@ -1077,7 +1088,7 @@ public static class DefaultStyles
             },
             new StateTrigger
             {
-                Match = VisualStateFlags.Focused,
+                Match = VisualStateFlags.FocusVisible,
                 Setters = [Setter.Create(Control.BorderBrushProperty, t => t.Palette.Accent)],
             },
             // Focus moves into the menu while it is open, so the open state carries the same accent
@@ -1127,7 +1138,7 @@ public static class DefaultStyles
                 },
                 new StateTrigger
                 {
-                    Match = VisualStateFlags.Focused,
+                    Match = VisualStateFlags.FocusVisible,
                     Setters = [Setter.Create(Control.BorderBrushProperty, t => t.Palette.Accent)],
                 },
                 new StateTrigger
@@ -1156,7 +1167,7 @@ public static class DefaultStyles
                 },
                 new StateTrigger
                 {
-                    Match = VisualStateFlags.Checked | VisualStateFlags.Focused,
+                    Match = VisualStateFlags.Checked | VisualStateFlags.FocusVisible,
                     Setters = [Setter.Create(Control.BorderBrushProperty, t => t.Palette.Accent)],
                 },
                 new StateTrigger

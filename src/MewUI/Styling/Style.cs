@@ -253,7 +253,8 @@ public sealed class Style
                 VisualStateFlags.Active |
                 VisualStateFlags.Selected |
                 VisualStateFlags.ReadOnly |
-                VisualStateFlags.Invalid;
+                VisualStateFlags.Invalid |
+                VisualStateFlags.FocusVisible;
 
             for (int i = 0; i < triggers.Length; i++)
             {
