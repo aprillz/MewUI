@@ -2784,7 +2784,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
     /// capture ends for any reason: release, another element capturing, pointer cancel, or the
     /// platform revoking it. Returns false, without capturing, when the element may not hold the capture.
     /// </summary>
-    internal bool CaptureMouse(UIElement element, Action? onCaptureLost)
+    public bool CaptureMouse(UIElement element, Action? onCaptureLost)
     {
         if (_lifetimeState == WindowLifetimeState.Closed || !CanHoldMouseCapture(element))
         {

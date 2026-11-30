@@ -230,6 +230,12 @@ public sealed class Application
     internal IPlatformHost PlatformHost { get; }
 
     /// <summary>
+    /// Gets the appearance the operating system currently asks for, <see cref="ThemeVariant.Light"/> or
+    /// <see cref="ThemeVariant.Dark"/>, whatever <see cref="ThemeMode"/> is.
+    /// </summary>
+    public ThemeVariant SystemThemeVariant => PlatformHost.GetSystemThemeVariant();
+
+    /// <summary>
     /// Gets the services the running platform offers: clipboard, message boxes, file dialogs and the
     /// shell's file icons.
     /// </summary>
