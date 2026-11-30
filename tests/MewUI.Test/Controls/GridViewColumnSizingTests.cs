@@ -826,19 +826,19 @@ public sealed class GridViewColumnSizingTests
         Assert.AreEqual(1, secondColumn);
     }
 
-    private static GridView.GridViewCore CreateCore(params GridView.GridViewCore.ColumnDefinition[] columns)
+    private static GridView.GridViewCore CreateCore(params GridViewColumn[] columns)
     {
         var core = new GridView.GridViewCore();
         core.SetColumns(columns);
         return core;
     }
 
-    private static GridView.GridViewCore.ColumnDefinition Column(
+    private static GridViewColumn Column(
         GridLength width,
         double minWidth = 0,
         double maxWidth = double.PositiveInfinity,
         bool resizable = true)
-        => new("", width, minWidth, maxWidth, resizable, Template());
+        => new() { Width = width, MinWidth = minWidth, MaxWidth = maxWidth, IsResizable = resizable, CellTemplate = Template() };
 
     private static GridViewColumn<int> PublicColumn(
         GridLength width,

@@ -183,7 +183,7 @@ internal static class Program
     {
         var grid = new GridView()
             .HeaderHeight(28)
-            .RowHeight(28)
+            .ItemsLayout(new RowsLayout { ItemHeight = 28 })
             .OnMouseDown(x => Debug.WriteLine("MouseDown"))
             .OnMouseUp(x => Debug.WriteLine("MouseUp"))
             .OnMouseDoubleClick(x => Debug.WriteLine("MouseDoubleClick"))
@@ -229,7 +229,7 @@ internal static class Program
     {
         var grid = new GridView()
             .HeaderHeight(28)
-            .RowHeight(44)
+            .ItemsLayout(new RowsLayout { ItemHeight = 44 })
             .ZebraStriping();
 
         static string RoleText(int index) => index switch
@@ -358,7 +358,7 @@ internal static class Program
     {
         var grid = new GridView()
             .HeaderHeight(28)
-            .RowHeight(38)
+            .ItemsLayout(new RowsLayout { ItemHeight = 38 })
             .ZebraStriping();
 
         grid.Columns(

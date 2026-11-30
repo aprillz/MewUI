@@ -3,6 +3,20 @@
 
 GridView and its columns.
 
+### GridViewColumn
+
+Receiver: `GridViewColumn` and derived types (`where T : GridViewColumn`).
+
+| Method | Sets | Summary |
+|---|---|---|
+| `CellTemplate(IDataTemplate value)` | `CellTemplate` | Sets the template that builds a row's cell for this column; null shows the item's text. |
+| `Header(string value)` | `Header` | Sets the header text. |
+| `HeaderTextAlignment(TextAlignment value)` | `HeaderTextAlignment` | Sets the horizontal alignment of the header text. |
+| `IsResizable(bool value = true)` | `IsResizable` | Sets whether the column can be resized by dragging the header separator; the default is true. |
+| `MaxWidth(double value)` | `MaxWidth` | Sets the maximum column width enforced by layout and resize; the default is positive infinity. |
+| `MinWidth(double value)` | `MinWidth` | Sets the minimum column width enforced during resize; 0 (the default) means no minimum. |
+| `Width(GridLength value)` | `Width` | Sets the column width. Numeric values are treated as fixed pixel widths. A resize by the user writes it. |
+
 ### GridViewColumn&lt;TItem&gt;
 
 Receiver: `GridViewColumn<TItem>`.
@@ -13,12 +27,9 @@ Receiver: `GridViewColumn<TItem>`.
 | `Bind(Func<TemplateContext, TElement> build, Action<TElement, TItem, int, TemplateContext> bind, Action<TElement, TItem, int, TemplateContext> unbind = null)` |  | Sets the cell template using delegate-based templating. |
 | `Bind(Func<TemplateContext, TElement> build, Action<TElement, TItem> bind)` |  | Sets the cell template using delegate-based templating with a simple bind callback. |
 | `Bind(IDataTemplate<TItem> template)` |  | Sets the column cell template. |
-| `CellTemplate(IDataTemplate<TItem> value)` | `CellTemplate` | Sets the template that builds a row's cell for this column. |
+| `CellTemplate(IDataTemplate<TItem> value)` | `CellTemplate` | Sets the template that builds a row's cell for this column; null shows the item's text. |
 | `Header(string header)` | `Header` | Sets the column header text. |
-| `HeaderTextAlignment(TextAlignment value)` | `HeaderTextAlignment` | Sets the horizontal alignment of the header text. |
 | `IsResizable(bool value = true)` | `IsResizable` | Sets whether the column can be resized by dragging the header separator. |
-| `MaxWidth(double value)` | `MaxWidth` | Sets the maximum column width enforced by layout and resize; the default is positive infinity. |
-| `MinWidth(double value)` | `MinWidth` | Sets the minimum column width enforced during resize; 0 (the default) means no minimum. |
 | `PixelWidth(double width, double minWidth = 0, double maxWidth = double.PositiveInfinity)` |  | Sets a fixed pixel width together with its constraints. |
 | `Resizable(bool resizable = true)` |  | Sets whether the column can be resized by dragging the header separator. |
 | `SortBy(Func<TItem, TKey> keySelector, IComparer<TKey> comparer = null)` |  | Enables sorting by a key selected from each row item. |
@@ -34,7 +45,7 @@ Receiver: `GridViewColumn<TItem>`.
 
 ### GridView
 
-Receiver: `GridView`.
+Receiver: `GridView` and derived types (`where T : GridView`).
 
 | Method | Sets | Summary |
 |---|---|---|
@@ -49,9 +60,9 @@ Receiver: `GridView`.
 | `AddColumn(string header, double width, IDataTemplate<TItem> template, double minWidth, double maxWidth, bool resizable = true)` |  | Adds a fixed-width column with minimum and maximum constraints. |
 | `CellPadding(Thickness value)` | `CellPadding` | Sets the padding applied to each cell. |
 | `ClearContainer(PrepareContainerHandler<GridViewRow, T> clear)` |  | Releases what PrepareContainer attached outside the template context, before the row takes another item. |
-| `Columns(params GridViewColumn<TItem>[] columns)` |  | Adds one or more columns to the grid view. |
-| `FixedHeightPresenter()` |  | Uses fixed-height row virtualization (default). Rows assume RowHeight or the theme default; cell content taller than that clips. |
+| `Columns(params GridViewColumn<TItem>[] columns)` | `Columns` | Adds one or more columns to the grid view. |
 | `HeaderHeight(double value)` | `HeaderHeight` | Sets the header row height in DIPs; NaN uses the theme default. |
+| `ItemsLayout(RowsLayout value)` | `ItemsLayout` | Sets how the rows are laid out; null uses rows of the theme's height. |
 | `ItemsSource(IReadOnlyList<TItem> items)` | `ItemsSource` | Sets ItemsSource to a view over the list. |
 | `ItemsSource(ItemsView<TItem> itemsView)` | `ItemsSource` | Sets ItemsSource to the view. |
 | `MaxAutoViewportHeight(double value)` | `MaxAutoViewportHeight` | Sets the maximum height, in DIPs, the rows viewport grows to when the grid sizes to its content. |
@@ -60,11 +71,9 @@ Receiver: `GridView`.
 | `OnSelectionChanged(Action<object> handler)` | `event SelectionChanged` | Subscribes handler to SelectionChanged. Occurs when the selected row changes. |
 | `OnSortChanged(Action<GridViewSortChange> handler)` | `event SortChanged` | Adds a sort changed event handler. |
 | `PrepareContainer(PrepareContainerHandler<GridViewRow, T> prepare)` |  | Configures each row once its cells are bound, so behavior can be attached to the whole row instead of being repeated in every cell template. The row is the container the grid already realizes, so no extra element is created. |
-| `RowHeight(double value)` | `RowHeight` | Sets the row height in DIPs; NaN uses the theme default. |
 | `SelectedIndex(int value)` | `SelectedIndex` | Sets the selected row index, or -1 when nothing is selected. |
 | `SelectedItem(object value)` | `SelectedItem` | Sets the selected item, or null when nothing is selected. |
 | `SelectionMode(ItemsSelectionMode value)` | `SelectionMode` | Sets the selection mode; multi-selection needs an items source that supports it (e.g. from Create ), otherwise the mode stays Single. |
 | `ShowGridLines(bool value = true)` | `ShowGridLines` | Sets whether lines are drawn between rows and columns. |
 | `SortByColumn(int columnIndex, GridViewSortDirection direction = Ascending)` |  | Applies an initial local single-column sort. |
-| `VariableHeightPresenter()` |  | Uses variable-height row virtualization. Each row's height is the maximum measured cell height plus CellPadding vertical thickness - suitable for rows with wrapping text or differently sized cell content. |
 | `ZebraStriping(bool value = true)` | `ZebraStriping` | Sets whether alternating rows use a second background color (zebra striping). |
