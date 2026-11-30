@@ -164,7 +164,7 @@ internal sealed class FluentOwnerModel : IEquatable<FluentOwnerModel>
 {
     public FluentOwnerModel(
         string ownerNamespace,
-        string name,
+        string className,
         string key,
         string display,
         string cref,
@@ -177,7 +177,7 @@ internal sealed class FluentOwnerModel : IEquatable<FluentOwnerModel>
         EquatableArray<FluentMemberModel> members)
     {
         Namespace = ownerNamespace;
-        Name = name;
+        ClassName = className;
         Key = key;
         Display = display;
         Cref = cref;
@@ -193,8 +193,8 @@ internal sealed class FluentOwnerModel : IEquatable<FluentOwnerModel>
     /// <summary>Namespace of the owner; empty for the global namespace.</summary>
     public string Namespace { get; }
 
-    /// <summary>Simple name without generic arity.</summary>
-    public string Name { get; }
+    /// <summary>Simple name of the generated extension class.</summary>
+    public string ClassName { get; }
 
     /// <summary>Fully qualified original definition, the identity used by the conflict index.</summary>
     public string Key { get; }
@@ -226,12 +226,10 @@ internal sealed class FluentOwnerModel : IEquatable<FluentOwnerModel>
 
     public bool IsGeneric => TypeParameterList.Length > 0;
 
-    public string ClassName => Name + "MarkupExtensions";
-
     public bool Equals(FluentOwnerModel? other)
         => other != null
             && Namespace == other.Namespace
-            && Name == other.Name
+            && ClassName == other.ClassName
             && Key == other.Key
             && Display == other.Display
             && Cref == other.Cref
