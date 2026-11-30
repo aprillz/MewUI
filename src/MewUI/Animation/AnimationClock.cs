@@ -89,11 +89,11 @@ public sealed class AnimationClock
     public Action? CompletedCallback { get; set; }
 
     /// <summary>
-    /// Associates this clock with the element whose visual surface consumes its frames. Framework-owned
-    /// clocks use this to keep animation render demand local to one window. Public clocks that are not
-    /// attached retain the legacy application-wide render demand.
+    /// Associates this clock with the element whose window consumes its frames, so only that window
+    /// renders while the clock runs. A clock that is not attached asks every window to render.
     /// </summary>
-    internal AnimationClock AttachTo(Element owner)
+    /// <returns>This clock.</returns>
+    public AnimationClock AttachTo(Element owner)
     {
         ArgumentNullException.ThrowIfNull(owner);
         _owner = new WeakReference<Element>(owner);
