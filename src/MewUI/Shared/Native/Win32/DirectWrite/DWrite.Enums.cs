@@ -115,6 +115,13 @@ internal enum DWRITE_RENDERING_MODE : uint
     OUTLINE = 6
 }
 
+internal enum DWRITE_GRID_FIT_MODE : uint
+{
+    DEFAULT = 0,
+    DISABLED = 1,
+    ENABLED = 2
+}
+
 internal enum DWRITE_MEASURING_MODE : uint
 {
     NATURAL = 0,

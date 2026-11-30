@@ -58,6 +58,9 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
     // Tuned IDWriteRenderingParams shared by every render target: the user's monitor calibration with
     // the text contrast pinned (see TEXT_CONTRAST). 0 until EnsureInitialized runs.
     private nint _textRenderingParams;
+    // The same params with grid fitting off, for text whose transform moves it between pixels (see
+    // UnsnappedTextRenderingParams). 0 when DirectWrite predates IDWriteFactory2.
+    private nint _unsnappedTextRenderingParams;
 
     private readonly BackendTextResourceTracker _textTracker = new();
 
@@ -146,6 +149,8 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
 
         ComHelpers.Release(_textRenderingParams);
         _textRenderingParams = 0;
+        ComHelpers.Release(_unsnappedTextRenderingParams);
+        _unsnappedTextRenderingParams = 0;
 
         _gpuDeviceState = GpuDeviceState.Disposed;
         ResetGpuDeviceChain();
@@ -189,7 +194,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
         }
 
         _dwriteFactory = _fontFactory.Factory;
-        _textRenderingParams = BuildTunedTextRenderingParams((IDWriteFactory*)_dwriteFactory);
+        _textRenderingParams = BuildTunedTextRenderingParams((IDWriteFactory*)_dwriteFactory, out _unsnappedTextRenderingParams);
 
         if (_hasFactory1)
         {
@@ -220,8 +225,9 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
     /// <summary>
     /// Builds the text rendering params: the system defaults with the contrast pinned. 0 on failure.
     /// </summary>
-    private static nint BuildTunedTextRenderingParams(IDWriteFactory* factory)
+    private static nint BuildTunedTextRenderingParams(IDWriteFactory* factory, out nint unsnapped)
     {
+        unsnapped = 0;
         if (DWriteVTable.CreateRenderingParams(factory, out nint systemDefault) < 0 || systemDefault == 0)
         {
             return 0;
@@ -230,6 +236,29 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
         try
         {
             DWriteVTable.ReadRenderingParams(systemDefault, out float gamma, out float _, out float clearTypeLevel, out DWRITE_PIXEL_GEOMETRY pixelGeometry);
+            if (ComHelpers.QueryInterface((nint)factory, in IID_IDWriteFactory2, out nint factory2) >= 0 && factory2 != 0)
+            {
+                try
+                {
+                    if (DWriteVTable.CreateCustomRenderingParams2(
+                        factory2,
+                        gamma,
+                        TEXT_CONTRAST,
+                        TEXT_CONTRAST,
+                        clearTypeLevel,
+                        pixelGeometry,
+                        DWRITE_RENDERING_MODE.OUTLINE,
+                        DWRITE_GRID_FIT_MODE.DISABLED,
+                        out nint unfitted) >= 0)
+                    {
+                        unsnapped = unfitted;
+                    }
+                }
+                finally
+                {
+                    ComHelpers.Release(factory2);
+                }
+            }
             // Grayscale antialiasing has its own contrast, which DirectWrite defaults to 1.0 and the
             // older CreateCustomRenderingParams cannot set - so popups and cached bitmaps, which
             // cannot use ClearType, would otherwise keep rendering heavier than the window.
@@ -275,6 +304,15 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
 
     /// <summary>The tuned text rendering params every render target draws text with; 0 if unavailable.</summary>
     internal nint TextRenderingParams => _textRenderingParams;
+
+    /// <summary>
+    /// The text rendering params for text drawn without pixel snapping (under a scale, rotation or moving transform):
+    /// outlines are not fitted to the pixel grid, so a glyph changes smoothly with the transform instead of jumping as
+    /// its stems cross pixel edges. 0 if unavailable.
+    /// </summary>
+    internal nint UnsnappedTextRenderingParams => _unsnappedTextRenderingParams;
+
+    private static readonly Guid IID_IDWriteFactory2 = new("0439FC60-CA44-4994-8DEE-3A9AF7B732EC");
 
     /// <summary>
     /// Returns the cached <c>ID2D1StrokeStyle*</c> for <paramref name="ss"/>, creating it on
