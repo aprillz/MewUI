@@ -2,7 +2,7 @@ namespace Aprillz.MewUI;
 
 /// <summary>
 /// Conditionally applies <see cref="SetterBase"/> values when the control's
-/// <see cref="VisualStateFlags"/> match the specified criteria.
+/// <see cref="VisualStateFlags"/> and control-defined state bits match the specified criteria.
 /// </summary>
 public sealed class StateTrigger
 {
@@ -21,6 +21,17 @@ public sealed class StateTrigger
     public VisualStateFlags Exclude { get; init; }
 
     /// <summary>
+    /// Gets the control-defined state bits that must all be present for this trigger to match. The bits
+    /// belong to the style's target type, which reports them from <c>ComputeVisualState</c>.
+    /// </summary>
+    public uint MatchCustom { get; init; }
+
+    /// <summary>
+    /// Gets the control-defined state bits that must all be absent for this trigger to match.
+    /// </summary>
+    public uint ExcludeCustom { get; init; }
+
+    /// <summary>
     /// Gets the setters applied while this trigger matches; may contain <see cref="Setter"/> and
     /// <see cref="UnsetSetter"/> declarations.
     /// </summary>
@@ -31,10 +42,11 @@ public sealed class StateTrigger
     }
 
     /// <summary>
-    /// Returns whether this trigger matches the given flags.
+    /// Returns whether this trigger matches the given flags and control-defined state bits.
     /// </summary>
-    public bool Matches(VisualStateFlags flags)
-        => (flags & Match) == Match && (flags & Exclude) == 0;
+    public bool Matches(VisualStateFlags flags, uint customFlags = 0)
+        => (flags & Match) == Match && (flags & Exclude) == 0 &&
+            (customFlags & MatchCustom) == MatchCustom && (customFlags & ExcludeCustom) == 0;
 
     internal SetterBase[] SnapshotSetters()
     {

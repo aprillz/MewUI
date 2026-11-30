@@ -224,7 +224,8 @@ public abstract partial class Control : TextElement
     protected void SetPressed(bool pressed) => SetValue(IsPressedPropertyKey, pressed);
 
     /// <summary>
-    /// Computes the current visual state. Override to include control-specific state.
+    /// Computes the current visual state. Override to include control-specific state: add the type's own
+    /// bits to the base result's <see cref="VisualState.CustomFlags"/> without clearing the bits already there.
     /// Called once per render frame before OnRender.
     /// </summary>
     protected virtual VisualState ComputeVisualState()
@@ -542,9 +543,8 @@ public abstract partial class Control : TextElement
         // layout-affecting properties and current-state visuals are correct before the
         // next Measure/Arrange/Render. ApplyStyleValues also replaces the previous final
         // winner map, so properties absent from the new style are cleared in the same pass.
-        var flags = ComputeVisualState().Flags;
-        _visualState = new VisualState { Flags = flags };
-        ApplyStyleValues(flags, snap || _forceApplyStyle);
+        _visualState = ComputeVisualState();
+        ApplyStyleValues(_visualState, snap || _forceApplyStyle);
         _forceApplyStyle = false;
 
         InvalidateVisual();
@@ -654,7 +654,7 @@ public abstract partial class Control : TextElement
             bool effectiveSnap = snap || _forceApplyStyle;
             _forceApplyStyle = false;
             _visualState = newState;
-            ApplyStyleValues(newState.Flags, effectiveSnap);
+            ApplyStyleValues(newState, effectiveSnap);
             OnVisualStateChanged(oldState, newState);
         }
     }
@@ -686,17 +686,17 @@ public abstract partial class Control : TextElement
     /// previous map. StateTrigger values are provenance within the Style tier, not a separate
     /// property-system source.
     /// </summary>
-    private void ApplyStyleValues(VisualStateFlags flags, bool snap = false)
+    private void ApplyStyleValues(VisualState state, bool snap = false)
     {
         _nextStyleValues ??= new();
         _nextStyleValues.Clear();
         CollectResolvedValues(
             _defaultStyle,
-            flags,
+            state,
             Theme,
             _nextStyleValues,
             _applicationStyleChain);
-        CollectResolvedValues(_style, flags, Theme, _nextStyleValues, skippedStyles: null);
+        CollectResolvedValues(_style, state, Theme, _nextStyleValues, skippedStyles: null);
 
         if (_appliedStyleValues != null)
         {
@@ -738,7 +738,7 @@ public abstract partial class Control : TextElement
             isNewlyInherited: _style != null,
             _applicationStyleChain,
             property,
-            _visualState.Flags,
+            _visualState,
             Theme,
             entries,
             ref finalEntryIndex);
@@ -748,7 +748,7 @@ public abstract partial class Control : TextElement
             isNewlyInherited: false,
             skippedStyles: null,
             property,
-            _visualState.Flags,
+            _visualState,
             Theme,
             entries,
             ref finalEntryIndex);
@@ -783,7 +783,7 @@ public abstract partial class Control : TextElement
         bool isNewlyInherited,
         HashSet<Style>? skippedStyles,
         MewProperty property,
-        VisualStateFlags flags,
+        VisualState state,
         Theme theme,
         List<StyleCascadeEntryTrace> entries,
         ref int finalEntryIndex)
@@ -799,7 +799,7 @@ public abstract partial class Control : TextElement
             isNewlyInherited,
             skippedStyles,
             property,
-            flags,
+            state,
             theme,
             entries,
             ref finalEntryIndex);
@@ -826,7 +826,7 @@ public abstract partial class Control : TextElement
                 isNewlyInherited,
                 trigger.Setters,
                 property,
-                trigger.Matches(flags),
+                trigger.Matches(state.Flags, state.CustomFlags),
                 theme,
                 entries,
                 ref finalEntryIndex);
@@ -883,7 +883,7 @@ public abstract partial class Control : TextElement
 
     private static void CollectResolvedValues(
         Style? style,
-        VisualStateFlags flags,
+        VisualState state,
         Theme theme,
         Dictionary<int, ResolvedStyleValue> result,
         HashSet<Style>? skippedStyles)
@@ -891,7 +891,7 @@ public abstract partial class Control : TextElement
         if (style == null || skippedStyles?.Contains(style) == true) return;
 
         // BasedOn first (lower priority - will be overwritten by derived)
-        CollectResolvedValues(style.BasedOn, flags, theme, result, skippedStyles);
+        CollectResolvedValues(style.BasedOn, state, theme, result, skippedStyles);
 
         // Base setters
         for (int i = 0; i < style.Setters.Count; i++)
@@ -906,7 +906,7 @@ public abstract partial class Control : TextElement
         for (int i = 0; i < style.Triggers.Count; i++)
         {
             var trigger = style.Triggers[i];
-            if (trigger.Matches(flags))
+            if (trigger.Matches(state.Flags, state.CustomFlags))
             {
                 for (int j = 0; j < trigger.Setters.Count; j++)
                 {
@@ -1330,7 +1330,9 @@ public abstract partial class Control : TextElement
         public VisualStateFlags Flags { get; init; }
 
         /// <summary>
-        /// Control-defined custom state flags. The framework never reads or modifies this value.
+        /// Control-defined state bits, matched by <see cref="StateTrigger.MatchCustom"/> and
+        /// <see cref="StateTrigger.ExcludeCustom"/>. The control type chain owns their meaning: a derived
+        /// type continues after the bits its base types use.
         /// </summary>
         public uint CustomFlags { get; init; }
 
