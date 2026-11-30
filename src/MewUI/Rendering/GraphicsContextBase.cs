@@ -807,8 +807,7 @@ internal abstract partial class GraphicsContextBase : IGraphicsContext, ITextBac
 
     private readonly record struct BoxShadowStopsKey(Color ShadowColor, double CornerRadius, double BlurRadius);
 
-    private readonly record struct BoxShadowStopArrays(
-        GradientStop[] FadeOut, GradientStop[] FadeIn, GradientStop[] CornerStops);
+    private readonly record struct BoxShadowStopArrays(GradientStop[] Fade, GradientStop[] CornerStops);
 
     public virtual void DrawBoxShadow(Rect bounds, double cornerRadius, double blurRadius,
         Color shadowColor, double offsetX = 0, double offsetY = 0)
@@ -828,12 +827,10 @@ internal abstract partial class GraphicsContextBase : IGraphicsContext, ITextBac
         double sy = bounds.Y + offsetY;
         double sw = bounds.Width;
         double sh = bounds.Height;
-        double cr = Math.Min(Math.Max(cornerRadius, 0), Math.Min(sw, sh) * 0.5);
+        // NanoVG's box gradient (the MewVG backend): full color br inside the edge, none br outside, linear between.
+        // A radius below br is raised to br so the inner ramp of each side stays within one piece.
+        double cr = Math.Min(Math.Max(Math.Max(cornerRadius, 0), br), Math.Min(sw, sh) * 0.5);
 
-        // NanoVG-compatible: transition is centered on box edge,
-        // so visible shadow extends feather/2 outward with 50% intensity at the edge.
-        byte edgeAlpha = (byte)(shadowColor.A / 2);
-        var edgeColor = Color.FromArgb(edgeAlpha, shadowColor.R, shadowColor.G, shadowColor.B);
         var transparent = Color.FromArgb(0, shadowColor.R, shadowColor.G, shadowColor.B);
 
         double cornerSize = cr + br;
@@ -846,14 +843,13 @@ internal abstract partial class GraphicsContextBase : IGraphicsContext, ITextBac
         var stopsKey = new BoxShadowStopsKey(shadowColor, cr, blurRadius);
         if (!_boxShadowStopsCache.TryGetValue(stopsKey, out var stopArrays))
         {
-            GradientStop[] newFadeOut = [new(0, edgeColor), new(1, transparent)];
-            GradientStop[] newFadeIn = [new(0, transparent), new(1, edgeColor)];
-            double innerStop = cr > 0 ? cr / cornerSize : 0;
-            GradientStop[] newCornerStops = innerStop > 0
-                ? [new(0, shadowColor), new(innerStop, edgeColor), new(1, transparent)]
-                : [new(0, edgeColor), new(1, transparent)];
+            GradientStop[] newFade = [new(0, shadowColor), new(1, transparent)];
+            double solidStop = cr > br ? (cr - br) / cornerSize : 0;
+            GradientStop[] newCornerStops = solidStop > 0
+                ? [new(0, shadowColor), new(solidStop, shadowColor), new(1, transparent)]
+                : [new(0, shadowColor), new(1, transparent)];
 
-            stopArrays = new BoxShadowStopArrays(newFadeOut, newFadeIn, newCornerStops);
+            stopArrays = new BoxShadowStopArrays(newFade, newCornerStops);
 
             if (_boxShadowStopsCache.Count >= MaxBoxShadowStopsCacheEntries)
             {
@@ -862,43 +858,39 @@ internal abstract partial class GraphicsContextBase : IGraphicsContext, ITextBac
             _boxShadowStopsCache[stopsKey] = stopArrays;
         }
 
-        GradientStop[] fadeOut = stopArrays.FadeOut;
-        GradientStop[] fadeIn = stopArrays.FadeIn;
+        GradientStop[] fade = stopArrays.Fade;
         GradientStop[] cornerStops = stopArrays.CornerStops;
 
         double edgeW = sw - 2 * cr;
         double edgeH = sh - 2 * cr;
 
-        // Draw as 3 non-overlapping pieces to prevent double-blending with semi-transparent colors.
-        if (edgeH > 0)
-            FillRectangle(new Rect(sx, sy + cr, sw, edgeH), shadowColor);
-        if (edgeW > 0 && cr > 0)
-        {
-            FillRectangle(new Rect(sx + cr, sy, edgeW, cr), shadowColor);
-            FillRectangle(new Rect(sx + cr, sy + sh - cr, edgeW, cr), shadowColor);
-        }
+        // Nine non-overlapping pieces, so semi-transparent colors never blend twice: the core, four sides that ramp
+        // from br inside the edge to br outside it, and four corners that ramp radially around the corner center.
+        if (edgeW > 0 && edgeH > 0)
+            FillRectangle(new Rect(sx + cr, sy + cr, edgeW, edgeH), shadowColor);
+
         if (edgeW > 0)
         {
             // Top
-            FillRectangle(new Rect(sx + cr, sy - br, edgeW, br),
-                new LinearGradientBrush(new Point(0, sy - br), new Point(0, sy),
-                    fadeIn, SpreadMethod.Pad, GradientUnits.UserSpaceOnUse, null));
+            FillRectangle(new Rect(sx + cr, sy - br, edgeW, cornerSize),
+                new LinearGradientBrush(new Point(0, sy + br), new Point(0, sy - br),
+                    fade, SpreadMethod.Pad, GradientUnits.UserSpaceOnUse, null));
             // Bottom
-            FillRectangle(new Rect(sx + cr, sy + sh, edgeW, br),
-                new LinearGradientBrush(new Point(0, sy + sh), new Point(0, sy + sh + br),
-                    fadeOut, SpreadMethod.Pad, GradientUnits.UserSpaceOnUse, null));
+            FillRectangle(new Rect(sx + cr, sy + sh - cr, edgeW, cornerSize),
+                new LinearGradientBrush(new Point(0, sy + sh - br), new Point(0, sy + sh + br),
+                    fade, SpreadMethod.Pad, GradientUnits.UserSpaceOnUse, null));
         }
 
         if (edgeH > 0)
         {
             // Left
-            FillRectangle(new Rect(sx - br, sy + cr, br, edgeH),
-                new LinearGradientBrush(new Point(sx - br, 0), new Point(sx, 0),
-                    fadeIn, SpreadMethod.Pad, GradientUnits.UserSpaceOnUse, null));
+            FillRectangle(new Rect(sx - br, sy + cr, cornerSize, edgeH),
+                new LinearGradientBrush(new Point(sx + br, 0), new Point(sx - br, 0),
+                    fade, SpreadMethod.Pad, GradientUnits.UserSpaceOnUse, null));
             // Right
-            FillRectangle(new Rect(sx + sw, sy + cr, br, edgeH),
-                new LinearGradientBrush(new Point(sx + sw, 0), new Point(sx + sw + br, 0),
-                    fadeOut, SpreadMethod.Pad, GradientUnits.UserSpaceOnUse, null));
+            FillRectangle(new Rect(sx + sw - cr, sy + cr, cornerSize, edgeH),
+                new LinearGradientBrush(new Point(sx + sw - br, 0), new Point(sx + sw + br, 0),
+                    fade, SpreadMethod.Pad, GradientUnits.UserSpaceOnUse, null));
         }
         double radius = cornerSize;
 
