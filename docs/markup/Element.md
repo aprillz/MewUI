@@ -26,6 +26,7 @@ Receiver: `Element` and derived types (`where T : Element`).
 | `OnVisualRootChanged(Action<Element, Element> handler)` | `event VisualRootChanged` | Subscribes handler to VisualRootChanged. Occurs after this element's visual root changes, with the old and new root; a null new root means the element left its window. Handlers must not change the tree that is being attached or detached. |
 | `Row(int row)` |  | Sets the grid row. |
 | `RowSpan(int rowSpan)` |  | Sets the grid row span. |
+| `ZIndex(int zIndex)` |  | Sets the order a panel paints and hit tests the element in; siblings with a higher value are on top. |
 
 ### UIElement
 

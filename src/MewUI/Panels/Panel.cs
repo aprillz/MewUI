@@ -9,6 +9,15 @@ public abstract class Panel : FrameworkElement
 {
     private readonly List<Element> _children = new();
 
+    // Null while every child has the default z-index, so the children list itself is the paint order.
+    private Element[]? _paintOrder;
+    private bool _paintOrderValid;
+
+    /// <summary>The order a panel paints and hit tests the child in; siblings with a higher value are on top.</summary>
+    public static readonly MewProperty<int> ZIndexProperty =
+        MewProperty<int>.Register<Element>("ZIndex", 0, MewPropertyOptions.None,
+            static (element, _, _) => (element.Parent as Panel)?.OnChildZIndexChanged());
+
     /// <summary>The inner padding between the panel bounds and its children.</summary>
     public static readonly MewProperty<Thickness> PaddingProperty =
         MewProperty<Thickness>.Register<Panel>(nameof(Padding), default, MewPropertyOptions.AffectsLayout);
@@ -36,6 +45,25 @@ public abstract class Panel : FrameworkElement
     }
 
     /// <summary>
+    /// Gets the z-index of an element, or 0 when none was set.
+    /// </summary>
+    public static int GetZIndex(Element element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        return element.GetAttachedValue(ZIndexProperty);
+    }
+
+    /// <summary>
+    /// Sets the z-index of an element. Siblings in a panel paint from the lowest value up, and equal values keep
+    /// the order of <see cref="Children"/>; layout and keyboard navigation always follow <see cref="Children"/>.
+    /// </summary>
+    public static void SetZIndex(Element element, int value)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        element.SetAttachedValue(ZIndexProperty, value);
+    }
+
+    /// <summary>
     /// Gets the collection of child elements.
     /// </summary>
     public IReadOnlyList<Element> Children => _children;
@@ -59,6 +87,7 @@ public abstract class Panel : FrameworkElement
 
         child.Parent = this;
         _children.Add(child);
+        InvalidatePaintOrder();
         AttachLogicalChild(child);
         OnChildAdded(child);
         InvalidateMeasure();
@@ -82,6 +111,7 @@ public abstract class Panel : FrameworkElement
     {
         if (_children.Remove(child))
         {
+            InvalidatePaintOrder();
             DetachLogicalChild(child);
             child.Parent = null;
             OnChildRemoved(child);
@@ -101,6 +131,7 @@ public abstract class Panel : FrameworkElement
         var removed = CollectionPool<List<Element>>.Rent();
         removed.AddRange(_children);
         _children.Clear();
+        InvalidatePaintOrder();
 
         foreach (var child in removed)
         {
@@ -135,6 +166,7 @@ public abstract class Panel : FrameworkElement
 
         child.Parent = this;
         _children.Insert(index, child);
+        InvalidatePaintOrder();
         AttachLogicalChild(child);
         OnChildAdded(child);
         InvalidateMeasure();
@@ -147,6 +179,7 @@ public abstract class Panel : FrameworkElement
     {
         var child = _children[index];
         _children.RemoveAt(index);
+        InvalidatePaintOrder();
         DetachLogicalChild(child);
         child.Parent = null;
         OnChildRemoved(child);
@@ -166,6 +199,7 @@ public abstract class Panel : FrameworkElement
         // keeps it measured/visited by two parents.
         if (_children.Remove(child))
         {
+            InvalidatePaintOrder();
             DetachLogicalChild(child);
             OnChildRemoved(child);
             InvalidateMeasure();
@@ -195,9 +229,10 @@ public abstract class Panel : FrameworkElement
         }
 
         // Hit test children in reverse order (top to bottom in visual order)
-        for (int i = _children.Count - 1; i >= 0; i--)
+        IReadOnlyList<Element> paintOrder = ResolvePaintOrder() ?? (IReadOnlyList<Element>)_children;
+        for (int i = paintOrder.Count - 1; i >= 0; i--)
         {
-            if (_children[i] is UIElement uiChild)
+            if (paintOrder[i] is UIElement uiChild)
             {
                 var result = uiChild.HitTest(point);
                 if (result != null)
@@ -209,6 +244,56 @@ public abstract class Panel : FrameworkElement
 
         // Self-hit (point is in Bounds - verified above).
         return this;
+    }
+
+    private void OnChildZIndexChanged()
+    {
+        InvalidatePaintOrder();
+        RaiseRenderDirty(Rendering.Retained.RenderDirtyKind.Composition);
+    }
+
+    private void InvalidatePaintOrder()
+    {
+        _paintOrder = null;
+        _paintOrderValid = false;
+    }
+
+    private Element[]? ResolvePaintOrder()
+    {
+        if (!_paintOrderValid)
+        {
+            _paintOrderValid = true;
+            foreach (var child in _children)
+            {
+                if (GetZIndex(child) != 0)
+                {
+                    // The sort has to be stable: equal values keep the order of the children.
+                    _paintOrder = _children.OrderBy(GetZIndex).ToArray();
+                    break;
+                }
+            }
+        }
+
+        return _paintOrder;
+    }
+
+    internal override bool VisitChildrenInPaintOrder(Func<Element, bool> visitor)
+    {
+        var paintOrder = ResolvePaintOrder();
+        if (paintOrder == null)
+        {
+            return base.VisitChildrenInPaintOrder(visitor);
+        }
+
+        foreach (var child in paintOrder)
+        {
+            if (!visitor(child))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor)
