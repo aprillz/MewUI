@@ -282,19 +282,10 @@ public sealed class Style
                 }
 
                 ValidateSetters(trigger.SnapshotSetters(), $"Style.Triggers[{i}].Setters");
+                ValidateTransitions(trigger.SnapshotTransitions(), $"Style.Triggers[{i}].Transitions");
             }
 
-            for (int i = 0; i < transitions.Length; i++)
-            {
-                var transition = transitions[i] ?? throw new InvalidOperationException(
-                    $"Style.Transitions[{i}] cannot be null.");
-                ValidatePropertyOwner(transition.Property, $"Style.Transitions[{i}]");
-                if (transition.Duration <= TimeSpan.Zero)
-                {
-                    throw new InvalidOperationException(
-                        $"Style.Transitions[{i}] must have a duration greater than zero.");
-                }
-            }
+            ValidateTransitions(transitions, "Style.Transitions");
 
             _setters = setters;
             _triggers = triggers;
@@ -304,6 +295,21 @@ public sealed class Style
         finally
         {
             visiting.Remove(this);
+        }
+    }
+
+    private void ValidateTransitions(Transition[] transitions, string location)
+    {
+        for (int i = 0; i < transitions.Length; i++)
+        {
+            var transition = transitions[i] ?? throw new InvalidOperationException(
+                $"{location}[{i}] cannot be null.");
+            ValidatePropertyOwner(transition.Property, $"{location}[{i}]");
+            if (transition.Duration <= TimeSpan.Zero)
+            {
+                throw new InvalidOperationException(
+                    $"{location}[{i}] must have a duration greater than zero.");
+            }
         }
     }
 

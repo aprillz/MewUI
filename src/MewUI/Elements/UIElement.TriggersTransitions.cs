@@ -304,12 +304,7 @@ public abstract partial class UIElement
         var mutation = PropertyStore.ClearSource(propertyId, ValueSource.ElementTrigger);
         if (mutation.IsEffectiveChange && from != null && mutation.NewValue != null)
         {
-            Animator.AnimateFromTo(
-                property,
-                from,
-                mutation.NewValue,
-                transition.Duration,
-                transition.Easing);
+            Animator.AnimateFromTo(property, from, mutation.NewValue, transition);
         }
     }
 
@@ -336,12 +331,7 @@ public abstract partial class UIElement
 
         if (from != null && mutation.NewValue != null)
         {
-            Animator.AnimateFromTo(
-                property,
-                from,
-                mutation.NewValue,
-                transition.Duration,
-                transition.Easing);
+            Animator.AnimateFromTo(property, from, mutation.NewValue, transition);
         }
         return true;
     }
