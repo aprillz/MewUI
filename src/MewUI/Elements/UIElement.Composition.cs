@@ -243,9 +243,13 @@ public abstract partial class UIElement
         OnRenderOverlay(context);
     }
 
+    /// <summary>Visits the children from the bottommost up, where <see cref="IVisualTreeHost.VisitChildren"/> keeps the order focus moves in.</summary>
+    internal virtual bool VisitChildrenInPaintOrder(Func<Element, bool> visitor)
+        => this is not IVisualTreeHost host || host.VisitChildren(visitor);
+
     private void RenderChildren(IGraphicsContext context)
     {
-        if (this is not IVisualTreeHost host)
+        if (this is not IVisualTreeHost)
         {
             return;
         }
@@ -276,7 +280,7 @@ public abstract partial class UIElement
         renderer.Begin(this, context);
         try
         {
-            host.VisitChildren(renderer.Visitor);
+            VisitChildrenInPaintOrder(renderer.Visitor);
         }
         finally
         {
@@ -296,7 +300,7 @@ public abstract partial class UIElement
     internal void WritePlan(CompositionPlanBuilder builder)
     {
         builder.Content(0);
-        if (this is IVisualTreeHost host)
+        if (this is IVisualTreeHost)
         {
             bool transformed = TryGetChildTransform(out var transform) && !transform.IsIdentity;
             if (transformed)
@@ -315,7 +319,7 @@ public abstract partial class UIElement
             planner.Begin(this, builder);
             try
             {
-                host.VisitChildren(planner.Visitor);
+                VisitChildrenInPaintOrder(planner.Visitor);
             }
             finally
             {

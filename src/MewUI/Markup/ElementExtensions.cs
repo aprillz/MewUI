@@ -595,6 +595,19 @@ public static class ElementExtensions
 
     #endregion
 
+    /// <summary>
+    /// Sets the order a panel paints and hit tests the element in; siblings with a higher value are on top.
+    /// </summary>
+    /// <typeparam name="T">Visual type.</typeparam>
+    /// <param name="element">Target element.</param>
+    /// <param name="zIndex">Z-index; the default is 0.</param>
+    /// <returns>The element for chaining.</returns>
+    public static T ZIndex<T>(this T element, int zIndex) where T : Element
+    {
+        Panel.SetZIndex(element, zIndex);
+        return element;
+    }
+
     #region Grid Attached Properties
 
     /// <summary>
