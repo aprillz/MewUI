@@ -234,6 +234,7 @@ internal static class WindowInputRouter
         var element = window.CapturedElement ?? actualHit;
         if (isDown)
         {
+            NoteInput(window, actualHit, fromKeyboard: false);
             window.AccessKeyManager.OnPointerDown();
             window.OnAfterMouseDownHitTest(positionInWindow, button, actualHit);
 
@@ -373,6 +374,17 @@ internal static class WindowInputRouter
         }
     }
 
+    private static void NoteInput(Window window, UIElement? target, bool fromKeyboard)
+    {
+        window.FocusManager.NoteInput(fromKeyboard);
+
+        // A popup surface routes its own input, while its content takes the focus in the owner window.
+        if (target?.FindVisualRoot() is Window root && !ReferenceEquals(root, window))
+        {
+            root.FocusManager.NoteInput(fromKeyboard);
+        }
+    }
+
     /// <summary>
     /// Routes a mouse wheel event by bubbling from the hit-tested element to the root until handled.
     /// <para><paramref name="delta"/> is in notches. +Y = scroll up, +X = scroll left.
@@ -439,6 +451,12 @@ internal static class WindowInputRouter
             WindowDragDropRouter.CancelActive();
             args.Handled = true;
             return;
+        }
+
+        // A modifier on its own carries no key and is no sign of keyboard navigation.
+        if (args.Key != Key.None || args.KeySymbol != null)
+        {
+            NoteInput(window, window.FocusManager.FocusedElement, fromKeyboard: true);
         }
 
         if (InputMapResolver.TryContinueKeySequence(window, args))

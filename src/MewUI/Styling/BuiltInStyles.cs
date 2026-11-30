@@ -141,7 +141,7 @@ public static class BuiltInStyles
                 // Keyboard focus: a flat button has no chrome, so an accent-tinted face is its focus signal.
                 new StateTrigger
                 {
-                    Match = VisualStateFlags.Focused,
+                    Match = VisualStateFlags.FocusVisible,
                     Setters =
                     [
                         Setter.Create(Control.BackgroundProperty, t => t.Palette.Accent.WithAlpha(56)),
@@ -149,7 +149,7 @@ public static class BuiltInStyles
                 },
                 new StateTrigger
                 {
-                    Match = VisualStateFlags.Focused | VisualStateFlags.Hot,
+                    Match = VisualStateFlags.FocusVisible | VisualStateFlags.Hot,
                     Setters =
                     [
                         Setter.Create(Control.BackgroundProperty, t => t.Palette.Accent.WithAlpha(88)),
