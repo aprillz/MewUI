@@ -346,6 +346,26 @@ public sealed class ImageSource : IOrientedImageSource, IImageMetadataSource, ID
         TryEnsureDecoded(targetPixelWidth, targetPixelHeight, out _);
     }
 
+    /// <summary>
+    /// Decodes the pixels for a known device-pixel footprint like <see cref="EnsureDecode(int, int)"/> and
+    /// reports the size of the pixels now resident; false when the source cannot be decoded.
+    /// </summary>
+    public bool TryDecode(int targetPixelWidth, int targetPixelHeight, out int decodedPixelWidth, out int decodedPixelHeight)
+    {
+        if (TryEnsureDecoded(targetPixelWidth, targetPixelHeight, out var pixelSource))
+        {
+            decodedPixelWidth = pixelSource.PixelWidth;
+            decodedPixelHeight = pixelSource.PixelHeight;
+            return true;
+        }
+        else
+        {
+            decodedPixelWidth = 0;
+            decodedPixelHeight = 0;
+            return false;
+        }
+    }
+
     private bool TryEnsureDecoded(out StaticPixelBufferSource pixelSource) =>
         TryEnsureDecoded(PixelWidth, PixelHeight, out pixelSource);
 

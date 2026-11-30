@@ -10,8 +10,8 @@ namespace Aprillz.MewUI.Rendering.Filters;
 /// (a <see langword="null"/> entry means "use the source layer"), and the executor recursively
 /// evaluates inputs before processing the node itself. SVG <c>&lt;filter&gt;</c> primitives map
 /// to these nodes 1:1 (e.g. <c>feGaussianBlur</c> → <see cref="BlurFilter"/>, <c>feMerge</c> →
-/// <see cref="MergeFilter"/>), and UI-level effects (<c>UIElement.Effect = new BlurFilter(5)</c>)
-/// build the same graph.
+/// <see cref="MergeFilter"/>), and an element's backdrop filter
+/// (<c>BackdropFilter = new BlurFilter(5)</c>) builds the same graph.
 /// </remarks>
 public abstract class ImageFilter
 {
