@@ -33,7 +33,7 @@ partial class GalleryView
         query.Changed += ApplyFilter;
 
         grid = new GridView()
-            .RowHeight(32)
+            .ItemsLayout(new RowsLayout { ItemHeight = 32 })
             .Width(300)
             .ItemsSource(AllIcons())
             .Columns(

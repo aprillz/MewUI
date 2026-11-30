@@ -155,7 +155,7 @@ public sealed class GridViewRowBackgroundTests
         var inside = new Point(cell.Bounds.X + 4, cell.Bounds.Y + (cell.Bounds.Height / 2));
         Assert.AreSame(cell, row.HitTest(inside), "precondition: the cell is hit while its column is shown");
 
-        grid.SetColumns(TextColumn(width: 0));
+        grid.Columns[0].Width = 0;
         window.PerformLayout();
         window.PerformLayout();
 

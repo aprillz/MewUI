@@ -20,8 +20,7 @@ public sealed class HoverAfterScrollTests
         // The scene activates a window by clicking its bottom right corner, which must not land on the grid's scroll bar.
         var grid = new GridView { Margin = new Thickness(20, 20, 60, 60) };
         grid.ItemsSource = ItemsView.Create(Enumerable.Range(0, ITEM_COUNT).Select(index => "Item " + index).ToArray());
-        grid.SetColumns(
-        [
+        grid.Columns(
             new GridViewColumn<string>
             {
                 Header = "Text",
@@ -29,8 +28,7 @@ public sealed class HoverAfterScrollTests
                 CellTemplate = new DelegateTemplate<string>(
                     build: _ => new TextBlock(),
                     bind: (view, item, _, _) => ((TextBlock)view).Text = item),
-            },
-        ]);
+            });
         var window = await scene.ShowAsync(grid);
 
         // The first rows exist only once the window has had its first layout.

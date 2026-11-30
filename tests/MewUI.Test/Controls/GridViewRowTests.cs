@@ -1,5 +1,6 @@
 using Aprillz.MewUI;
 using Aprillz.MewUI.Controls;
+using MewUI.Test.Infrastructure;
 
 namespace MewUI.Test.Controls;
 

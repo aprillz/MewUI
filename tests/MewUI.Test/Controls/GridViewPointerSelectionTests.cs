@@ -22,7 +22,7 @@ public sealed class GridViewPointerSelectionTests
     private static GridView CreateGrid()
     {
         var grid = new GridView()
-            .RowHeight(30)
+            .ItemsLayout(new RowsLayout { ItemHeight = 30 })
             .Columns(
                 new GridViewColumn<RowItem>()
                     .Header("Name")

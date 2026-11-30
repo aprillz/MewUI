@@ -7,7 +7,7 @@ namespace Aprillz.MewUI.Controls;
 /// A scrollable grid of rows with typed columns: column headers, resizing, sorting and row
 /// selection over an <see cref="ItemsView{T}"/>.
 /// </summary>
-public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtualizedTabNavigationHost, ISelector, IIndexedSelector, IMultiSelector
+public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtualizedTabNavigationHost, ISelector, IIndexedSelector, IMultiSelector
 {
     static GridView() { }
 
@@ -22,8 +22,15 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
         MewProperty<bool>.Register<GridView>(nameof(ShowGridLines), false, MewPropertyOptions.AffectsRender,
             static (self, _, _) => self.InvalidateRowVisuals());
 
-    public static readonly MewProperty<double> RowHeightProperty =
-        MewProperty<double>.Register<GridView>(nameof(RowHeight), double.NaN, MewPropertyOptions.AffectsLayout);
+    /// <summary>The items the rows show; null shows none.</summary>
+    public static readonly MewProperty<ISelectableItemsView> ItemsSourceProperty =
+        MewProperty<ISelectableItemsView>.Register<GridView>(nameof(ItemsSource), ItemsView.EmptySelectable, MewPropertyOptions.None,
+            static (self, _, newValue) => self.ChangeItemsSource(newValue));
+
+    /// <summary>How the rows are laid out; null uses rows of the theme's height.</summary>
+    public static readonly MewProperty<RowsLayout?> ItemsLayoutProperty =
+        MewProperty<RowsLayout?>.Register<GridView>(nameof(ItemsLayout), null, MewPropertyOptions.AffectsLayout,
+            static (self, _, _) => self.ApplyItemsLayout());
 
     public static readonly MewProperty<double> HeaderHeightProperty =
         MewProperty<double>.Register<GridView>(nameof(HeaderHeight), double.NaN, MewPropertyOptions.AffectsLayout);
@@ -54,13 +61,13 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
         MewProperty<IReadOnlyList<object?>>.RegisterReadOnly<GridView>(nameof(SelectedItems), Array.Empty<object?>());
     public static readonly MewProperty<IReadOnlyList<object?>> SelectedItemsProperty = SelectedItemsPropertyKey.Property;
 
-    private object? _itemTypeToken;
     internal readonly GridViewCore _core = new();
     private readonly SelectionSync _selection;
 
     private readonly HeaderRow _header;
     private IItemsPresenter _presenter;
-    private readonly IDataTemplate _rowTemplate;
+    private IDataTemplate _rowTemplate;
+    private readonly GridViewColumnCollection _columns;
 
     private double _rowsExtentHeight;
     private double _columnsExtentWidth;
@@ -79,23 +86,21 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
         CellPadding = Theme.Metrics.ItemPadding;
 
         // Rows sit inside the list inset; the header spans the full width and starts its columns where the rows do.
-        _scrollViewer.Padding = Theme.Metrics.ItemsContainerPadding;
-        _scrollViewer.CornerRadius = 0;
+        ScrollHost.Padding = Theme.Metrics.ItemsContainerPadding;
+        ScrollHost.CornerRadius = 0;
 
         _header = new HeaderRow(this) { Parent = this };
 
-        _rowTemplate = new DelegateTemplate<object?>(
-            build: _ => new GridViewRow(this),
-            bind: BindRowTemplate,
-            unbind: UnbindRowTemplate);
+        _columns = new GridViewColumnCollection(this);
+        _rowTemplate = CreateRowTemplate();
 
-        _presenter = CreateDefaultPresenter();
+        _presenter = EffectiveLayout.CreatePresenter();
         InitializePresenter(_presenter);
 
-        _scrollViewer.Content = (UIElement)_presenter;
-        _scrollViewer.ScrollChanged += () =>
+        ScrollHost.Content = (UIElement)_presenter;
+        ScrollHost.ScrollChanged += () =>
         {
-            _header.HorizontalOffset = _scrollViewer.HorizontalOffset;
+            _header.HorizontalOffset = ScrollHost.HorizontalOffset;
         };
 
         _core.ItemsChanged += OnItemsChanged;
@@ -156,11 +161,29 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
         set => SetValue(ShowGridLinesProperty, value);
     }
 
-    /// <summary>Gets or sets the row height in DIPs; NaN uses the theme default.</summary>
-    public double RowHeight
+    /// <summary>Gets or sets how the rows are laid out; null uses rows of the theme's height.</summary>
+    public RowsLayout? ItemsLayout
     {
-        get => GetValue(RowHeightProperty);
-        set => SetValue(RowHeightProperty, value);
+        get => GetValue(ItemsLayoutProperty);
+        set => SetValue(ItemsLayoutProperty, value);
+    }
+
+    /// <summary>
+    /// Gets the columns. A column is in one grid at a time, and a change to one shows while it is.
+    /// </summary>
+    public IList<GridViewColumn> Columns => _columns;
+
+    private RowsLayout EffectiveLayout => ItemsLayout ?? new RowsLayout { ItemHeight = DefaultRowHeight };
+
+    private double DefaultRowHeight => Math.Max(Theme.Metrics.BaseControlHeight, 24);
+
+    private void ApplyItemsLayout()
+    {
+        var layout = EffectiveLayout;
+        if (_presenter != null && !layout.TryApply(_presenter))
+        {
+            SetPresenter(layout.CreatePresenter());
+        }
     }
 
     /// <summary>Gets or sets the header row height in DIPs; NaN uses the theme default.</summary>
@@ -303,7 +326,7 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
     {
         base.OnThemeChanged(oldTheme, newTheme);
         _core.ResetAutoDesiredWidths();
-        _scrollViewer.Padding = newTheme.Metrics.ItemsContainerPadding;
+        ScrollHost.Padding = newTheme.Metrics.ItemsContainerPadding;
         InvalidateItemBindings();
         InvalidateMeasure();
         InvalidateVisual();
@@ -463,7 +486,7 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
         double viewportLeft = contentLocal.X;
         double viewportRight = viewportLeft + viewportW;
 
-        double oldOffset = _scrollViewer.HorizontalOffset;
+        double oldOffset = ScrollHost.HorizontalOffset;
         double newOffset = oldOffset;
 
         if (rectInGrid.Left < viewportLeft)
@@ -483,7 +506,7 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
 
         if (!newOffset.Equals(oldOffset))
         {
-            _scrollViewer.SetScrollOffsets(newOffset, _scrollViewer.VerticalOffset);
+            ScrollHost.SetScrollOffsets(newOffset, ScrollHost.VerticalOffset);
         }
     }
 
@@ -556,12 +579,12 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
 
         if (canVScroll && e.Delta.Y != 0)
         {
-            _scrollViewer.ScrollBy(-e.Delta.Y);
+            ScrollHost.ScrollBy(-e.Delta.Y);
             handled = true;
         }
         if (canHScroll && e.Delta.X != 0)
         {
-            _scrollViewer.ScrollByHorizontal(-e.Delta.X);
+            ScrollHost.ScrollByHorizontal(-e.Delta.X);
             handled = true;
         }
         if (handled)
@@ -579,7 +602,13 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
     public ISelectableItemsView ItemsSource
     {
         get => _core.SourceItemsView;
-        set => _core.SetItems(value ?? ItemsView.EmptySelectable);
+        set => SetValue(ItemsSourceProperty, value ?? ItemsView.EmptySelectable);
+    }
+
+    private void ChangeItemsSource(ISelectableItemsView value)
+    {
+        _core.SetItems(value);
+        _selection.TryApplyPending(isFinal: true);
     }
 
     /// <summary>Gets the active sorted column index, or -1 when source order is displayed.</summary>
@@ -594,13 +623,6 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
 
     /// <summary>Clears the active sort and restores current source order.</summary>
     public void ClearSort() => _core.ClearSort();
-
-    public void SetColumns<TItem>(IReadOnlyList<GridViewColumn<TItem>> columns)
-    {
-        ArgumentNullException.ThrowIfNull(columns);
-        EnsureConfiguredFor<TItem>();
-        _core.SetColumns(ConvertColumns(columns));
-    }
 
     /// <summary>
     /// Attempts to find the item (row) index at the specified position in this control's coordinates.
@@ -623,7 +645,7 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
 
         // Don't treat scrollbar interaction as item hit/activation.
         var windowPoint = new Point(Bounds.X + position.X, Bounds.Y + position.Y);
-        if (_scrollViewer.HitTest(windowPoint) is ScrollBar)
+        if (ScrollHost.HitTest(windowPoint) is ScrollBar)
         {
             return false;
         }
@@ -633,7 +655,7 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
             return false;
         }
 
-        var rowsInset = _scrollViewer.Padding;
+        var rowsInset = ScrollHost.Padding;
         double rowsHeight = Math.Max(0, contentBounds.Height - headerH - rowsInset.VerticalThickness);
         double rowsY = contentBounds.Y + headerH + rowsInset.Top;
         if (rowsHeight <= 0)
@@ -646,19 +668,7 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
             return false;
         }
 
-        double rowH = GetPixelAlignedRowHeight();
-        if (rowH <= 0)
-        {
-            return false;
-        }
-
-        return ItemsViewportMath.TryGetItemIndexAtY(
-            position.Y,
-            rowsY,
-            _scrollViewer.VerticalOffset,
-            rowH,
-            _core.ItemsSource.Count,
-            out index);
+        return _presenter.TryGetItemIndexAtY(position.Y - rowsY + ScrollHost.VerticalOffset, out index);
     }
 
     /// <summary>
@@ -683,7 +693,7 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
 
         // Don't treat scrollbar interaction as column hit.
         var windowPoint = new Point(Bounds.X + position.X, Bounds.Y + position.Y);
-        if (_scrollViewer.HitTest(windowPoint) is ScrollBar)
+        if (ScrollHost.HitTest(windowPoint) is ScrollBar)
         {
             return false;
         }
@@ -728,7 +738,7 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
 
         // Don't treat scrollbar interaction as cell hit.
         var windowPoint = new Point(Bounds.X + position.X, Bounds.Y + position.Y);
-        if (_scrollViewer.HitTest(windowPoint) is ScrollBar)
+        if (ScrollHost.HitTest(windowPoint) is ScrollBar)
         {
             return false;
         }
@@ -792,8 +802,8 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
     private bool TryGetColumnIndexAtX(double x, Rect contentBounds, out int columnIndex)
     {
         columnIndex = -1;
-        double contentX = contentBounds.X + _scrollViewer.Padding.Left;
-        double contentWidth = Math.Max(0, contentBounds.Width - _scrollViewer.Padding.HorizontalThickness);
+        double contentX = contentBounds.X + ScrollHost.Padding.Left;
+        double contentWidth = Math.Max(0, contentBounds.Width - ScrollHost.Padding.HorizontalThickness);
 
         if (x < contentX || x >= contentX + contentWidth)
         {
@@ -801,7 +811,7 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
         }
 
         // Account for horizontal scroll: columns are laid out starting at (contentX - offset).
-        x += _scrollViewer.HorizontalOffset;
+        x += ScrollHost.HorizontalOffset;
 
         // Hit-test column by accumulated widths.
         double cur = contentX;
@@ -820,98 +830,42 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
         return false;
     }
 
-    public void AddColumns<TItem>(params GridViewColumn<TItem>[] columns)
+    internal void AddColumnRange(IReadOnlyList<GridViewColumn> columns) => _columns.AddRange(columns);
+
+    /// <summary>Called after the column collection changed.</summary>
+    internal void OnColumnsChanged() => _core.SetColumns(_columns);
+
+    internal void OnColumnHeaderChanged()
     {
-        ArgumentNullException.ThrowIfNull(columns);
-        EnsureConfiguredFor<TItem>();
-        _core.AddColumns(ConvertColumns(columns));
+        _header.SetColumns(_core.Columns);
+        _header.InvalidateMeasure();
+        _header.InvalidateVisual();
+        InvalidateMeasure();
     }
 
-    private void EnsureConfiguredFor<TItem>()
-    {
-        if (_itemTypeToken == null)
-        {
-            _itemTypeToken = typeof(TItem);
-            return;
-        }
+    internal void OnColumnTemplateChanged() => _core.InvalidateColumns();
 
-        if (!ReferenceEquals(_itemTypeToken, typeof(TItem)))
-        {
-            throw new InvalidOperationException($"GridView is already configured for item type '{((Type)_itemTypeToken).Name}'. Create a new GridView for a different TItem.");
-        }
+    internal void OnColumnSortComparerChanged(GridViewColumn column)
+    {
+        _core.OnSortComparerChanged(column);
+        OnColumnHeaderChanged();
     }
 
-    private static IReadOnlyList<GridViewCore.ColumnDefinition> ConvertColumns<TItem>(IReadOnlyList<GridViewColumn<TItem>> columns)
+    internal void OnColumnSizeChanged(GridViewColumn column)
     {
-        var list = new List<GridViewCore.ColumnDefinition>(columns.Count);
-        for (int i = 0; i < columns.Count; i++)
+        if (column.Width.IsAuto)
         {
-            var c = columns[i];
-            if (c.CellTemplate == null)
-            {
-                throw new InvalidOperationException("GridViewColumn.CellTemplate is required.");
-            }
-
-            ValidateColumn(c);
-            var sortComparer = c.SortComparer;
-            list.Add(new GridViewCore.ColumnDefinition(
-                c.Header,
-                c.Width,
-                c.MinWidth,
-                c.MaxWidth,
-                c.IsResizable,
-                c.CellTemplate,
-                sortComparer == null
-                    ? null
-                    : (left, right) => sortComparer.Compare((TItem)left!, (TItem)right!),
-                c.HeaderTextAlignment));
+            MeasureRealizedAutoColumn(_core.IndexOf(column));
         }
 
-        return list;
-    }
-
-    private static void ValidateColumn<TItem>(GridViewColumn<TItem> column)
-    {
-        var width = column.Width;
-        switch (width.GridUnitType)
-        {
-            case GridUnitType.Auto:
-                break;
-            case GridUnitType.Pixel:
-                if (!double.IsFinite(width.Value) || width.Value < 0)
-                {
-                    throw new ArgumentOutOfRangeException(nameof(column.Width), "Pixel width must be finite and non-negative.");
-                }
-                break;
-            case GridUnitType.Star:
-                if (!double.IsFinite(width.Value) || width.Value <= 0)
-                {
-                    throw new ArgumentOutOfRangeException(nameof(column.Width), "Star weight must be finite and greater than zero.");
-                }
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(column.Width), "Unknown GridUnitType.");
-        }
-
-        if (!double.IsFinite(column.MinWidth) || column.MinWidth < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(column.MinWidth), "MinWidth must be finite and non-negative.");
-        }
-
-        if (double.IsNaN(column.MaxWidth) || column.MaxWidth < 0 || double.IsNegativeInfinity(column.MaxWidth))
-        {
-            throw new ArgumentOutOfRangeException(nameof(column.MaxWidth), "MaxWidth must be non-negative or positive infinity.");
-        }
-
-        if (column.MaxWidth < column.MinWidth)
-        {
-            throw new ArgumentOutOfRangeException(nameof(column.MaxWidth), "MaxWidth must be greater than or equal to MinWidth.");
-        }
+        InvalidateColumnSizing();
+        _header.InvalidateArrange();
+        _header.InvalidateVisual();
     }
 
     // Drawing order: the scroll viewer is painted over the header row.
     protected override bool VisitScrollChildren(Func<Element, bool> visitor)
-        => visitor(_header) && visitor(_scrollViewer);
+        => visitor(_header) && visitor(ScrollHost);
 
     protected override ChildClip? GetChildClip(UIElement child)
     {
@@ -929,7 +883,7 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
     {
         var dpiScale = GetDpi() / 96.0;
         var borderInset = GetBorderVisualInset();
-        var rowsInset = _scrollViewer.Padding;
+        var rowsInset = ScrollHost.Padding;
 
         double widthLimit = double.IsPositiveInfinity(availableSize.Width)
             ? double.PositiveInfinity
@@ -954,11 +908,10 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
             ? _columnsExtentWidth
             : Math.Min(_columnsExtentWidth, widthLimit);
 
-        double rowH = ResolveRowHeight();
-        double alignedRowH = GetPixelAlignedRowHeight();
-
-        int count = _core.ItemsSource.Count;
-        _rowsExtentHeight = count > 0 && alignedRowH > 0 ? count * alignedRowH : 0;
+        _presenter.ItemHeightHint = ResolveRowHeight();
+        _rowsExtentHeight = _presenter is FixedHeightItemsPresenter
+            ? _core.ItemsSource.Count * GetPixelAlignedRowHeight()
+            : _presenter.Extent.Height;
 
         double desiredRowsHeight;
         if (double.IsPositiveInfinity(availableSize.Height))
@@ -970,13 +923,12 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
             desiredRowsHeight = Math.Max(0, availableSize.Height - headerH - Padding.VerticalThickness - borderInset * 2 - rowsInset.VerticalThickness);
         }
 
-        _presenter.ItemHeightHint = rowH;
         _presenter.ExtentWidth = unstretchedWidth;
 
-        _header.HorizontalOffset = _scrollViewer.HorizontalOffset;
+        _header.HorizontalOffset = ScrollHost.HorizontalOffset;
         _header.Measure(new Size(Math.Max(0, contentWidth + rowsInset.HorizontalThickness), headerH));
 
-        _scrollViewer.Measure(new Size(
+        ScrollHost.Measure(new Size(
             double.IsPositiveInfinity(contentWidth) ? double.PositiveInfinity : Math.Max(0, contentWidth + rowsInset.HorizontalThickness),
             double.IsPositiveInfinity(desiredRowsHeight) ? double.PositiveInfinity : Math.Max(0, desiredRowsHeight + rowsInset.VerticalThickness)));
 
@@ -1012,7 +964,7 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
         // Rows are measured by the presenter against the final layout width below, so updating
         // ActualWidth here is sufficient; it must not invalidate measure or rewrite the measured
         // scroll extent.
-        var rowsInset = _scrollViewer.Padding;
+        var rowsInset = ScrollHost.Padding;
         _columnsExtentWidth = _core.ResolveColumnWidths(Math.Max(0, contentBounds.Width - rowsInset.HorizontalThickness), out _);
 
         _rowsViewportWidth = LayoutRounding.RoundToPixel(Math.Max(0, contentBounds.Width - rowsInset.HorizontalThickness), dpiScale);
@@ -1025,18 +977,18 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
             Math.Max(0, contentBounds.Height - headerH));
 
         // Apply the rebind hint BEFORE the scroll viewer arranges the presenter so this
-        // frame's arrange picks it up. Setting it after _scrollViewer.Arrange would defer
+        // frame's arrange picks it up. Setting it after ScrollHost.Arrange would defer
         // the rebind to the next frame, producing a one-frame flicker where the row's
         // stale _rowIndex disagrees with the just-shifted SelectedIndex (visible as the
         // selection appearing to release then reattach right after a prepend/remove).
         _presenter.ItemBindingGeneration = ItemBindingGeneration;
 
-        _scrollViewer.Arrange(rowsViewport);
+        ScrollHost.Arrange(rowsViewport);
 
         // ScrollViewer clamps its offsets while arranging against the latest extent. Auto-fit
         // can shrink that extent, so arrange the header only after the clamp; otherwise its text
         // keeps the old offset for this frame while separators render with the new offset.
-        _header.HorizontalOffset = _scrollViewer.HorizontalOffset;
+        _header.HorizontalOffset = ScrollHost.HorizontalOffset;
         _header.ColumnInset = rowsInset;
         _header.Arrange(new Rect(contentBounds.X, contentBounds.Y, Math.Max(0, contentBounds.Width), headerH));
 
@@ -1127,6 +1079,7 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
         row.Bind(item, index);
         row.SetIsSelected(_core.IsItemSelected(index));
         ConfigureRowAlternate(row, index);
+        PrepareRowForItem(row, item, index);
         if (_prepareRow != null)
         {
             row.BeginHook();
@@ -1141,12 +1094,57 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
         }
     }
 
+    private IDataTemplate CreateRowTemplate()
+        => new DelegateTemplate<object?>(
+            build: _ => CreateStyledRow(),
+            bind: BindRowTemplate,
+            unbind: UnbindRowTemplate);
+
+    private GridViewRow CreateStyledRow()
+    {
+        var row = CreateRowForItem();
+        if (ItemContainerStyleName is string styleName)
+        {
+            row.StyleName = styleName;
+        }
+
+        return row;
+    }
+
+    private protected override void ReapplyItemTemplate()
+    {
+        _rowTemplate = CreateRowTemplate();
+        _presenter.ItemTemplate = _rowTemplate;
+    }
+
     private void UnbindRowTemplate(FrameworkElement element, object? item, int index, TemplateContext context)
     {
         var row = (GridViewRow)element;
         _clearRow?.Invoke(row, item, index, context);
+        ClearRowForItem(row, item);
         row.Recycle();
         row.SetIsSelected(false);
+    }
+
+    /// <summary>
+    /// Creates a row. Rows are recycled across items, so one is not tied to the item it is created for.
+    /// </summary>
+    protected virtual GridViewRow CreateRowForItem() => new(this);
+
+    /// <summary>
+    /// Prepares a row for the item it now holds, after its cells are bound and before the application's prepare hook.
+    /// </summary>
+    /// <remarks>
+    /// The row keeps what this sets when it is recycled: set the same properties for every item, or put them back in
+    /// <see cref="ClearRowForItem"/>.
+    /// </remarks>
+    protected virtual void PrepareRowForItem(GridViewRow row, object? item, int index)
+    {
+    }
+
+    /// <summary>Cleans a row up when it gives its item back, after the application's clear hook.</summary>
+    protected virtual void ClearRowForItem(GridViewRow row, object? item)
+    {
     }
 
     private PrepareContainerHandler<GridViewRow, object?>? _prepareRow;
@@ -1269,18 +1267,11 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
         // (e.g. SetItems resetting to -1 on a view already at -1); re-sync so the bindable
         // property never diverges from the core.
         _selection.SyncFromModel();
+        _selection.TryApplyPending(isFinal: false);
         InvalidateMeasure();
         InvalidateArrange();
         InvalidateVisual();
     }
-
-    private IItemsPresenter CreateDefaultPresenter()
-        => new FixedHeightItemsPresenter
-        {
-            BorderThickness = 0,
-            Padding = new Thickness(0),
-            UseHorizontalExtentForLayout = true,
-        };
 
     private void InitializePresenter(IItemsPresenter presenter)
     {
@@ -1295,27 +1286,20 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
     }
 
     private void OnPresenterOffsetCorrectionRequested(Point offset)
-        => _scrollViewer.SetScrollOffsets(_scrollViewer.HorizontalOffset, offset.Y);
+        => ScrollHost.SetScrollOffsets(ScrollHost.HorizontalOffset, offset.Y);
 
-    /// <summary>
-    /// Replaces the row presenter (e.g. swap fixed-height virtualization for variable-height).
-    /// Default is <see cref="FixedHeightItemsPresenter"/>; use
-    /// <c>VariableHeightPresenter()</c> extension for per-row measured heights.
-    /// </summary>
-    internal void SetPresenter(IItemsPresenter presenter)
+    private void SetPresenter(IItemsPresenter presenter)
     {
-        if (presenter == null) throw new ArgumentNullException(nameof(presenter));
-        if (ReferenceEquals(presenter, _presenter)) return;
-
+        double horizontalOffset = ScrollHost.HorizontalOffset;
+        double verticalOffset = ScrollHost.VerticalOffset;
         _presenter.OffsetCorrectionRequested -= OnPresenterOffsetCorrectionRequested;
-        if (_presenter is IDisposable d)
-        {
-            d.Dispose();
-        }
+        ScrollHost.Content = null;
+        (_presenter as IDisposable)?.Dispose();
 
         InitializePresenter(presenter);
         _presenter = presenter;
-        _scrollViewer.Content = (UIElement)_presenter;
+        ScrollHost.Content = (UIElement)_presenter;
+        ScrollHost.SetScrollOffsets(horizontalOffset, verticalOffset);
         InvalidateItemBindings();
         InvalidateMeasure();
         InvalidateArrange();
@@ -1356,14 +1340,14 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
         // Prefer the presenter's own y-range when it knows real (measured) item bounds ??        // e.g. VariableHeightItemsPresenter's prefix sum. Falls back to fixed-height math
         // only when the presenter can't supply a range (e.g. unmeasured items in variable
         // mode that the presenter hasn't realized yet).
-        double oldOffset = _scrollViewer.VerticalOffset;
+        double oldOffset = ScrollHost.VerticalOffset;
         if (_presenter.TryGetItemYRange(index, out double itemTop, out double itemBottom))
         {
             double itemH = Math.Max(1, itemBottom - itemTop);
             double newOffset = ItemsViewportMath.ComputeScrollOffsetToBringItemRangeIntoView(itemTop, itemH, viewport, oldOffset);
             if (!newOffset.Equals(oldOffset))
             {
-                _scrollViewer.SetScrollOffsets(_scrollViewer.HorizontalOffset, newOffset);
+                ScrollHost.SetScrollOffsets(ScrollHost.HorizontalOffset, newOffset);
             }
             return;
         }
@@ -1406,41 +1390,18 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
 
     private bool IsItemInViewport(int index)
     {
-        double rowH = GetPixelAlignedRowHeight();
-        if (rowH <= 0 || _rowsViewportHeight <= 0)
+        if (_rowsViewportHeight <= 0 || !_presenter.TryGetItemYRange(index, out double itemTop, out double itemBottom))
         {
             return false;
         }
 
-        double itemTop = index * rowH;
-        double itemBottom = itemTop + rowH;
-        double offset = _scrollViewer.VerticalOffset;
+        double offset = ScrollHost.VerticalOffset;
         return itemBottom > offset && itemTop < offset + _rowsViewportHeight;
     }
 
-    internal double ResolveRowHeight()
-    {
-        if (!double.IsNaN(RowHeight) && RowHeight > 0)
-        {
-            return RowHeight;
-        }
+    internal double ResolveRowHeight() => RowsLayout.HeightOf(ItemsLayout, DefaultRowHeight);
 
-        return Math.Max(Theme.Metrics.BaseControlHeight, 24);
-    }
-
-    // Pixel-aligned row height matching the FixedHeightItemsPresenter's visual layout.
-    // Needed so hit-test, extent, and viewport queries agree with the rendered rows
-    // (esp. at 125% DPI where a 24 DIP row rounds to 24.8 DIP per row).
-    private double GetPixelAlignedRowHeight()
-    {
-        double rowH = ResolveRowHeight();
-        if (rowH <= 0 || double.IsNaN(rowH) || double.IsInfinity(rowH))
-        {
-            return 0;
-        }
-
-        return LayoutRounding.RoundToPixel(rowH, GetDpi() / 96.0);
-    }
+    private double GetPixelAlignedRowHeight() => ItemsViewportMath.AlignItemSize(ResolveRowHeight(), GetDpi() / 96.0);
 
     private double ResolveHeaderHeight()
     {
@@ -1509,7 +1470,7 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
         private Rect ColumnsArea(Rect bounds)
             => new(bounds.X + _columnInset.Left, bounds.Y, Math.Max(0, bounds.Width - _columnInset.HorizontalThickness), bounds.Height);
 
-        public void SetColumns(IReadOnlyList<GridViewCore.ColumnDefinition> columns)
+        public void SetColumns(IReadOnlyList<GridViewColumn> columns)
         {
             while (_cells.Count < columns.Count)
             {
@@ -1853,51 +1814,6 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
 
     internal sealed class GridViewCore
     {
-        internal sealed class ColumnDefinition
-        {
-            public ColumnDefinition(
-                string header,
-                GridLength width,
-                double minWidth,
-                double maxWidth,
-                bool isResizable,
-                IDataTemplate cellTemplate,
-                Comparison<object?>? sortComparison = null,
-                TextAlignment headerTextAlignment = TextAlignment.Left)
-            {
-                Header = header;
-                HeaderTextAlignment = headerTextAlignment;
-                Width = width;
-                MinWidth = minWidth;
-                MaxWidth = maxWidth;
-                IsResizable = isResizable;
-                CellTemplate = cellTemplate;
-                SortComparison = sortComparison;
-            }
-
-            public string Header { get; }
-
-            public TextAlignment HeaderTextAlignment { get; }
-
-            public GridLength Width { get; set; }
-
-            public double MinWidth { get; }
-
-            public double MaxWidth { get; }
-
-            public bool IsResizable { get; }
-
-            public IDataTemplate CellTemplate { get; }
-
-            public Comparison<object?>? SortComparison { get; }
-
-            public bool IsSortable => SortComparison != null;
-
-            public double AutoDesiredWidth { get; set; }
-
-            public double ActualWidth { get; set; }
-        }
-
         internal sealed class ColumnResizeSession
         {
             public required int TargetIndex { get; init; }
@@ -1924,14 +1840,14 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
             ItemsView.EmptySelectable,
             null,
             GridViewSortDirection.None);
-        private readonly List<ColumnDefinition> _columns = new();
+        private readonly List<GridViewColumn> _columns = new();
         private readonly List<GridViewColumnWidthRequest> _widthRequests = new();
         private double[] _resolvedWidths = [];
         // Separate scratch: the measure pass must not disturb the widths arrange committed.
         private double[] _probedWidths = [];
         private int _columnsVersion;
 
-        public IReadOnlyList<ColumnDefinition> Columns => _columns;
+        public IReadOnlyList<GridViewColumn> Columns => _columns;
 
         public int ColumnsVersion => _columnsVersion;
 
@@ -2029,20 +1945,64 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
             ItemsChanged?.Invoke(new ItemsChange(ItemsChangeKind.Reset, 0, _itemsView.Count));
         }
 
-        public void SetColumns(IReadOnlyList<ColumnDefinition> columns)
+        public void SetColumns(IReadOnlyList<GridViewColumn> columns)
         {
             ArgumentNullException.ThrowIfNull(columns);
 
-            ClearSort();
-
+            var sorted = SortColumnIndex >= 0 ? _columns[SortColumnIndex] : null;
+            int sortedIndex = -1;
             _columns.Clear();
             for (int i = 0; i < columns.Count; i++)
             {
                 _columns.Add(columns[i]);
+                if (ReferenceEquals(columns[i], sorted))
+                {
+                    sortedIndex = i;
+                }
             }
 
+            if (sorted != null && sortedIndex < 0)
+            {
+                ClearSort();
+            }
+            else if (sortedIndex != SortColumnIndex)
+            {
+                SortColumnIndex = sortedIndex;
+                SortChanged?.Invoke(new GridViewSortChange(sortedIndex, SortDirection));
+            }
+
+            InvalidateColumns();
+        }
+
+        /// <summary>Builds the cells of every row again.</summary>
+        public void InvalidateColumns()
+        {
             _columnsVersion++;
             ColumnsChanged?.Invoke();
+        }
+
+        public int IndexOf(GridViewColumn column) => _columns.IndexOf(column);
+
+        /// <summary>Sorts again by a column that is sorted by, or stops where it can no longer be.</summary>
+        public void OnSortComparerChanged(GridViewColumn column)
+        {
+            if (SortColumnIndex < 0 || !ReferenceEquals(_columns[SortColumnIndex], column))
+            {
+                return;
+            }
+
+            if (column.SortComparison is not Comparison<object?> comparison)
+            {
+                ClearSort();
+            }
+            else if (_sourceItemsView is IGridViewSortTarget sortTarget)
+            {
+                sortTarget.SetGridViewSort(comparison, SortDirection);
+            }
+            else
+            {
+                _itemsView.SetSort(comparison, SortDirection);
+            }
         }
 
         public void SortByColumn(int columnIndex, GridViewSortDirection direction)
@@ -2121,19 +2081,6 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
                     _ => GridViewSortDirection.Ascending,
                 };
             SortByColumn(columnIndex, next);
-        }
-
-        public void AddColumns(IReadOnlyList<ColumnDefinition> columns)
-        {
-            ArgumentNullException.ThrowIfNull(columns);
-
-            for (int i = 0; i < columns.Count; i++)
-            {
-                _columns.Add(columns[i]);
-            }
-
-            _columnsVersion++;
-            ColumnsChanged?.Invoke();
         }
 
         private void FillWidthRequests()
@@ -2229,7 +2176,7 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
             }
 
             var column = _columns[index];
-            column.Width = GridLength.Auto;
+            column.CommitWidth(GridLength.Auto);
             // Auto observations are monotonic during normal virtualization. An explicit
             // auto-fit gesture is also the escape hatch that allows a previously wider
             // observation to shrink to the currently realized header/cell content.
@@ -2310,7 +2257,7 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
                     return false;
                 }
 
-                target.Width = GridLength.Pixels(requestedWidth);
+                target.CommitWidth(GridLength.Pixels(requestedWidth));
                 if (session.IsAuto)
                 {
                     target.AutoDesiredWidth = 0;
@@ -2331,7 +2278,7 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
                 // A lone Star has no relative weight that can express a manual width. Once the
                 // user actually drags it, materialize the requested width as Pixel so the last
                 // column remains resizable and may intentionally create or remove overflow.
-                target.Width = GridLength.Pixels(requestedWidth);
+                target.CommitWidth(GridLength.Pixels(requestedWidth));
                 target.ActualWidth = requestedWidth;
                 return true;
             }
@@ -2356,7 +2303,7 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
                     // No Star peer can surrender space when every flexible column is already
                     // collapsed. Materialize the dragged column as Pixel so the gesture can
                     // intentionally create horizontal overflow and recover the column.
-                    target.Width = GridLength.Pixels(requestedWidth);
+                    target.CommitWidth(GridLength.Pixels(requestedWidth));
                     target.ActualWidth = requestedWidth;
                     return true;
                 }
@@ -2380,7 +2327,7 @@ public sealed partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, 
 
                 double actual = session.WorkingWidths[i];
                 _columns[i].ActualWidth = actual;
-                _columns[i].Width = GridLength.Stars(Math.Max(minimumWeight, actual));
+                _columns[i].CommitWidth(GridLength.Stars(Math.Max(minimumWeight, actual)));
             }
 
             return true;

@@ -36,7 +36,7 @@ public static class GridViewExtensions
     {
         ArgumentNullException.ThrowIfNull(gridView);
         ArgumentNullException.ThrowIfNull(columns);
-        gridView.AddColumns(columns);
+        gridView.AddColumnRange(columns);
         return gridView;
     }
 
@@ -85,7 +85,7 @@ public static class GridViewExtensions
         ArgumentNullException.ThrowIfNull(gridView);
         ArgumentNullException.ThrowIfNull(template);
 
-        gridView.AddColumns(new GridViewColumn<TItem>
+        gridView.Columns.Add(new GridViewColumn<TItem>
         {
             Header = header ?? string.Empty,
             Width = width,

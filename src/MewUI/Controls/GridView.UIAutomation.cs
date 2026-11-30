@@ -2,7 +2,7 @@ using Aprillz.MewUI.Automation;
 
 namespace Aprillz.MewUI.Controls;
 
-public sealed partial class GridView
+public partial class GridView
 {
     internal UIElement HeaderElement => _header;
 

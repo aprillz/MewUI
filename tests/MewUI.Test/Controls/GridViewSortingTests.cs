@@ -209,7 +209,7 @@ public sealed class GridViewSortingTests
     }
 
     [TestMethod]
-    public void SortState_PersistsAcrossAddColumnsAndItemsSourceSwap_ButSetColumnsClearsIt()
+    public void SortState_FollowsItsColumnAndPersistsAcrossItemsSourceSwap_UntilTheColumnLeaves()
     {
         Row[] first = [new(0, "b", 2), new(1, "a", 1)];
         var sortable = Column(
@@ -217,16 +217,16 @@ public sealed class GridViewSortingTests
         var core = CreateCore(first, sortable);
         core.SortByColumn(0, GridViewSortDirection.Ascending);
 
-        core.AddColumns([Column(null)]);
-        Assert.AreEqual(0, core.SortColumnIndex);
+        core.SetColumns([Column(null), sortable]);
+        Assert.AreEqual(1, core.SortColumnIndex);
         Assert.AreEqual(GridViewSortDirection.Ascending, core.SortDirection);
 
         Row[] second = [new(2, "z", 3), new(3, "c", 4)];
         core.SetItems(ItemsView.Create(second));
         AssertDisplayIds(core, 3, 2);
-        Assert.AreEqual(0, core.SortColumnIndex);
+        Assert.AreEqual(1, core.SortColumnIndex);
 
-        core.SetColumns([sortable]);
+        core.SetColumns([Column(null)]);
         Assert.AreEqual(-1, core.SortColumnIndex);
         Assert.AreEqual(GridViewSortDirection.None, core.SortDirection);
         AssertDisplayIds(core, 2, 3);
@@ -389,12 +389,12 @@ public sealed class GridViewSortingTests
 
     private static GridView.GridViewCore CreateCore(
         IReadOnlyList<Row> rows,
-        params GridView.GridViewCore.ColumnDefinition[] columns)
+        params GridViewColumn[] columns)
         => CreateCore(ItemsView.Create(rows), columns);
 
     private static GridView.GridViewCore CreateCore(
         ISelectableItemsView source,
-        params GridView.GridViewCore.ColumnDefinition[] columns)
+        params GridViewColumn[] columns)
     {
         var core = new GridView.GridViewCore();
         core.SetColumns(columns);
@@ -402,8 +402,14 @@ public sealed class GridViewSortingTests
         return core;
     }
 
-    private static GridView.GridViewCore.ColumnDefinition Column(Comparison<object?>? comparison)
-        => new("Column", GridLength.Pixels(100), 0, double.PositiveInfinity, true, Template(), comparison);
+    private static GridViewColumn Column(Comparison<object?>? comparison)
+        => new()
+        {
+            Header = "Column",
+            Width = GridLength.Pixels(100),
+            CellTemplate = Template(),
+            SortComparer = comparison == null ? null : Comparer<object?>.Create(comparison),
+        };
 
     private static IDataTemplate<Row> Template()
         => new DelegateTemplate<Row>(

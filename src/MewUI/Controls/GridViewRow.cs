@@ -13,7 +13,7 @@ namespace Aprillz.MewUI.Controls;
 /// rather than repeating it in every cell template. It also supplies <see cref="Item"/> as the
 /// operand of commands invoked from within it.
 /// </remarks>
-public sealed partial class GridViewRow : Control, IVisualTreeHost, ICommandArgumentSource
+public partial class GridViewRow : Control, IVisualTreeHost, ICommandArgumentSource
 {
     // Removes beforefieldinit so the registration below does not depend on some other static field
     // being read: trimming drops the initializer of a field nothing reads.
@@ -79,8 +79,10 @@ public sealed partial class GridViewRow : Control, IVisualTreeHost, ICommandArgu
     /// <summary>The item this row currently holds.</summary>
     public static readonly MewProperty<object?> ItemProperty = ItemPropertyKey.Property;
 
-    internal GridViewRow(GridView owner)
+    /// <summary>Initializes a row of <paramref name="owner"/>.</summary>
+    public GridViewRow(GridView owner)
     {
+        ArgumentNullException.ThrowIfNull(owner);
         _owner = owner;
     }
 
@@ -223,7 +225,7 @@ public sealed partial class GridViewRow : Control, IVisualTreeHost, ICommandArgu
         InvalidateMeasure();
     }
 
-    internal void EnsureColumns(IReadOnlyList<GridView.GridViewCore.ColumnDefinition> columns, int columnsVersion)
+    internal void EnsureColumns(IReadOnlyList<GridViewColumn> columns, int columnsVersion)
     {
         if (_lastColumnsVersion == columnsVersion)
         {
@@ -232,27 +234,25 @@ public sealed partial class GridViewRow : Control, IVisualTreeHost, ICommandArgu
 
         _lastColumnsVersion = columnsVersion;
 
-        while (_cells.Count < columns.Count)
-        {
-            var ctx = new TemplateContext();
-            var cell = new Cell(this, ctx);
-            _cells.Add(cell);
-            cell.View.Parent = this;
-        }
-
         while (_cells.Count > columns.Count)
         {
             int idx = _cells.Count - 1;
-            _cells[idx].Unbind();
-            _cells[idx].Context.Dispose();
-            _cells[idx].View.Parent = null;
+            _cells[idx].Release();
             _cells.RemoveAt(idx);
         }
 
         for (int i = 0; i < columns.Count; i++)
         {
-            _cells[i].Template = columns[i].CellTemplate;
-            _cells[i].EnsureViewBuilt(this);
+            var template = columns[i].EffectiveCellTemplate;
+            if (i == _cells.Count)
+            {
+                _cells.Add(new Cell(this, template));
+            }
+            else if (!ReferenceEquals(_cells[i].Template, template))
+            {
+                _cells[i].Release();
+                _cells[i] = new Cell(this, template);
+            }
         }
 
         InvalidateMeasure();
@@ -470,47 +470,35 @@ public sealed partial class GridViewRow : Control, IVisualTreeHost, ICommandArgu
     private sealed class Cell
     {
         private readonly GridViewRow _row;
-        private bool _built;
 
-        public Cell(GridViewRow row, TemplateContext context)
+        public Cell(GridViewRow row, IDataTemplate template)
         {
             _row = row;
-            Context = context;
-            View = new TextBlock();
-        }
-
-        public TemplateContext Context { get; }
-
-        public IDataTemplate? Template { get; set; }
-
-        public FrameworkElement View { get; private set; }
-
-        public void Bind(object? item, int index)
-        {
-            Context.BindTemplate(View, Template!, item, index);
-        }
-
-        public void Unbind()
-        {
-            Context.UnbindTemplate(View);
-        }
-
-        public void EnsureViewBuilt(GridViewRow row)
-        {
-            if (_built || Template == null)
-            {
-                return;
-            }
-
-            var built = Template.Build(Context);
-            View.Parent = null;
-            built.Parent = row;
-            View = built;
-            _built = true;
+            Template = template;
+            Context = new TemplateContext();
+            View = template.Build(Context);
+            View.Parent = row;
 
             // MouseDown bubbles up the visual tree, so a single handler
             // on the root view catches clicks on all child elements.
             View.MouseDown += OnCellMouseDown;
+        }
+
+        public TemplateContext Context { get; }
+
+        public IDataTemplate Template { get; }
+
+        public FrameworkElement View { get; }
+
+        public void Bind(object? item, int index) => Context.BindTemplate(View, Template, item, index);
+
+        public void Unbind() => Context.UnbindTemplate(View);
+
+        public void Release()
+        {
+            Unbind();
+            Context.Dispose();
+            View.Parent = null;
         }
 
         private void OnCellMouseDown(MouseEventArgs e)
