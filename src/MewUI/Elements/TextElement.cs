@@ -32,6 +32,11 @@ public abstract class TextElement : FrameworkElement
         MewProperty<FontStyle>.Register<TextElement>(nameof(FontStyle), FontStyle.Normal,
             MewPropertyOptions.AffectsLayout | MewPropertyOptions.Inherits);
 
+    /// <summary>How text is fitted to device pixels; inherited by descendants.</summary>
+    public static readonly MewProperty<TextHintingMode> TextHintingModeProperty =
+        MewProperty<TextHintingMode>.Register<TextElement>(nameof(TextHintingMode), TextHintingMode.Auto,
+            MewPropertyOptions.AffectsRender | MewPropertyOptions.Inherits);
+
     /// <summary>The height of a line box; inherited by descendants.</summary>
     public static readonly MewProperty<TextLineHeight> LineHeightProperty =
         MewProperty<TextLineHeight>.Register<TextElement>(nameof(LineHeight), TextLineHeight.Auto,
@@ -103,6 +108,17 @@ public abstract class TextElement : FrameworkElement
         get => GetValue(FontStyleProperty);
         set => SetValue(FontStyleProperty, value);
     }
+
+    /// <summary>
+    /// Gets or sets how text is fitted to device pixels. Set <see cref="TextHintingMode.Animated"/> on an element whose
+    /// transform animates (a press scale, a zoom), so its text looks the same moving and at rest.
+    /// </summary>
+    public TextHintingMode TextHintingMode
+    {
+        get => GetValue(TextHintingModeProperty);
+        set => SetValue(TextHintingModeProperty, value);
+    }
+
     /// <summary>
     /// Gets or sets the height of a line box; <see cref="TextLineHeight.Auto"/> keeps the natural height of each line.
     /// </summary>

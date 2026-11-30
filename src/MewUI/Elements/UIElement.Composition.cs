@@ -225,6 +225,7 @@ public abstract partial class UIElement
     /// <summary>Draws one own-content slot: 0 is <see cref="OnRender"/>, 1 is <see cref="OnRenderOverlay"/>.</summary>
     internal void RenderOwnSlot(IGraphicsContext context, int slotIndex)
     {
+        bool unsnaps = UnsnapsOwnText(context);
         if (slotIndex == 0)
         {
             OnRender(context);
@@ -233,14 +234,43 @@ public abstract partial class UIElement
         {
             OnRenderOverlay(context);
         }
+        if (unsnaps)
+        {
+            context.TextPixelSnap = true;
+        }
     }
 
     /// <summary>Draws this element's own content, its children and its overlay, in that order, without the visual-level scopes.</summary>
     internal void RenderContentAndChildren(IGraphicsContext context)
     {
+        bool unsnaps = UnsnapsOwnText(context);
         OnRender(context);
+        if (unsnaps)
+        {
+            context.TextPixelSnap = true;
+        }
         RenderChildren(context);
+        unsnaps = UnsnapsOwnText(context);
         OnRenderOverlay(context);
+        if (unsnaps)
+        {
+            context.TextPixelSnap = true;
+        }
+    }
+
+    /// <summary>
+    /// Turns text pixel snapping off for this element's own drawing when its <see cref="TextElement.TextHintingMode"/> is
+    /// <see cref="TextHintingMode.Animated"/>; returns whether the caller must turn it back on.
+    /// </summary>
+    private bool UnsnapsOwnText(IGraphicsContext context)
+    {
+        if (!context.TextPixelSnap || GetValue(TextElement.TextHintingModeProperty) != TextHintingMode.Animated)
+        {
+            return false;
+        }
+
+        context.TextPixelSnap = false;
+        return true;
     }
 
     /// <summary>Visits the children from the bottommost up, where <see cref="IVisualTreeHost.VisitChildren"/> keeps the order focus moves in.</summary>
