@@ -53,7 +53,17 @@ public static class DefaultStyles
     private static StateTrigger[] CreateValidationBorderTriggers(bool include)
         => include ? [CreateValidationBorderTrigger()] : [];
 
-    internal static bool Register<TControl>(Func<Style> factory) where TControl : Control
+    /// <summary>
+    /// Registers the default style of <typeparamref name="TControl"/>, the layer an application's styles sit on.
+    /// </summary>
+    /// <remarks>
+    /// Call it from a static field initializer of the control and declare a static constructor, so the
+    /// registration runs before the first instance looks its style up. The factory runs on that first lookup
+    /// and must build its values from theme resolvers, since one style instance serves every theme. Always
+    /// returns true, so the call can initialize the field.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">On lookup, when the factory's style does not target the control type.</exception>
+    public static bool Register<TControl>(Func<Style> factory) where TControl : Control
     {
         ArgumentNullException.ThrowIfNull(factory);
         lock (_stylesLock)
@@ -117,6 +127,12 @@ public static class DefaultStyles
         }
 
         style = factory();
+        if (!style.TargetType.IsAssignableFrom(controlType))
+        {
+            throw new InvalidOperationException(
+                $"The default style registered for '{controlType.FullName}' targets '{style.TargetType.FullName}'.");
+        }
+
         _styles[controlType] = style;
         return true;
     }
