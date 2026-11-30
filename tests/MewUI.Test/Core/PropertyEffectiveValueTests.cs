@@ -157,6 +157,23 @@ public sealed class PropertyEffectiveValueTests
         Assert.AreEqual(3, owner.Value);
     }
 
+    // A template binding forwards the owner's value to a part; when an animation over a default value
+    // ends, the part must receive the default, not null (a value type would then fail to read).
+    [TestMethod]
+    public void ClearingAnAnimationOverADefault_ForwardsTheDefault()
+    {
+        var owner = new CoerceOwner { Limit = 100 };
+        var part = new CoerceOwner { Limit = 100, Value = 7 };
+        owner.AddPropertyForward(CoerceOwner.ValueProperty.Id, part, CoerceOwner.ValueProperty, ValueSource.Local);
+
+        owner.PropertyStore.SetAnimatedValue(CoerceOwner.ValueProperty.Id, 10);
+        Assert.AreEqual(10, part.Value);
+
+        owner.PropertyStore.ClearAnimatedValue(CoerceOwner.ValueProperty.Id);
+
+        Assert.AreEqual(0, part.Value);
+    }
+
     private static void AssertMutation(
         ValueMutationResult result,
         int oldValue,

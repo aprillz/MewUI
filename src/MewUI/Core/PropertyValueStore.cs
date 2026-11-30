@@ -617,8 +617,9 @@ internal sealed class PropertyValueStore
         entry.RawValue = animated.BaseRawValue;
         entry.Source = animated.BaseSource;
 
+        // A default base stores no value, so observers get the type's default rather than null.
         if (property != null)
-            NotifyChanged(property, oldValue, entry.Value);
+            NotifyChanged(property, oldValue, CaptureEffective(ref entry, property));
     }
 
     /// <summary>

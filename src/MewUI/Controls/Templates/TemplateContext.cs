@@ -206,6 +206,16 @@ public sealed partial class TemplateContext : IDisposable
             handler);
 
     /// <summary>
+    /// Observes a property of an object now and stops on the next <see cref="Reset"/>; see
+    /// <see cref="MewObject.ObserveProperty{T}"/>.
+    /// </summary>
+    public void Subscribe<T>(MewObject source, MewProperty<T> property, Action<T> changed)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        _cleanup.Add(new ObservationCleanup(source.ObserveProperty(property, changed)));
+    }
+
+    /// <summary>
     /// Undoes every binding and subscription registered since the last reset, in reverse order of
     /// registration, then forgets them. Registered names are kept.
     /// </summary>
@@ -311,6 +321,11 @@ public sealed partial class TemplateContext : IDisposable
         public MewProperty<T> Property { get; } = property;
 
         public void Run() => Target.ClearBinding(Property);
+    }
+
+    private sealed class ObservationCleanup(IDisposable observation) : ICleanup
+    {
+        public void Run() => observation.Dispose();
     }
 
     private sealed class EventCleanup<TSource, THandler>(
