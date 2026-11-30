@@ -163,7 +163,7 @@ internal static class WindowInputRouter
         positionInWindow = window.SurfacePointToVisualTree(positionInWindow);
         window.UpdateLastMousePosition(positionInWindow, screenPosition);
         window.NoteLastPointerType(pointerType);
-        window.NotePointerButtons(leftDown, rightDown);
+        window.NotePointerState(leftDown, rightDown, middleDown, modifiers);
 
         // A drag in progress (or a gesture about to be promoted) consumes the move; skip normal routing.
         if (WindowDragDropRouter.OnMouseMove(window, positionInWindow, screenPosition))
@@ -225,7 +225,7 @@ internal static class WindowInputRouter
         positionInWindow = window.SurfacePointToVisualTree(positionInWindow);
         window.UpdateLastMousePosition(positionInWindow, screenPosition);
         window.NoteLastPointerType(pointerType);
-        window.NotePointerButtons(leftDown, rightDown);
+        window.NotePointerState(leftDown, rightDown, middleDown, modifiers);
 
         // Focus and popup-close policy must react to the real element under the pointer, not the
         // capture target, so clicking elsewhere while capture is active does not re-focus/keep-open
@@ -345,6 +345,7 @@ internal static class WindowInputRouter
                 {
                     OriginalSource = element,
                     Source = element,
+                    PointerType = pointerType,
                 };
                 for (var current = element; current != null && !args.Handled; current = GetInputBubbleParent(window, current))
                 {
@@ -504,7 +505,9 @@ internal static class WindowInputRouter
         // the preview it relies on for Escape and default-button handling.
         window.ActiveInSurfaceDialog?.RaisePreviewKeyDown(args);
 
-        for (var current = ResolveKeyRoutingStart(window); current != null && !args.Handled; current = GetInputBubbleParent(window, current))
+        // A preview handler can have moved the focus.
+        args.OriginalSource = ResolveKeyRoutingStart(window);
+        for (var current = args.OriginalSource; current != null && !args.Handled; current = GetInputBubbleParent(window, current))
         {
             current.RaiseKeyDown(args);
         }
@@ -528,7 +531,8 @@ internal static class WindowInputRouter
     /// </summary>
     public static void KeyUp(Window window, KeyEventArgs args)
     {
-        for (var current = ResolveKeyRoutingStart(window); current != null && !args.Handled; current = GetInputBubbleParent(window, current))
+        args.OriginalSource = ResolveKeyRoutingStart(window);
+        for (var current = args.OriginalSource; current != null && !args.Handled; current = GetInputBubbleParent(window, current))
         {
             current.RaiseKeyUp(args);
         }
@@ -546,7 +550,7 @@ internal static class WindowInputRouter
         }
     }
 
-    private static UIElement ResolveKeyRoutingStart(Window window)
+    internal static UIElement ResolveKeyRoutingStart(Window window)
     {
         // A detached (stale) focused element counts as unfocused but is not cleared here:
         // tab navigation anchors off it and virtualization detaches containers routinely.

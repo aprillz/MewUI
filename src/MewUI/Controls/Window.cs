@@ -462,6 +462,8 @@ public partial class Window : ContentControl, ILayoutRoundingHost
     // tell a finger from a mouse.
     private PointerType _lastPointerType;
 
+    internal PointerType LastPointerType => _lastPointerType;
+
     internal void NoteLastPointerType(PointerType pointerType) => _lastPointerType = pointerType;
 
     // Created on the first touch or pen contact, so a window that never sees one carries no recognizer.
@@ -474,11 +476,23 @@ public partial class Window : ContentControl, ILayoutRoundingHost
 
     // Whether the left or right button was held at the most recent pointer event; a press in
     // progress keeps tooltips away (see PopupManager.ShowToolTip).
-    private bool _isLeftOrRightButtonDown;
+    internal bool IsLeftOrRightButtonDown => IsLeftButtonDown || IsRightButtonDown;
 
-    internal bool IsLeftOrRightButtonDown => _isLeftOrRightButtonDown;
+    internal bool IsLeftButtonDown { get; private set; }
 
-    internal void NotePointerButtons(bool leftDown, bool rightDown) => _isLeftOrRightButtonDown = leftDown || rightDown;
+    internal bool IsRightButtonDown { get; private set; }
+
+    internal bool IsMiddleButtonDown { get; private set; }
+
+    internal ModifierKeys LastPointerModifiers { get; private set; }
+
+    internal void NotePointerState(bool leftDown, bool rightDown, bool middleDown, ModifierKeys modifiers)
+    {
+        IsLeftButtonDown = leftDown;
+        IsRightButtonDown = rightDown;
+        IsMiddleButtonDown = middleDown;
+        LastPointerModifiers = modifiers;
+    }
 
     internal void UpdateMouseOverChain(UIElement? oldLeaf, UIElement? newLeaf)
     {
@@ -1467,11 +1481,20 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         return args.Handled;
     }
 
-    internal void RaisePreviewKeyDown(KeyEventArgs e) => PreviewKeyDown?.Invoke(e);
+    internal void RaisePreviewKeyDown(KeyEventArgs e)
+    {
+        e.OriginalSource ??= WindowInputRouter.ResolveKeyRoutingStart(this);
+        PreviewKeyDown?.Invoke(e);
+    }
+
+    internal void RaisePreviewKeyUp(KeyEventArgs e)
+    {
+        e.OriginalSource ??= WindowInputRouter.ResolveKeyRoutingStart(this);
+        PreviewKeyUp?.Invoke(e);
+    }
 
     internal void RaisePreviewMouseDown(MouseEventArgs e) => PreviewMouseDown?.Invoke(e);
 
-    internal void RaisePreviewKeyUp(KeyEventArgs e) => PreviewKeyUp?.Invoke(e);
     internal void RaisePreviewMouseUp(MouseEventArgs e) => PreviewMouseUp?.Invoke(e);
 
     internal void RaisePreviewTextInput(TextInputEventArgs e) => PreviewTextInput?.Invoke(e);

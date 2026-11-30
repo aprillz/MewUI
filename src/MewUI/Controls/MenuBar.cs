@@ -311,9 +311,9 @@ public sealed partial class MenuBar : Control, IPopupOwner, IVisualTreeHost
         }
     }
 
-    protected override void OnMouseLeave()
+    protected override void OnMouseLeave(MouseEventArgs e)
     {
-        base.OnMouseLeave();
+        base.OnMouseLeave(e);
 
         // While the bar has the keys, the highlight is the key selection and stays.
         if (!IsFocused)

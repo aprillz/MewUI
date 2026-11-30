@@ -185,15 +185,15 @@ public sealed partial class ToggleSwitch : ToggleBase
         e.Handled = true;
     }
 
-    protected override void OnMouseEnter()
+    protected override void OnMouseEnter(MouseEventArgs e)
     {
-        base.OnMouseEnter();
+        base.OnMouseEnter(e);
         _pressCapture.PointerEntered();
     }
 
-    protected override void OnMouseLeave()
+    protected override void OnMouseLeave(MouseEventArgs e)
     {
-        base.OnMouseLeave();
+        base.OnMouseLeave(e);
         _pressCapture.PointerLeft();
     }
 

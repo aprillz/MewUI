@@ -1,3 +1,4 @@
+using Aprillz.MewUI.Controls;
 using Aprillz.MewUI.Platform;
 
 namespace Aprillz.MewUI;
@@ -31,6 +32,12 @@ public enum ModifierKeys
 /// </summary>
 public class KeyEventArgs
 {
+    /// <summary>
+    /// Gets the element the key is for: the focused element, or the window when nothing is focused. The value stays
+    /// the same while the event bubbles, and is null before the event is routed.
+    /// </summary>
+    public UIElement? OriginalSource { get; internal set; }
+
     /// <summary>
     /// Gets the platform-independent key.
     /// </summary>

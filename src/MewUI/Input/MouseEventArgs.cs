@@ -29,7 +29,7 @@ public class MouseEventArgs
     /// Gets the original element that was hit-tested for this event.
     /// This value remains stable while the event bubbles.
     /// </summary>
-    internal UIElement? OriginalSource { get; set; }
+    public UIElement? OriginalSource { get; internal set; }
 
     /// <summary>
     /// Gets the current element receiving the event as it bubbles.
@@ -85,7 +85,7 @@ public class MouseEventArgs
     /// <summary>
     /// Gets the device that produced this event. Defaults to <see cref="PointerType.Mouse"/>.
     /// </summary>
-    internal PointerType PointerType { get; init; }
+    public PointerType PointerType { get; internal init; }
 
     /// <summary>Gets whether the Control key was held.</summary>
     public bool ControlKey => (Modifiers & ModifierKeys.Control) != 0;

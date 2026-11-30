@@ -229,15 +229,16 @@ public abstract partial class UIElement : Element
         }
         else if (property == IsMouseOverProperty)
         {
+            var args = CreateMouseOverArgs();
             if (IsMouseOver)
             {
-                OnMouseEnter();
-                MouseEnter?.Invoke();
+                OnMouseEnter(args);
+                MouseEnter?.Invoke(args);
             }
             else
             {
-                OnMouseLeave();
-                MouseLeave?.Invoke();
+                OnMouseLeave(args);
+                MouseLeave?.Invoke(args);
             }
         }
         else if (property == CursorProperty)
@@ -454,12 +455,12 @@ public abstract partial class UIElement : Element
     /// <summary>
     /// Occurs when the mouse enters the element.
     /// </summary>
-    public event Action? MouseEnter;
+    public event Action<MouseEventArgs>? MouseEnter;
 
     /// <summary>
     /// Occurs when the mouse leaves the element.
     /// </summary>
-    public event Action? MouseLeave;
+    public event Action<MouseEventArgs>? MouseLeave;
 
     /// <summary>
     /// Occurs when a mouse button is pressed over the element.
@@ -1019,14 +1020,37 @@ public abstract partial class UIElement : Element
     /// <summary>
     /// Called when the mouse enters the element.
     /// </summary>
-    protected virtual void OnMouseEnter()
+    protected virtual void OnMouseEnter(MouseEventArgs e)
     { }
 
     /// <summary>
     /// Called when the mouse leaves the element.
     /// </summary>
-    protected virtual void OnMouseLeave()
+    protected virtual void OnMouseLeave(MouseEventArgs e)
     { }
+
+    /// <summary>Describes the pointer at its last reported position, since mouse-over also changes without a move.</summary>
+    private MouseEventArgs CreateMouseOverArgs()
+    {
+        var window = ResolveInputHostWindow() ?? FindVisualRoot() as Window;
+        if (window == null)
+        {
+            return new MouseEventArgs(default, default) { OriginalSource = this, Source = this };
+        }
+
+        return new MouseEventArgs(
+            window.LastMousePositionDip,
+            window.LastMouseScreenPositionPx,
+            leftButton: window.IsLeftButtonDown,
+            rightButton: window.IsRightButtonDown,
+            middleButton: window.IsMiddleButtonDown,
+            modifiers: window.LastPointerModifiers)
+        {
+            OriginalSource = this,
+            Source = this,
+            PointerType = window.LastPointerType,
+        };
+    }
 
     internal void RaiseMouseDown(MouseEventArgs e) => OnMouseDown(e);
 

@@ -1086,9 +1086,9 @@ public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocus
         SetHoverVisibleIndex(newHover);
     }
 
-    protected override void OnMouseLeave()
+    protected override void OnMouseLeave(MouseEventArgs e)
     {
-        base.OnMouseLeave();
+        base.OnMouseLeave(e);
 
         _hasLastMousePosition = false;
         SetHoverVisibleIndex(-1);

@@ -64,8 +64,8 @@ Receiver: `UIElement` and derived types (`where T : UIElement`).
 | `OnLostFocus(Action handler)` | `event LostFocus` | Subscribes handler to LostFocus. Occurs when the element loses keyboard focus. |
 | `OnMouseDoubleClick(Action<MouseEventArgs> handler)` | `event MouseDoubleClick` | Subscribes handler to MouseDoubleClick. Occurs when the user double-clicks a mouse button over the element. |
 | `OnMouseDown(Action<MouseEventArgs> handler)` | `event MouseDown` | Subscribes handler to MouseDown. Occurs when a mouse button is pressed over the element. |
-| `OnMouseEnter(Action handler)` | `event MouseEnter` | Subscribes handler to MouseEnter. Occurs when the mouse enters the element. |
-| `OnMouseLeave(Action handler)` | `event MouseLeave` | Subscribes handler to MouseLeave. Occurs when the mouse leaves the element. |
+| `OnMouseEnter(Action<MouseEventArgs> handler)` | `event MouseEnter` | Subscribes handler to MouseEnter. Occurs when the mouse enters the element. |
+| `OnMouseLeave(Action<MouseEventArgs> handler)` | `event MouseLeave` | Subscribes handler to MouseLeave. Occurs when the mouse leaves the element. |
 | `OnMouseMove(Action<MouseEventArgs> handler)` | `event MouseMove` | Subscribes handler to MouseMove. Occurs when the mouse moves over the element. |
 | `OnMouseUp(Action<MouseEventArgs> handler)` | `event MouseUp` | Subscribes handler to MouseUp. Occurs when a mouse button is released over the element. |
 | `OnMouseWheel(Action<MouseWheelEventArgs> handler)` | `event MouseWheel` | Subscribes handler to MouseWheel. Occurs when the mouse wheel is scrolled over the element. |

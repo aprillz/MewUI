@@ -1,7 +1,7 @@
 namespace Aprillz.MewUI;
 
 /// <summary>Device that produced a pointer event.</summary>
-internal enum PointerType
+public enum PointerType
 {
     /// <summary>An indirect device with a hover state and a persistent cursor.</summary>
     Mouse,

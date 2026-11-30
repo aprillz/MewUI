@@ -624,9 +624,9 @@ public sealed partial class Calendar : Control, IVisualTreeHost
         SetHotCell(HitTestCell(TransformFromRoot(e.Position)));
     }
 
-    protected override void OnMouseLeave()
+    protected override void OnMouseLeave(MouseEventArgs e)
     {
-        base.OnMouseLeave();
+        base.OnMouseLeave(e);
         SetHotCell(-1);
     }
 
