@@ -716,6 +716,33 @@ public sealed class Application
         }
     }
 
+    /// <summary>
+    /// Re-resolves styles and theme-dependent values in every window against the current theme. Call it
+    /// on the UI thread after a value that theme resolvers read from outside the theme has changed.
+    /// </summary>
+    public void InvalidateStyles()
+    {
+        var dispatcher = Dispatcher;
+        if (dispatcher != null && !dispatcher.IsOnUIThread)
+        {
+            throw new InvalidOperationException("InvalidateStyles must be called on the UI thread.");
+        }
+
+        var theme = Theme;
+        IsInvalidatingStyles = true;
+        try
+        {
+            ApplyThemeChange(theme, theme);
+        }
+        finally
+        {
+            IsInvalidatingStyles = false;
+        }
+    }
+
+    // True while InvalidateStyles broadcasts an unchanged theme, so elements still re-resolve and repaint.
+    internal bool IsInvalidatingStyles { get; private set; }
+
     private void ApplyThemeChange(Theme oldTheme, Theme newTheme)
     {
         var windows = _runtime?.SnapshotAllWindows() ?? Array.Empty<Window>();

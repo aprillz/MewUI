@@ -457,15 +457,19 @@ public abstract class FrameworkElement : UIElement, IDisposable
         OnThemeChanged(oldTheme, newTheme);
         InvokeThemeCallbacks(newTheme);
 
+        // A style invalidation broadcasts the same theme and still needs the re-resolve and repaint.
+        bool reresolve = !ReferenceEquals(oldTheme, newTheme) ||
+            (Application.IsRunning && Application.Current.IsInvalidatingStyles);
+
         // Theme-resolver setters in active element triggers resolve against the new theme.
-        if (!ReferenceEquals(oldTheme, newTheme))
+        if (reresolve)
         {
             EvaluateElementTriggers();
         }
 
         // Theme changes should cause a repaint even if no other input/layout happens.
         // This is especially important on platforms where theme notifications are not tied to OS paint messages.
-        if (!ReferenceEquals(oldTheme, newTheme))
+        if (reresolve)
         {
             InvalidateMeasure();
             InvalidateVisual();
