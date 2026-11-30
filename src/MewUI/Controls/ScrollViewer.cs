@@ -14,7 +14,9 @@ public enum ScrollMode
     /// <summary>Scrollbars appear automatically when needed.</summary>
     Auto,
     /// <summary>Scrollbars are always visible.</summary>
-    Visible
+    Visible,
+    /// <summary>The content scrolls but no scrollbar appears.</summary>
+    Hidden
 }
 
 /// <summary>
@@ -127,6 +129,16 @@ public sealed partial class ScrollViewer : ContentControl
     /// Gets the content viewport height (excluding border inset and padding).
     /// </summary>
     public double ViewportHeight => _viewport.Height;
+
+    /// <summary>
+    /// Gets the width of the scrollable content. <see cref="ScrollChanged"/> is raised when it changes.
+    /// </summary>
+    public double ExtentWidth => _extent.Width;
+
+    /// <summary>
+    /// Gets the height of the scrollable content. <see cref="ScrollChanged"/> is raised when it changes.
+    /// </summary>
+    public double ExtentHeight => _extent.Height;
 
     /// <summary>
     /// Gets the horizontal scroll offset. Observable: the value is published whenever the scroll
@@ -414,10 +426,10 @@ public sealed partial class ScrollViewer : ContentControl
         // rounding differences at non-integer DPI scales.
         bool needV = (long)_scroll.GetExtentPx(1) > (long)_scroll.GetViewportPx(1) + 1;
         bool needH = (long)_scroll.GetExtentPx(0) > (long)_scroll.GetViewportPx(0) + 1;
-        _canScrollV = IsBarVisible(VerticalScroll, needV);
-        _canScrollH = IsBarVisible(HorizontalScroll, needH);
-        _vBar.IsVisible = _canScrollV;
-        _hBar.IsVisible = _canScrollH;
+        _canScrollV = CanScroll(VerticalScroll, needV);
+        _canScrollH = CanScroll(HorizontalScroll, needH);
+        _vBar.IsVisible = _canScrollV && VerticalScroll != ScrollMode.Hidden;
+        _hBar.IsVisible = _canScrollH && HorizontalScroll != ScrollMode.Hidden;
         _vBar.RenderOpacity = AutoHideScrollBars ? _barFade.Opacity : 1.0;
         _hBar.RenderOpacity = AutoHideScrollBars ? _barFade.Opacity : 1.0;
 
@@ -718,12 +730,12 @@ public sealed partial class ScrollViewer : ContentControl
         return LayoutRounding.MakeClipRect(expanded, dpiScale, rightPx: 0, bottomPx: 0);
     }
 
-    private static bool IsBarVisible(ScrollMode visibility, bool needed)
-        => visibility switch
+    private static bool CanScroll(ScrollMode mode, bool needed)
+        => mode switch
         {
             ScrollMode.Disabled => false,
             ScrollMode.Visible => true,
-            ScrollMode.Auto => needed,
+            ScrollMode.Auto or ScrollMode.Hidden => needed,
             _ => false
         };
 
