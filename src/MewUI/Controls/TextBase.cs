@@ -47,6 +47,14 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
         MewProperty<Color>.Register<TextBase>(nameof(SelectionBackground), default,
             MewPropertyOptions.AffectsRender);
 
+    public static readonly MewProperty<Color?> PlaceholderForegroundProperty =
+        MewProperty<Color?>.Register<TextBase>(nameof(PlaceholderForeground), null,
+            MewPropertyOptions.AffectsRender);
+
+    public static readonly MewProperty<Color?> CaretBrushProperty =
+        MewProperty<Color?>.Register<TextBase>(nameof(CaretBrush), null,
+            MewPropertyOptions.AffectsRender, static (self, _, _) => self.InvalidateCaret());
+
     public static readonly MewProperty<bool> AcceptTabProperty =
         MewProperty<bool>.Register<TextBase>(nameof(AcceptTab), false);
 
@@ -157,6 +165,26 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
         get => GetValue(ImeModeProperty);
         set => SetValue(ImeModeProperty, value);
     }
+
+    /// <summary>
+    /// Gets or sets the color of the placeholder text; null uses the theme's.
+    /// </summary>
+    public Color? PlaceholderForeground
+    {
+        get => GetValue(PlaceholderForegroundProperty);
+        set => SetValue(PlaceholderForegroundProperty, value);
+    }
+
+    /// <summary>
+    /// Gets or sets the color of the caret; null uses the text color.
+    /// </summary>
+    public Color? CaretBrush
+    {
+        get => GetValue(CaretBrushProperty);
+        set => SetValue(CaretBrushProperty, value);
+    }
+
+    private protected Color EffectivePlaceholderForeground => PlaceholderForeground ?? Theme.Palette.PlaceholderText;
 
     /// <summary>
     /// Gets or sets the placeholder text shown while the document is empty.

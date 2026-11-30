@@ -10,6 +10,7 @@ Receiver: `TextBase` and derived types (`where T : TextBase`).
 | Method | Sets | Summary |
 |---|---|---|
 | `AcceptTab(bool value = true)` | `AcceptTab` | Sets whether Tab inserts a tab character instead of moving focus. |
+| `CaretBrush(Color? value)` | `CaretBrush` | Sets the color of the caret; null uses the text color. |
 | `CaretPosition(int value)` | `CaretPosition` | Sets the caret position as a character index into the document. |
 | `ImeMode(ImeMode value)` | `ImeMode` | Sets the IME mode for this text control. |
 | `IsReadOnly(bool value = true)` | `IsReadOnly` | Sets whether the text is read-only. |
@@ -20,6 +21,7 @@ Receiver: `TextBase` and derived types (`where T : TextBase`).
 | `OnTextCompositionUpdate(Action<TextCompositionEventArgs> handler)` | `event TextCompositionUpdate` | Subscribes handler to TextCompositionUpdate. Occurs when the IME composition text changes. |
 | `OnTextInput(Action<TextInputEventArgs> handler)` | `event TextInput` | Subscribes handler to TextInput. Occurs when the control receives text input. |
 | `Placeholder(string value)` | `Placeholder` | Sets the placeholder text shown while the document is empty. |
+| `PlaceholderForeground(Color? value)` | `PlaceholderForeground` | Sets the color of the placeholder text; null uses the theme's. |
 | `SelectionBackground(Color value)` | `SelectionBackground` | Sets the color painted behind the selected text; the default style dims it while the control does not have focus. |
 | `SelectionForeground(Color? value)` | `SelectionForeground` | Sets the color the selected glyphs are painted in; null keeps their own colors, so a colorized document stays readable through a selection. |
 

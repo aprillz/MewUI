@@ -133,14 +133,12 @@ public abstract class SingleLineTextBase : TextBase
         try
         {
             context.SetClip(LayoutRounding.MakeClipRect(_contentBounds, GetDpi() / 96.0));
-            if (_document.TextLength == 0 && !string.IsNullOrEmpty(Placeholder) && !IsFocused)
+            if (_document.TextLength == 0 && !string.IsNullOrEmpty(Placeholder))
             {
                 DrawPlaceholder(context);
             }
-            else
-            {
-                DrawDocument(context);
-            }
+
+            DrawDocument(context);
         }
         finally
         {
@@ -381,7 +379,7 @@ public abstract class SingleLineTextBase : TextBase
         var layout = GetGraphicsFactory().TextEngine.GetOrCreateLayout(
             CreateMeasureRequest(Placeholder), TextLayoutCachePolicy.Owner, this);
         double top = _contentBounds.Y + Math.Max(0, (_contentBounds.Height - layout.MeasuredSize.Height) / 2);
-        var options = new TextDrawOptions(Theme.Palette.PlaceholderText, Owner: this);
+        var options = new TextDrawOptions(EffectivePlaceholderForeground, Owner: this);
         context.Text.Draw(layout, new Point(_contentBounds.X, top), in options);
     }
 
@@ -410,7 +408,7 @@ public abstract class SingleLineTextBase : TextBase
         if (IsFocused && CaretVisible)
         {
             var caret = GetCharRectInWindow(_editor.CaretPosition);
-            context.FillRectangle(new Rect(caret.X, caret.Y, 1, Math.Max(1, caret.Height)), Foreground);
+            context.FillRectangle(new Rect(caret.X, caret.Y, 1, Math.Max(1, caret.Height)), CaretBrush ?? Foreground);
         }
     }
 
