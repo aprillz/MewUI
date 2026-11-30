@@ -37,7 +37,7 @@ public sealed class RetainedHoverAfterScrollTests
         Application.DefaultGraphicsFactory = factory;
 
         var window = HeadlessWindow.Create(SURFACE_WIDTH, SURFACE_HEIGHT);
-        var list = new ListBox { ItemHeight = ITEM_HEIGHT };
+        var list = new ListBox { ItemsLayout = new RowsLayout { ItemHeight = ITEM_HEIGHT } };
         list.ItemsSource = ItemsView.Create(Enumerable.Range(0, ITEM_COUNT).Select(index => "Item " + index).ToList());
         window.Content = list;
         window.PerformLayout();

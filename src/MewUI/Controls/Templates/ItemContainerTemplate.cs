@@ -13,28 +13,33 @@ internal sealed class ItemContainerTemplate : IDataTemplate
     private readonly IDataTemplate _inner;
     private readonly Func<int, bool> _isSelected;
     private readonly Func<ItemContainer> _create;
-    private readonly Action<ItemContainer, int> _configure;
+    private readonly Action<ItemContainer, object?, int> _prepareForItem;
+    private readonly Action<ItemContainer, object?> _clearForItem;
     private readonly PrepareContainerHandler<ItemContainer, object?>? _prepare;
     private readonly PrepareContainerHandler<ItemContainer, object?>? _clear;
 
     public ItemContainerTemplate(
         IDataTemplate inner,
         Func<int, bool> isSelected,
-        Action<ItemContainer, int> configure,
+        Func<ItemContainer> create,
+        Action<ItemContainer, object?, int> prepareForItem,
+        Action<ItemContainer, object?> clearForItem,
         PrepareContainerHandler<ItemContainer, object?>? prepare,
-        PrepareContainerHandler<ItemContainer, object?>? clear,
-        Func<ItemContainer>? create = null)
+        PrepareContainerHandler<ItemContainer, object?>? clear)
     {
         ArgumentNullException.ThrowIfNull(inner);
         ArgumentNullException.ThrowIfNull(isSelected);
-        ArgumentNullException.ThrowIfNull(configure);
+        ArgumentNullException.ThrowIfNull(create);
+        ArgumentNullException.ThrowIfNull(prepareForItem);
+        ArgumentNullException.ThrowIfNull(clearForItem);
 
         _inner = inner;
         _isSelected = isSelected;
-        _configure = configure;
+        _create = create;
+        _prepareForItem = prepareForItem;
+        _clearForItem = clearForItem;
         _prepare = prepare;
         _clear = clear;
-        _create = create ?? CreateDefaultContainer;
     }
 
     public IDataTemplate Inner => _inner;
@@ -53,7 +58,7 @@ internal sealed class ItemContainerTemplate : IDataTemplate
         container.SetIndex(index);
         container.SetItem(item);
         container.SetIsSelected(_isSelected(index));
-        _configure(container, index);
+        _prepareForItem(container, item, index);
 
         _inner.Bind(ContentOf(container), item, index, context);
         if (_prepare != null)
@@ -74,13 +79,12 @@ internal sealed class ItemContainerTemplate : IDataTemplate
     {
         var container = (ItemContainer)view;
         _clear?.Invoke(container, item, index, context);
+        _clearForItem(container, item);
         _inner.Unbind(ContentOf(container), item, index, context);
         container.SetIndex(-1);
         container.SetItem(null);
         container.SetIsSelected(false);
     }
-
-    private static ItemContainer CreateDefaultContainer() => new();
 
     private static FrameworkElement ContentOf(ItemContainer container)
         => (FrameworkElement)container.Content!;

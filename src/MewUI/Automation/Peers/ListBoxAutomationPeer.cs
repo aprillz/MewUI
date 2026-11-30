@@ -62,15 +62,15 @@ internal class ItemsControlAutomationPeer : UIElementAutomationPeer, IScrollProv
     }
 }
 
-/// <summary>The peer of a <see cref="ListBox"/>: a list that reports and changes its selection.</summary>
-internal sealed class ListBoxAutomationPeer : ItemsControlAutomationPeer, ISelectionProvider
+/// <summary>The peer of a <see cref="SelectingItemsControl"/>: a list that reports and changes its selection.</summary>
+internal sealed class SelectingItemsControlAutomationPeer : ItemsControlAutomationPeer, ISelectionProvider
 {
-    public ListBoxAutomationPeer(ListBox owner)
+    public SelectingItemsControlAutomationPeer(SelectingItemsControl owner)
         : base(owner)
     {
     }
 
-    private ListBox OwnerList => (ListBox)Owner;
+    private SelectingItemsControl OwnerList => (SelectingItemsControl)Owner;
 
     public bool CanSelectMultiple => OwnerList.SelectionMode != ItemsSelectionMode.Single;
 
@@ -97,7 +97,7 @@ internal sealed class ListBoxAutomationPeer : ItemsControlAutomationPeer, ISelec
 
     protected override void OnOwnerPropertyChanged(MewProperty property)
     {
-        if (property == ListBox.SelectedIndexProperty)
+        if (property == SelectingItemsControl.SelectedIndexProperty)
         {
             RaisePropertyChangedEvent(AutomationProperty.SelectionProperty, null, OwnerList.SelectedIndex);
             if (Owner.IsFocused)
@@ -129,8 +129,7 @@ internal class ItemContainerAutomationPeer : UIElementAutomationPeer, IScrollIte
         int index = OwnerContainer.Index;
         var source = ItemsControlAutomationPeer.OwningItemsControl(Owner) switch
         {
-            ListBox list => list.ItemsSource,
-            NavigationList navigation => navigation.ItemsSource,
+            SelectingItemsControl list => list.ItemsSource,
             _ => null,
         };
 
@@ -161,14 +160,8 @@ internal class ItemContainerAutomationPeer : UIElementAutomationPeer, IScrollIte
         int index = OwnerContainer.Index;
         switch (ItemsControlAutomationPeer.OwningItemsControl(Owner))
         {
-            case ListBox list:
-                list.ScrollIntoView(index);
-                break;
             case ItemsControl items:
                 items.ScrollIntoView(index);
-                break;
-            case NavigationList navigation:
-                navigation.ScrollIntoView(index);
                 break;
             default:
                 throw new InvalidOperationException("The item is not in a scrolling list.");
@@ -176,27 +169,27 @@ internal class ItemContainerAutomationPeer : UIElementAutomationPeer, IScrollIte
     }
 }
 
-/// <summary>The peer of a <see cref="ListBox"/> item: selecting it selects the item as a click would.</summary>
-internal sealed class ListBoxItemAutomationPeer : ItemContainerAutomationPeer, ISelectionItemProvider
+/// <summary>The peer of a <see cref="SelectingItemsControl"/> item: selecting it selects the item as a click would.</summary>
+internal sealed class SelectingItemAutomationPeer : ItemContainerAutomationPeer, ISelectionItemProvider
 {
-    public ListBoxItemAutomationPeer(ItemContainer owner)
+    public SelectingItemAutomationPeer(ItemContainer owner)
         : base(owner)
     {
     }
 
-    private ListBox? OwnerList => ItemsControlAutomationPeer.OwningItemsControl(Owner) as ListBox;
+    private SelectingItemsControl? OwnerList => ItemsControlAutomationPeer.OwningItemsControl(Owner) as SelectingItemsControl;
 
     public bool IsSelected => OwnerContainer.IsSelected;
 
     public AutomationPeer? SelectionContainer => OwnerList?.GetAutomationPeer();
 
     protected override bool HasKeyboardFocusCore()
-        => OwnerList is ListBox list && list.IsFocused && list.SelectedIndex == OwnerContainer.Index;
+        => OwnerList is SelectingItemsControl list && list.IsFocused && list.SelectedIndex == OwnerContainer.Index;
 
     public void Select()
     {
         AutomationGuard.ThrowIfDisabled(this);
-        var list = RequireList();
+        var list = RequireSelectable();
         var multi = list.ItemsSource.AsMultiSelectable();
         if (multi != null && multi.SelectionMode != ItemsSelectionMode.Single)
         {
@@ -204,14 +197,14 @@ internal sealed class ListBoxItemAutomationPeer : ItemContainerAutomationPeer, I
         }
         else
         {
-            list.CommitFromAutomation(ListBox.SelectedIndexProperty, OwnerContainer.Index);
+            list.CommitFromAutomation(SelectingItemsControl.SelectedIndexProperty, OwnerContainer.Index);
         }
     }
 
     public void AddToSelection()
     {
         AutomationGuard.ThrowIfDisabled(this);
-        var list = RequireList();
+        var list = RequireSelectable();
         var multi = list.ItemsSource.AsMultiSelectable();
         if (multi != null && multi.SelectionMode != ItemsSelectionMode.Single)
         {
@@ -238,7 +231,7 @@ internal sealed class ListBoxItemAutomationPeer : ItemContainerAutomationPeer, I
         }
         else if (list.SelectedIndex == OwnerContainer.Index)
         {
-            list.CommitFromAutomation(ListBox.SelectedIndexProperty, -1);
+            list.CommitFromAutomation(SelectingItemsControl.SelectedIndexProperty, -1);
         }
     }
 
@@ -252,6 +245,17 @@ internal sealed class ListBoxItemAutomationPeer : ItemContainerAutomationPeer, I
         base.OnOwnerPropertyChanged(property);
     }
 
-    private ListBox RequireList()
+    private SelectingItemsControl RequireSelectable()
+    {
+        var list = RequireList();
+        if (!list.IsSelectable(OwnerContainer.Index))
+        {
+            throw new InvalidOperationException("The item cannot be selected.");
+        }
+
+        return list;
+    }
+
+    private SelectingItemsControl RequireList()
         => OwnerList ?? throw new InvalidOperationException("The item is no longer in a list.");
 }

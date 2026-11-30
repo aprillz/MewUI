@@ -43,7 +43,7 @@ public sealed class ComboBoxPopupSmokeTests
 
         var window = HeadlessWindow.Create();
         var grid = new GridView()
-            .RowHeight(30)
+            .ItemsLayout(new RowsLayout { ItemHeight = 30 })
             .Columns(
                 new GridViewColumn<RowItem>()
                     .Header("Role")

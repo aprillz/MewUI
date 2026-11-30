@@ -7,17 +7,18 @@ namespace Aprillz.MewUI.Controls;
 /// <summary>
 /// A hierarchical tree view control with expand/collapse functionality.
 /// </summary>
-public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocusIntoViewHost, IVirtualizedTabNavigationHost, ISelector, IMultiSelector
+public partial class TreeView : Control, ISubtreeInvalidationHost, IFocusIntoViewHost, IVirtualizedTabNavigationHost, ISelector, IMultiSelector
 {
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<TreeView>(DefaultStyles.CreateTreeViewStyle);
 
-    private readonly FixedHeightItemsPresenter _presenter;
+    private IItemsPresenter _presenter;
     private readonly ScrollViewer _scrollViewer;
     private uint _itemBindingGeneration;
     private ITreeItemsView _itemsSource = TreeItemsView.Empty;
-    // The application's template; the presenter holds it wrapped in a row container while a hook is registered.
-    private IDataTemplate _itemTemplate;
+    private readonly IDataTemplate _defaultItemTemplate;
+    // What was asked of a source with no nodes yet. The properties keep it until the node is there.
+    private object? _pendingItem;
     private PrepareContainerHandler<ItemContainer, object?>? _prepareContainer;
     private PrepareContainerHandler<ItemContainer, object?>? _clearContainer;
     // Row a finger pressed, held until the release decides between a tap and a scroll.
@@ -35,47 +36,87 @@ public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocus
     // Observed widths are DIP values that never shrink, so they must not outlive their scale.
     private uint _observedExtentDpi;
 
+    /// <summary>The hierarchical view that supplies the visible rows; null shows none.</summary>
+    public static readonly MewProperty<ITreeItemsView> ItemsSourceProperty =
+        MewProperty<ITreeItemsView>.Register<TreeView>(nameof(ItemsSource), TreeItemsView.Empty, MewPropertyOptions.None,
+            static (self, _, newValue) => self.ChangeItemsSource(newValue));
+
     /// <summary>
     /// Gets or sets the items source: the hierarchical view that supplies the visible rows.
     /// </summary>
     public ITreeItemsView ItemsSource
     {
         get => _itemsSource;
-        set
+        set => SetValue(ItemsSourceProperty, value ?? TreeItemsView.Empty);
+    }
+
+    private void ChangeItemsSource(ITreeItemsView value)
+    {
+        if (ReferenceEquals(_itemsSource, value))
         {
-            value ??= TreeItemsView.Empty;
-            if (ReferenceEquals(_itemsSource, value))
-            {
-                return;
-            }
+            return;
+        }
 
-            _itemsSource.Changed -= OnItemsChanged;
-            _itemsSource.SelectionChanged -= OnItemsSelectionChanged;
-            if (_itemsSource is IMultiSelectableItemsView oldMulti)
-            {
-                oldMulti.SelectedIndicesChanged -= OnItemsSelectedIndicesChanged;
-            }
+        _itemsSource.Changed -= OnItemsChanged;
+        _itemsSource.SelectionChanged -= OnItemsSelectionChanged;
+        if (_itemsSource is IMultiSelectableItemsView oldMulti)
+        {
+            oldMulti.SelectedIndicesChanged -= OnItemsSelectedIndicesChanged;
+        }
 
-            _itemsSource = value;
-            _itemsSource.Changed += OnItemsChanged;
-            _itemsSource.SelectionChanged += OnItemsSelectionChanged;
-            if (_itemsSource is IMultiSelectableItemsView newMulti)
-            {
-                newMulti.SelectedIndicesChanged += OnItemsSelectedIndicesChanged;
-            }
+        _itemsSource = value;
+        _itemsSource.Changed += OnItemsChanged;
+        _itemsSource.SelectionChanged += OnItemsSelectionChanged;
+        if (_itemsSource is IMultiSelectableItemsView newMulti)
+        {
+            newMulti.SelectedIndicesChanged += OnItemsSelectedIndicesChanged;
+        }
 
-            // The selection mode is a control-level setting; re-apply it so it survives a source swap.
-            _itemsSource.SetSelectionMode(SelectionMode);
+        // The selection mode is a control-level setting; re-apply it so it survives a source swap.
+        _itemsSource.SetSelectionMode(SelectionMode);
 
+        _presenter.ItemsSource = _itemsSource;
+        _presenter.RecycleAll();
+        InvalidateItemBindings();
+
+        if (_pendingItem != null && _itemsSource.SelectedItem == null)
+        {
+            TryApplyPendingItem(isFinal: true);
+        }
+        else
+        {
             // The old source's selection no longer applies; re-sync from the new source
             // rather than leaving stale references to the previous source's item/node.
+            _pendingItem = null;
             _selectedNode = _itemsSource.SelectedItem as TreeViewNode;
             _selectedItem = _itemsSource.SelectedItem;
             SyncSelectionProperties(commit: false);
+        }
+    }
 
-            _presenter.ItemsSource = _itemsSource;
-            _presenter.RecycleAll();
-            InvalidateItemBindings();
+    /// <summary>
+    /// Selects what was asked of the source while it was empty, once that node is there. With
+    /// <paramref name="isFinal"/> a source that has nodes but not that one drops the request.
+    /// </summary>
+    private void TryApplyPendingItem(bool isFinal)
+    {
+        if (_pendingItem is not object item || _itemsSource.Count == 0)
+        {
+            return;
+        }
+
+        _itemsSource.SelectedItem = item;
+        if (_itemsSource.SelectedItem != null)
+        {
+            _pendingItem = null;
+            SyncSelectionProperties(commit: true);
+        }
+        else if (isFinal)
+        {
+            _pendingItem = null;
+            _selectedNode = null;
+            _selectedItem = null;
+            SyncSelectionProperties(commit: true);
         }
     }
 
@@ -203,22 +244,29 @@ public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocus
     private void OnSelectedNodePropertyChanged(TreeViewNode? node)
     {
         if (_syncingSelection) return;
-        _syncingSelection = true;
-        try { SetSelectedNodeCore(node); }
-        finally { _syncingSelection = false; }
-        SyncSelectionProperties(commit: false);
+        SelectFromProperty(node);
     }
 
     private void OnSelectedItemPropertyChanged(object? item)
     {
         if (_syncingSelection) return;
+        SelectFromProperty(item);
+    }
+
+    private void SelectFromProperty(object? item)
+    {
         _syncingSelection = true;
         try
         {
-            if (item is TreeViewNode node)
-                SetSelectedNodeCore(node);
-            else
-                _itemsSource.SelectedItem = item;
+            _pendingItem = item != null && _itemsSource.Count == 0 ? item : null;
+            if (_pendingItem != null)
+            {
+                SetCurrentValue(SelectedNodeProperty, item as TreeViewNode);
+                SetCurrentValue(SelectedItemProperty, item);
+                return;
+            }
+
+            _itemsSource.SelectedItem = item;
         }
         finally { _syncingSelection = false; }
         SyncSelectionProperties(commit: false);
@@ -287,17 +335,86 @@ public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocus
     /// </summary>
     public event Action<TreeViewExpansionEventArgs>? Collapsing;
 
-    /// <summary>
-    /// Gets or sets the height of each tree node row.
-    /// </summary>
-    public static readonly MewProperty<double> ItemHeightProperty =
-        MewProperty<double>.Register<TreeView>(nameof(ItemHeight), double.NaN, MewPropertyOptions.AffectsLayout);
+    /// <summary>How the rows are laid out; null uses rows of the theme's height.</summary>
+    public static readonly MewProperty<RowsLayout?> ItemsLayoutProperty =
+        MewProperty<RowsLayout?>.Register<TreeView>(nameof(ItemsLayout), null, MewPropertyOptions.AffectsLayout,
+            static (self, _, _) => self.ApplyItemsLayout());
 
-    /// <summary>Gets or sets the height of each tree node row.</summary>
-    public double ItemHeight
+    /// <summary>Gets or sets how the rows are laid out; null uses rows of the theme's height.</summary>
+    public RowsLayout? ItemsLayout
     {
-        get => GetValue(ItemHeightProperty);
-        set => SetValue(ItemHeightProperty, value);
+        get => GetValue(ItemsLayoutProperty);
+        set => SetValue(ItemsLayoutProperty, value);
+    }
+
+    private RowsLayout EffectiveLayout => ItemsLayout ?? new RowsLayout { ItemHeight = RowsLayout.DefaultListRowHeight(Theme) };
+
+    private double RowHeight => RowsLayout.HeightOf(ItemsLayout, RowsLayout.DefaultListRowHeight(Theme));
+
+    private void ApplyItemsLayout()
+    {
+        var layout = EffectiveLayout;
+        if (_scrollViewer == null || layout.TryApply(_presenter))
+        {
+            return;
+        }
+
+        double horizontalOffset = _scrollViewer.HorizontalOffset;
+        double verticalOffset = _scrollViewer.VerticalOffset;
+        _presenter.OffsetCorrectionRequested -= OnPresenterOffsetCorrectionRequested;
+        _scrollViewer.Content = null;
+        (_presenter as IDisposable)?.Dispose();
+
+        _presenter = layout.CreatePresenter();
+        InitializePresenter(_presenter);
+        _scrollViewer.Content = (UIElement)_presenter;
+        _scrollViewer.SetScrollOffsets(horizontalOffset, verticalOffset);
+        _hoverVisibleIndex = -1;
+        InvalidateItemBindings();
+    }
+
+    private void InitializePresenter(IItemsPresenter presenter)
+    {
+        presenter.ItemsSource = _itemsSource;
+        // The row container draws the expander and the row backgrounds, so the default template is
+        // wrapped like any other.
+        presenter.ItemTemplate = WrapItemTemplate(ItemTemplate ?? _defaultItemTemplate);
+        presenter.ItemBindingGeneration = _itemBindingGeneration;
+        presenter.ItemHeightHint = RowHeight;
+        presenter.UseHorizontalExtentForLayout = HorizontalScroll != ScrollMode.Disabled;
+        presenter.OffsetCorrectionRequested += OnPresenterOffsetCorrectionRequested;
+    }
+
+    private void OnPresenterOffsetCorrectionRequested(Point offset)
+        => _scrollViewer.SetScrollOffsets(_scrollViewer.HorizontalOffset, offset.Y);
+
+    /// <summary>The named style of each row; null uses the style of the row type.</summary>
+    public static readonly MewProperty<string?> ItemContainerStyleNameProperty =
+        MewProperty<string?>.Register<TreeView>(nameof(ItemContainerStyleName), null, MewPropertyOptions.None,
+            static (self, _, _) => self.ReapplyItemTemplate());
+
+    /// <summary>Gets or sets the name of the style each row takes; null uses the style of the row type.</summary>
+    public string? ItemContainerStyleName
+    {
+        get => GetValue(ItemContainerStyleNameProperty);
+        set => SetValue(ItemContainerStyleNameProperty, value);
+    }
+
+    private TreeRowContainer CreateStyledContainer()
+    {
+        var container = CreateContainerForItem();
+        if (ItemContainerStyleName is string styleName)
+        {
+            container.StyleName = styleName;
+        }
+
+        return container;
+    }
+
+    private void ReapplyItemTemplate()
+    {
+        _presenter.ItemTemplate = WrapItemTemplate(ItemTemplate ?? _defaultItemTemplate);
+        InvalidateItemBindings();
     }
 
     /// <summary>
@@ -316,22 +433,25 @@ public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocus
 
     private void OnItemPaddingChanged()
     {
+        // The constructor sets the theme's padding before there is a presenter.
         if (_presenter != null)
-            _presenter.ItemPadding = ItemPadding;
+        {
+            RefreshRowContainerConfiguration();
+        }
+
         InvalidateItemBindings();
     }
 
-    /// <summary>Gets or sets the node template; unset, the default template is used.</summary>
-    public IDataTemplate ItemTemplate
+    /// <summary>The template of a node; null uses the default template, which shows the node's text.</summary>
+    public static readonly MewProperty<IDataTemplate?> ItemTemplateProperty =
+        MewProperty<IDataTemplate?>.Register<TreeView>(nameof(ItemTemplate), null, MewPropertyOptions.AffectsLayout,
+            static (self, _, _) => self.ReapplyItemTemplate());
+
+    /// <summary>Gets or sets the node template; null uses the default template, which shows the node's text.</summary>
+    public IDataTemplate? ItemTemplate
     {
-        get => _itemTemplate;
-        set
-        {
-            ArgumentNullException.ThrowIfNull(value);
-            _itemTemplate = value;
-            _presenter.ItemTemplate = WrapItemTemplate(value);
-            InvalidateItemBindings();
-        }
+        get => GetValue(ItemTemplateProperty);
+        set => SetValue(ItemTemplateProperty, value);
     }
 
     /// <summary>
@@ -341,8 +461,7 @@ public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocus
     internal void SetPrepareContainer(PrepareContainerHandler<ItemContainer, object?>? hook)
     {
         _prepareContainer = hook;
-        _presenter.ItemTemplate = WrapItemTemplate(_itemTemplate);
-        InvalidateItemBindings();
+        ReapplyItemTemplate();
     }
 
     /// <summary>
@@ -351,8 +470,7 @@ public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocus
     internal void SetClearContainer(PrepareContainerHandler<ItemContainer, object?>? hook)
     {
         _clearContainer = hook;
-        _presenter.ItemTemplate = WrapItemTemplate(_itemTemplate);
-        InvalidateItemBindings();
+        ReapplyItemTemplate();
     }
 
     /// <summary>
@@ -363,28 +481,115 @@ public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocus
     private IDataTemplate WrapItemTemplate(IDataTemplate template)
         => new ItemContainerTemplate(
             template,
-            IsSelected,
-            ConfigureRowContainer,
+            IsItemSelected,
+            CreateStyledContainer,
+            (container, item, index) => PrepareContainerForItem((TreeRowContainer)container, item, index),
+            (container, item) => ClearContainerForItem((TreeRowContainer)container, item),
             _prepareContainer,
-            _clearContainer,
-            static () => new TreeRowContainer());
+            _clearContainer);
 
-    private void ConfigureRowContainer(ItemContainer container, int index)
+    /// <summary>
+    /// Creates a row container. Rows are recycled across nodes, so one is not tied to the node it is created for.
+    /// </summary>
+    protected virtual TreeRowContainer CreateContainerForItem() => new();
+
+    /// <summary>
+    /// Prepares a row for the node it now holds. Called on every bind, and again when the tree refreshes its rows,
+    /// before the application's prepare hook, which can still override what this sets.
+    /// </summary>
+    /// <remarks>
+    /// The row keeps what this sets when it is recycled: set the same properties for every node, or put them back in
+    /// <see cref="ClearContainerForItem"/>. Call the base implementation, which sets the state the row draws.
+    /// </remarks>
+    protected virtual void PrepareContainerForItem(TreeRowContainer container, object? item, int index)
     {
-        container.RowPadding = _presenter.ItemPadding;
-        container.CornerRadius = _presenter.ItemRadius;
-        // The tree draws the indent and the expander underneath the container, so the content is
-        // pushed past them here rather than by the presenter's container rect.
-        container.Padding = new Thickness(_itemsSource.GetDepth(index) * Indent + Indent, 0, 0, 0);
+        if (ItemContainerStyleName == null)
+        {
+            container.CornerRadius = _presenter.ItemRadius;
+        }
+
+        // The row draws the indent and the expander, so its content is pushed past them.
+        var padding = ItemPadding;
+        double indent = _itemsSource.GetDepth(index) * Indent + Indent;
+        container.Padding = new Thickness(padding.Left + indent, padding.Top, padding.Right, padding.Bottom);
         container.SetIsHovered(index == _hoverVisibleIndex);
 
-        if (container is TreeRowContainer row)
+        container.Indent = Indent;
+        container.Depth = _itemsSource.GetDepth(index);
+        container.HasChildren = _itemsSource.GetHasChildren(index);
+        container.IsExpanded = _itemsSource.GetIsExpanded(index);
+    }
+
+    /// <summary>Cleans a row up when it gives its node back, after the application's clear hook.</summary>
+    protected virtual void ClearContainerForItem(TreeRowContainer container, object? item)
+    {
+    }
+
+    /// <summary>Returns whether the visible row at that index is selected, for <see cref="ItemContainer.IsSelected"/>.</summary>
+    protected virtual bool IsItemSelected(int index) => IsSelected(index);
+
+    internal void OnContainerSelectionRequested(ItemContainer container, bool isSelected)
+    {
+        int index = container.Index;
+        if (index >= 0)
         {
-            row.Indent = Indent;
-            row.Depth = _itemsSource.GetDepth(index);
-            row.HasChildren = _itemsSource.GetHasChildren(index);
-            row.IsExpanded = _itemsSource.GetIsExpanded(index);
+            var multi = _itemsSource.AsMultiSelectable();
+            if (multi != null && multi.SelectionMode != ItemsSelectionMode.Single)
+            {
+                multi.SetSelected(index, isSelected);
+            }
+            else if (isSelected)
+            {
+                _itemsSource.SelectedIndex = index;
+            }
+            else if (_itemsSource.SelectedIndex == index)
+            {
+                _itemsSource.SelectedIndex = -1;
+            }
         }
+
+        container.SetIsSelected(index >= 0 && IsItemSelected(index));
+    }
+
+    /// <summary>
+    /// Brings the selection and the prepared state of every realized row up to date without binding it again.
+    /// </summary>
+    protected void RefreshContainers() => RefreshContainerSelection();
+
+    /// <summary>Binds every realized row again at the next layout.</summary>
+    protected void InvalidateContainers() => InvalidateItemBindings();
+
+    /// <summary>
+    /// Gets the visible row index a container currently shows, or -1 when it shows none or belongs to another control.
+    /// </summary>
+    public int IndexFromContainer(ItemContainer container)
+    {
+        ArgumentNullException.ThrowIfNull(container);
+        for (var current = container.Parent; current != null; current = current.Parent)
+        {
+            if (current is TreeView or ScrollableItemsBase)
+            {
+                return ReferenceEquals(current, this) ? container.Index : -1;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// Gets the rows realized now. They are recycled, so use the result at once rather than keeping it.
+    /// </summary>
+    public IEnumerable<TreeRowContainer> GetRealizedContainers()
+    {
+        var rows = new List<TreeRowContainer>();
+        _presenter.VisitRealized((int _, FrameworkElement element) =>
+        {
+            if (element is TreeRowContainer row)
+            {
+                rows.Add(row);
+            }
+        });
+        return rows;
     }
 
     /// <summary>Moves the hover to one row, repainting only the containers that change.</summary>
@@ -408,10 +613,10 @@ public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocus
     private void RefreshContainerSelection()
         => _presenter.VisitRealized((index, element) =>
         {
-            if (element is ItemContainer container)
+            if (element is TreeRowContainer container)
             {
-                container.SetIsSelected(IsSelected(index));
-                ConfigureRowContainer(container, index);
+                container.SetIsSelected(IsItemSelected(index));
+                PrepareContainerForItem(container, container.Item, index);
             }
         });
 
@@ -419,9 +624,9 @@ public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocus
     private void RefreshRowContainerConfiguration()
         => _presenter.VisitRealized((index, element) =>
         {
-            if (element is ItemContainer container)
+            if (element is TreeRowContainer container)
             {
-                ConfigureRowContainer(container, index);
+                PrepareContainerForItem(container, container.Item, index);
             }
         });
 
@@ -506,26 +711,16 @@ public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocus
         _itemsSource.Changed += OnItemsChanged;
         _itemsSource.SelectionChanged += OnItemsSelectionChanged;
 
-        _itemTemplate = CreateDefaultItemTemplate();
-        _presenter = new FixedHeightItemsPresenter
-        {
-            ItemsSource = _itemsSource,
-            // The row container draws the expander and the row backgrounds, so the default template is
-            // wrapped like any other.
-            ItemTemplate = WrapItemTemplate(_itemTemplate),
-            GetContainerRect = OnGetContainerRect,
-            ItemPadding = ItemPadding,
-            ItemHeight = ResolveItemHeight(),
-            ItemBindingGeneration = _itemBindingGeneration,
-            UseHorizontalExtentForLayout = true,
-        };
+        _defaultItemTemplate = CreateDefaultItemTemplate();
+        _presenter = EffectiveLayout.CreatePresenter();
+        InitializePresenter(_presenter);
 
         _scrollViewer = new ScrollViewer
         {
             VerticalScroll = ScrollMode.Auto,
             BorderThickness = 0,
             Background = default,
-            Content = _presenter,
+            Content = (UIElement)_presenter,
         };
         _scrollViewer.SetBinding(ScrollViewer.HorizontalScrollProperty, this, HorizontalScrollProperty);
         _scrollViewer.Parent = this;
@@ -542,16 +737,13 @@ public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocus
             });
     }
 
-    // Every row has a container, which takes the whole row and pads its content past the indent and
-    // the expander it draws.
-    private Rect OnGetContainerRect(int i, Rect rowRect) => rowRect;
-
     private void OnItemsChanged(ItemsChange change)
     {
         _observedExtentWidth = 0;
         _presenter.HoldRealizedForReset();
         InvalidateItemBindings();
         _hoverVisibleIndex = -1;
+        TryApplyPendingItem(isFinal: false);
         ReevaluateMouseOverAfterScroll();
     }
 
@@ -564,6 +756,7 @@ public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocus
             return;
         }
 
+        _pendingItem = null;
         _selectedNode = node;
         _selectedItem = item;
         SyncSelectionProperties(commit: !_syncingSelection);
@@ -605,17 +798,21 @@ public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocus
             return;
         }
 
-        double itemHeight = GetPixelAlignedItemHeight();
-        if (itemHeight <= 0)
+        // A row that is not measured yet has an estimated place, which the presenter refines as it scrolls.
+        if (_presenter is VariableHeightItemsPresenter || !_presenter.TryGetItemYRange(index, out double top, out double bottom))
         {
+            _presenter.RequestScrollIntoView(index);
+            InvalidateVisual();
             return;
         }
+
         double oldOffset = _scrollViewer.VerticalOffset;
-        double newOffset = ItemsViewportMath.ComputeScrollOffsetToBringItemIntoView(index, itemHeight, viewport, oldOffset);
+        double newOffset = ItemsViewportMath.ComputeScrollOffsetToBringItemRangeIntoView(top, bottom - top, viewport, oldOffset);
         if (newOffset.Equals(oldOffset))
         {
             return;
         }
+
         _scrollViewer.SetScrollOffsets(_scrollViewer.HorizontalOffset, newOffset);
         InvalidateVisual();
     }
@@ -787,10 +984,8 @@ public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocus
             ? extentWidth
             : Math.Min(extentWidth, widthLimit);
 
-        double itemHeight = ResolveItemHeight();
-        double height = _itemsSource.Count * GetPixelAlignedItemHeight();
-
-        _presenter.ItemHeight = itemHeight;
+        _presenter.ItemHeightHint = RowHeight;
+        _presenter.ItemBindingGeneration = _itemBindingGeneration;
         _presenter.ExtentWidth = extentWidth;
 
         // Let ScrollViewer compute bar visibility/metrics for the current slot.
@@ -798,6 +993,7 @@ public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocus
             double.IsPositiveInfinity(availableSize.Width) ? double.PositiveInfinity : Math.Max(0, availableSize.Width - borderInset * 2),
             double.IsPositiveInfinity(availableSize.Height) ? double.PositiveInfinity : Math.Max(0, availableSize.Height - borderInset * 2)));
 
+        double height = _presenter.Extent.Height;
         double desiredHeight = double.IsPositiveInfinity(availableSize.Height)
             ? height
             : Math.Min(height, LayoutRounding.RoundToPixel(Math.Max(0, availableSize.Height - Padding.VerticalThickness - borderInset * 2), dpiScale));
@@ -907,18 +1103,15 @@ public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocus
                 return;
             }
 
-            // A row container already carries the indent in its own padding, so it is not added again.
-            int depth = _itemsSource.GetDepth(index);
-            double indentW = element is ItemContainer ? 0 : depth * Indent + Indent;
-            double padW = ItemPadding.HorizontalThickness;
-            double rowW = indentW + w + padW;
+            // A row carries the indent and the item padding in its own padding.
+            double rowW = w;
 
             if (w <= 0)
             {
                 // Arranged width is a last resort only: rows stretch to the viewport, so feeding it
                 // back would make the extent track the viewport and grow by the snapping error
                 // every pass.
-                rowW = Math.Max(rowW, indentW + Math.Max(0, element.Bounds.Width) + padW);
+                rowW = Math.Max(0, element.Bounds.Width);
             }
 
             if (rowW > max)
@@ -1256,7 +1449,7 @@ public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocus
         }
 
         // Don't treat scrollbar interaction as row hit/activation.
-        if (_scrollViewer.HitTest(position) is ScrollBar)
+        if (_scrollViewer.HitTest(new Point(Bounds.X + position.X, Bounds.Y + position.Y)) is ScrollBar)
         {
             return false;
         }
@@ -1266,27 +1459,18 @@ public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocus
         var innerBounds = bounds.Deflate(new Thickness(GetBorderVisualInset()));
         var contentBounds = LayoutRounding.SnapViewportRectToPixels(innerBounds.Deflate(Padding), dpiScale);
 
-        double itemHeight = GetPixelAlignedItemHeight();
-        if (itemHeight <= 0)
+        if (position.Y < contentBounds.Y || position.Y >= contentBounds.Bottom ||
+            !_presenter.TryGetItemIndexAtY(position.Y - contentBounds.Y + _scrollViewer.VerticalOffset, out index) ||
+            !_presenter.TryGetItemYRange(index, out double top, out double bottom))
         {
+            index = -1;
             return false;
         }
 
-        if (!ItemsViewportMath.TryGetItemIndexAtY(
-                position.Y,
-                contentBounds.Y,
-                _scrollViewer.VerticalOffset,
-                itemHeight,
-                _itemsSource.Count,
-                out index))
-        {
-            return false;
-        }
-
-        double rowY = contentBounds.Y + index * itemHeight - _scrollViewer.VerticalOffset;
+        double rowY = contentBounds.Y + top - _scrollViewer.VerticalOffset;
         double horizontalOffset = _scrollViewer.HorizontalOffset;
         int depth = _itemsSource.GetDepth(index);
-        var glyphRect = new Rect(contentBounds.X - horizontalOffset + depth * Indent, rowY, Indent, itemHeight);
+        var glyphRect = new Rect(contentBounds.X - horizontalOffset + depth * Indent, rowY, Indent, bottom - top);
         onGlyph = glyphRect.Contains(position);
         return true;
     }
@@ -1303,36 +1487,6 @@ public sealed partial class TreeView : Control, ISubtreeInvalidationHost, IFocus
         }
 
         return 0;
-    }
-
-    private double ResolveItemHeight()
-    {
-        if (!double.IsNaN(ItemHeight) && ItemHeight > 0)
-        {
-            return ItemHeight;
-        }
-
-        // The same default as a list box row, so a tree and a list side by side line up.
-        return Math.Max(18, Theme.Metrics.BaseControlHeight - 2);
-    }
-
-    // Pixel-aligned item height matching the FixedHeightItemsPresenter's visual layout.
-    // Needed so hit-test, extent, and ScrollIntoView agree with the rendered rows
-    // (esp. at 125% DPI where a 24 DIP row rounds to 24.8 DIP per row).
-    private double GetPixelAlignedItemHeight()
-    {
-        double h = ResolveItemHeight();
-        if (h <= 0 || double.IsNaN(h) || double.IsInfinity(h))
-        {
-            return 0;
-        }
-
-        return LayoutRounding.RoundToPixel(h, GetDpi() / 96.0);
-    }
-
-    private void SetSelectedNodeCore(TreeViewNode? node)
-    {
-        _itemsSource.SelectedItem = node;
     }
 
     private void RequestScrollIntoView(ScrollIntoViewRequest request)
@@ -1488,7 +1642,7 @@ public sealed class TreeViewExpansionEventArgs
 /// Row container of a <see cref="TreeView"/>. It spans the whole row, so it owns the expander
 /// chevron and the indent the row draws under its content.
 /// </summary>
-internal sealed partial class TreeRowContainer : ItemContainer
+public partial class TreeRowContainer : ItemContainer
 {
     private double _indent;
     private int _depth;
@@ -1501,22 +1655,25 @@ internal sealed partial class TreeRowContainer : ItemContainer
         set => SetGlyphValue(ref _indent, value);
     }
 
-    internal int Depth
+    /// <summary>Gets the depth of the node in the tree; 0 for a root node.</summary>
+    public int Depth
     {
         get => _depth;
-        set => SetGlyphValue(ref _depth, value);
+        internal set => SetGlyphValue(ref _depth, value);
     }
 
-    internal bool HasChildren
+    /// <summary>Gets whether the node has children, which shows the expander.</summary>
+    public bool HasChildren
     {
         get => _hasChildren;
-        set => SetGlyphValue(ref _hasChildren, value);
+        internal set => SetGlyphValue(ref _hasChildren, value);
     }
 
-    internal bool IsExpanded
+    /// <summary>Gets whether the node is expanded.</summary>
+    public bool IsExpanded
     {
         get => _isExpanded;
-        set => SetGlyphValue(ref _isExpanded, value);
+        internal set => SetGlyphValue(ref _isExpanded, value);
     }
 
     protected override void OnRender(IGraphicsContext context)
@@ -1528,8 +1685,7 @@ internal sealed partial class TreeRowContainer : ItemContainer
             return;
         }
 
-        // The expander sits in the row, which starts before the padding this container is inset by.
-        var row = Bounds.Inflate(RowPadding);
+        var row = Bounds;
         var glyphRect = new Rect(row.X + _depth * _indent, row.Y, _indent, row.Height);
         TreeView.DrawExpanderGlyph(context, glyphRect, _isExpanded, Foreground);
     }

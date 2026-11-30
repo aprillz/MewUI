@@ -46,7 +46,7 @@ internal sealed class DebugVisualTreeWindow : Window
         };
 
         _tree = new TreeView()
-            .ItemHeight(24)
+            .ItemsLayout(new RowsLayout { ItemHeight = 24 })
             .ExpandTrigger(TreeViewExpandTrigger.ClickNode);
 
         _tree.ItemTemplate<VisualTreeNodeModel>(

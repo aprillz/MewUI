@@ -6,9 +6,9 @@ partial class ItemContainer
 {
     protected override AutomationPeer? OnCreateAutomationPeer()
     {
-        if (ItemsControlAutomationPeer.OwningItemsControl(this) is ListBox)
+        if (ItemsControlAutomationPeer.OwningItemsControl(this) is SelectingItemsControl and not NavigationList)
         {
-            return new ListBoxItemAutomationPeer(this);
+            return new SelectingItemAutomationPeer(this);
         }
         else
         {

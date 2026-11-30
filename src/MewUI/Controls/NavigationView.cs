@@ -77,12 +77,14 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         MewProperty<bool>.Register<NavigationView>(nameof(IsPaneToggleButtonVisible), true,
             MewPropertyOptions.AffectsLayout, static (self, _, newValue) => self._paneToggle.IsVisible = newValue);
 
+    private static readonly string _itemStyleName = NavigationList.RegisterItemStyle("navigation-view-item", static _ => CompactSlot);
+
     public NavigationView()
     {
-        _pane = new NavigationList { BorderThickness = 0, Background = Color.Transparent, ItemHeight = CompactSlot };
+        _pane = new NavigationList { BorderThickness = 0, Background = Color.Transparent, ItemContainerStyleName = _itemStyleName };
         _pane.SelectionChanged += OnMainSelectionChanged;
 
-        _footerPane = new NavigationList { BorderThickness = 0, Background = Color.Transparent, ItemHeight = CompactSlot };
+        _footerPane = new NavigationList { BorderThickness = 0, Background = Color.Transparent, ItemContainerStyleName = _itemStyleName };
         _footerPane.SelectionChanged += OnFooterSelectionChanged;
 
         // The hamburger is a standalone element pinned to the top-left in every mode, so the pane can slide

@@ -7,7 +7,7 @@ namespace Aprillz.MewUI.Controls;
 /// <summary>
 /// A drop-down selection control with text header and popup list.
 /// </summary>
-public sealed partial class ComboBox : DropDownBase, ISelector, IIndexedSelector, IVisualTreeHost
+public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector, IVisualTreeHost
 {
     static ComboBox() { }
 
@@ -37,8 +37,6 @@ public sealed partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
     private bool _suppressItemsSelectionChanged;
     private ISelectableItemsView _itemsSource = ItemsView.EmptySelectable;
     private WheelNotchAccumulator _wheelAccumulator;
-    private IDataTemplate? _itemTemplate;
-    private IDataTemplate? _selectedItemTemplate;
 
     // The header view is built once from the effective template and rebound as the selection moves;
     // _headerTemplate remembers which template built it so a template change rebuilds it.
@@ -56,29 +54,39 @@ public sealed partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
         set => SetValue(ZebraStripingProperty, value);
     }
 
+    /// <summary>The items the control offers; null offers none.</summary>
+    public static readonly MewProperty<ISelectableItemsView> ItemsSourceProperty =
+        MewProperty<ISelectableItemsView>.Register<ComboBox>(nameof(ItemsSource), ItemsView.EmptySelectable, MewPropertyOptions.None,
+            static (self, _, newValue) => self.ChangeItemsSource(newValue));
+
     /// <summary>
     /// Gets or sets the items source.
     /// </summary>
     public ISelectableItemsView ItemsSource
     {
         get => _itemsSource;
-        set
+        set => SetValue(ItemsSourceProperty, value ?? ItemsView.EmptySelectable);
+    }
+
+    private void ChangeItemsSource(ISelectableItemsView value)
+    {
+        if (ReferenceEquals(_itemsSource, value))
         {
-            value ??= ItemsView.EmptySelectable;
-            if (ReferenceEquals(_itemsSource, value))
-            {
-                return;
-            }
+            return;
+        }
 
-            int oldIndex = SelectedIndex;
+        int oldIndex = SelectedIndex;
 
-            _itemsSource.Changed -= OnItemsChanged;
-            _itemsSource.SelectionChanged -= OnItemsSelectionChanged;
+        _itemsSource.Changed -= OnItemsChanged;
+        _itemsSource.SelectionChanged -= OnItemsSelectionChanged;
 
-            _itemsSource = value;
-            _itemsSource.SelectionChanged += OnItemsSelectionChanged;
-            _itemsSource.Changed += OnItemsChanged;
+        _itemsSource = value;
+        _itemsSource.SelectionChanged += OnItemsSelectionChanged;
+        _itemsSource.Changed += OnItemsChanged;
 
+        bool pending = _selection.HasPending && value.SelectedIndex < 0;
+        if (!pending)
+        {
             _suppressItemsSelectionChanged = true;
             try
             {
@@ -88,24 +96,32 @@ public sealed partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
             {
                 _suppressItemsSelectionChanged = false;
             }
+        }
 
-            if (_popupList != null)
-            {
-                SyncPopupContent(_popupList);
-            }
+        if (_popupList != null)
+        {
+            SyncPopupContent(_popupList);
+        }
 
+        if (pending)
+        {
+            _selection.TryApplyPending(isFinal: true);
+        }
+        else
+        {
             int newIndex = _itemsSource.SelectedIndex;
             if (newIndex != oldIndex)
             {
                 OnItemsSelectionChanged(newIndex);
             }
-            _selection.SyncFromModel();
 
-            // Same index in a new source is a different item, so the header view rebinds regardless.
-            BindHeaderView();
-            InvalidateMeasure();
-            InvalidateVisual();
+            _selection.SyncFromModel();
         }
+
+        // Same index in a new source is a different item, so the header view rebinds regardless.
+        BindHeaderView();
+        InvalidateMeasure();
+        InvalidateVisual();
     }
 
     /// <summary>
@@ -153,17 +169,58 @@ public sealed partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
         set => SetValue(PlaceholderProperty, value ?? string.Empty);
     }
 
-    /// <summary>
-    /// Gets or sets the height of items in the drop-down list.
-    /// </summary>
-    public static readonly MewProperty<double> ItemHeightProperty =
-        MewProperty<double>.Register<ComboBox>(nameof(ItemHeight), double.NaN, MewPropertyOptions.AffectsLayout);
+    /// <summary>How the drop-down list lays its items out; null uses the list's own layout.</summary>
+    public static readonly MewProperty<ItemsLayout?> ItemsLayoutProperty =
+        MewProperty<ItemsLayout?>.Register<ComboBox>(nameof(ItemsLayout), null, MewPropertyOptions.AffectsLayout,
+            static (self, _, _) => self.SyncPopupList(),
+            validate: static (_, value) => value?.Validate());
 
-    /// <summary>Gets or sets the height of items in the drop-down list.</summary>
-    public double ItemHeight
+    /// <summary>
+    /// Gets or sets how the drop-down list lays its items out; null uses the list's own layout. The drop-down is as tall
+    /// as the layout, up to <see cref="PopupOwnerBase.MaxDropDownHeight"/>.
+    /// </summary>
+    public ItemsLayout? ItemsLayout
     {
-        get => GetValue(ItemHeightProperty);
-        set => SetValue(ItemHeightProperty, value);
+        get => GetValue(ItemsLayoutProperty);
+        set => SetValue(ItemsLayoutProperty, value);
+    }
+
+    /// <summary>The named style of each container of the drop-down list; null leaves the style to the list.</summary>
+    public static readonly MewProperty<string?> ItemContainerStyleNameProperty =
+        MewProperty<string?>.Register<ComboBox>(nameof(ItemContainerStyleName), null, MewPropertyOptions.None,
+            static (self, _, _) => self.SyncPopupList());
+
+    /// <summary>
+    /// Gets or sets the name of the style each container of the drop-down list takes; null leaves the style to the list.
+    /// </summary>
+    public string? ItemContainerStyleName
+    {
+        get => GetValue(ItemContainerStyleNameProperty);
+        set => SetValue(ItemContainerStyleNameProperty, value);
+    }
+
+    private void SyncPopupList()
+    {
+        if (_popupList != null)
+        {
+            SyncPopupContent(_popupList);
+        }
+    }
+
+    /// <summary>The template of an item in the drop-down list; null uses the list's default template.</summary>
+    public static readonly MewProperty<IDataTemplate?> ItemTemplateProperty =
+        MewProperty<IDataTemplate?>.Register<ComboBox>(nameof(ItemTemplate), null, MewPropertyOptions.None,
+            static (self, _, _) => self.OnItemTemplateChanged());
+
+    /// <summary>The template of the selected item in the header; null falls back to the item template.</summary>
+    public static readonly MewProperty<IDataTemplate?> SelectedItemTemplateProperty =
+        MewProperty<IDataTemplate?>.Register<ComboBox>(nameof(SelectedItemTemplate), null, MewPropertyOptions.None,
+            static (self, _, _) => self.SyncHeaderView());
+
+    private void OnItemTemplateChanged()
+    {
+        SyncPopupList();
+        SyncHeaderView();
     }
 
     /// <summary>
@@ -172,22 +229,8 @@ public sealed partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
     /// </summary>
     public IDataTemplate? ItemTemplate
     {
-        get => _itemTemplate;
-        set
-        {
-            if (ReferenceEquals(_itemTemplate, value))
-            {
-                return;
-            }
-
-            _itemTemplate = value;
-            if (_popupList != null)
-            {
-                SyncPopupContent(_popupList);
-            }
-
-            SyncHeaderView();
-        }
+        get => GetValue(ItemTemplateProperty);
+        set => SetValue(ItemTemplateProperty, value);
     }
 
     /// <summary>
@@ -201,17 +244,8 @@ public sealed partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
     /// </remarks>
     public IDataTemplate? SelectedItemTemplate
     {
-        get => _selectedItemTemplate;
-        set
-        {
-            if (ReferenceEquals(_selectedItemTemplate, value))
-            {
-                return;
-            }
-
-            _selectedItemTemplate = value;
-            SyncHeaderView();
-        }
+        get => GetValue(SelectedItemTemplateProperty);
+        set => SetValue(SelectedItemTemplateProperty, value);
     }
 
     /// <summary>
@@ -248,6 +282,7 @@ public sealed partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
             SyncPopupContent(_popupList);
         }
 
+        _selection.TryApplyPending(isFinal: false);
         BindHeaderView();
         InvalidateMeasure();
         InvalidateVisual();
@@ -283,7 +318,7 @@ public sealed partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
 
     private bool HasSelectedItem => SelectedIndex >= 0 && SelectedIndex < ItemsSource.Count;
 
-    private IDataTemplate? EffectiveHeaderTemplate => _selectedItemTemplate ?? _itemTemplate;
+    private IDataTemplate? EffectiveHeaderTemplate => SelectedItemTemplate ?? ItemTemplate;
 
     /// <summary>Builds, replaces or drops the header view to match the effective template, then rebinds it.</summary>
     private void SyncHeaderView()
@@ -458,7 +493,8 @@ public sealed partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
         {
             var style = GetTextRunStyle();
             var layout = TextLayoutOperations.GetOrCreate(
-                GetGraphicsFactory(), text, GetDpi(), in style, textRect.Width, textRect.Height);
+                GetGraphicsFactory(), text, GetDpi(), in style, textRect.Width, textRect.Height,
+                letterSpacing: LetterSpacing);
             TextLayoutOperations.DrawInBounds(
                 context, layout, textRect, textColor, TextAlignment.Center, this);
         }
@@ -482,13 +518,14 @@ public sealed partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
         double x = PopupPlacement.ClampHorizontal(bounds.X, width, region, floorToLeftEdge: true);
 
         // Do not measure the popup ListBox with infinite height; it can reset its scroll state.
-        // The list lays its rows out at whole device pixels, so the height is counted in those rounded rows
-        // and rounded up: an unrounded total falls short at a fractional scale and brings a scroll bar up.
+        // The layout counts in whole device pixels, and the total is rounded up: an unrounded one falls short at a
+        // fractional scale and brings a scroll bar up.
         double dpiScale = GetDpi() / 96.0;
-        double itemHeight = LayoutRounding.RoundToPixel(ResolveItemHeight(), dpiScale);
-        double chrome = _popupList!.Padding.VerticalThickness + (_popupList.BorderThickness * 2);
-        double desiredHeight = Math.Ceiling(((ItemsSource.Count * itemHeight) + chrome) * dpiScale) / dpiScale;
         double maxHeight = Math.Max(0, MaxDropDownHeight);
+        double border = _popupList.BorderThickness * 2;
+        double itemsWidth = Math.Max(0, width - _popupList.Padding.HorizontalThickness - border);
+        double itemsHeight = _popupList.MeasureItemsHeight(itemsWidth, maxHeight);
+        double desiredHeight = Math.Ceiling((itemsHeight + _popupList.Padding.VerticalThickness + border) * dpiScale) / dpiScale;
         double desiredClamped = Math.Min(desiredHeight, maxHeight);
 
         // Open downward when the dropdown fits below the box (standard combo behavior), only flipping
@@ -567,19 +604,16 @@ public sealed partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
 
         if (!ReferenceEquals(list.ItemsSource, ItemsSource))
         {
-            list.ApplyItemsSource(ItemsSource, preserveListBoxSelection: false);
+            list.ApplyItemsSource(ItemsSource, preserveSelection: false);
         }
 
-        list.ItemHeight = ResolveItemHeight();
+        list.ItemsLayout = ItemsLayout;
+        list.ItemContainerStyleName = ItemContainerStyleName;
+        list.ItemTemplate = ItemTemplate;
         list.ZebraStriping = ZebraStriping;
 
         // Ensure popup reflects the current ComboBox selection.
         list.SelectedIndex = SelectedIndex;
-
-        if (ItemTemplate != null)
-        {
-            list.ItemTemplate = ItemTemplate;
-        }
     }
 
     protected override UIElement GetPopupFocusTarget(UIElement popup) => popup;
@@ -659,16 +693,6 @@ public sealed partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
         }
 
         e.Handled = true;
-    }
-
-    private double ResolveItemHeight()
-    {
-        if (!double.IsNaN(ItemHeight) && ItemHeight > 0)
-        {
-            return ItemHeight;
-        }
-
-        return Math.Max(18, Theme.Metrics.BaseControlHeight - 2);
     }
 
     protected override void OnDispose()

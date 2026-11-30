@@ -54,7 +54,7 @@ public sealed class RetainedWrapPresenterTests
             .ItemTemplate(new DelegateTemplate<int>(
                 build: _ => new Cell(),
                 bind: (view, index, _, _) => ((Cell)view).Index = index))
-            .WrapPresenter(CELL, CELL);
+            .ItemsLayout(new WrapLayout { ItemWidth = CELL, ItemHeight = CELL });
 
         var window = HeadlessWindow.Create(WIDTH, HEIGHT);
         window.Content = grid;

@@ -161,10 +161,10 @@ public sealed class ItemsAnchorTests
     {
         // Switching the anchor must not build a fresh presenter: that loses the measured heights,
         // so the restored offset lands on different content and the view jumps.
-        var list = new ItemsControl().VariableHeightPresenter(ItemsAnchor.Top);
+        var list = new ItemsControl().ItemsLayout(new RowsLayout { Anchor = ItemsAnchor.Top });
         var before = FieldPresenter(list);
 
-        list.VariableHeightPresenter(ItemsAnchor.Bottom);
+        list.ItemsLayout = new RowsLayout { Anchor = ItemsAnchor.Bottom };
 
         Assert.AreSame(before, FieldPresenter(list));
     }
@@ -172,10 +172,10 @@ public sealed class ItemsAnchorTests
     [TestMethod]
     public void SelectingADifferentPresenterKind_ReplacesTheInstance()
     {
-        var list = new ItemsControl().VariableHeightPresenter();
+        var list = new ItemsControl().ItemsLayout(new RowsLayout());
         var before = FieldPresenter(list);
 
-        list.FixedHeightPresenter();
+        list.ItemsLayout = null;
 
         Assert.AreNotSame(before, FieldPresenter(list));
     }

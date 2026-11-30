@@ -259,7 +259,7 @@ public sealed class RetainedScrollCostTests
     private static Scenario BuildVariable()
     {
         var rows = new List<Row>();
-        var list = new ItemsControl().VariableHeightPresenter();
+        var list = new ItemsControl().ItemsLayout(new RowsLayout());
         list.ItemsSource = new ItemsView<int>(Enumerable.Range(0, VIRTUAL_ROW_COUNT).ToArray());
         list.ItemTemplate = new DelegateTemplate<object?>(
             build: _ =>
@@ -275,7 +275,7 @@ public sealed class RetainedScrollCostTests
     private static Scenario BuildFixed()
     {
         var rows = new List<Row>();
-        var list = new ItemsControl().FixedHeightPresenter(56);
+        var list = new ItemsControl().ItemsLayout(new RowsLayout { ItemHeight = 56 });
         list.ItemsSource = new ItemsView<int>(Enumerable.Range(0, VIRTUAL_ROW_COUNT).ToArray());
         list.ItemTemplate = new DelegateTemplate<object?>(
             build: _ =>

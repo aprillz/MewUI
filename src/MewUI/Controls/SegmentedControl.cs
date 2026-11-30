@@ -7,7 +7,7 @@ namespace Aprillz.MewUI.Controls;
 /// <see cref="RadioButton"/> group too large. For independent segments (toolbar / toggle cluster) use
 /// <see cref="ButtonGroup"/>.
 /// </summary>
-public sealed partial class SegmentedControl : SegmentedBase, ISelector, IIndexedSelector
+public partial class SegmentedControl : SegmentedBase, ISelector, IIndexedSelector
 {
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<SegmentedControl>(DefaultStyles.CreateSegmentedControlStyle);
@@ -27,10 +27,11 @@ public sealed partial class SegmentedControl : SegmentedBase, ISelector, IIndexe
     static SegmentedControl()
     {
         FocusableProperty.OverrideDefaultValue<SegmentedControl>(true);
+        // Segments share an equal width; selection is a mutually exclusive choice.
+        SizingProperty.OverrideDefaultValue<SegmentedControl>(SegmentSizing.Uniform);
     }
 
-    // Segments share an equal width; selection is a mutually exclusive choice.
-    public SegmentedControl() : base(SegmentSizing.Uniform)
+    public SegmentedControl()
     {
         _selection = new SelectionSync(() => Items,
             value => SetCurrentValue(SelectedIndexProperty, value),
@@ -79,9 +80,14 @@ public sealed partial class SegmentedControl : SegmentedBase, ISelector, IIndexe
         InvalidateVisual();
     }
 
+    private ISelectableItemsView? _selectionSource;
+
     protected override void OnSegmentsRebuilt()
     {
+        bool isOtherSource = !ReferenceEquals(_selectionSource, Items);
+        _selectionSource = Items;
         _selection.SyncFromModel();
+        _selection.TryApplyPending(isOtherSource);
         UpdateSelectionVisuals();
     }
 

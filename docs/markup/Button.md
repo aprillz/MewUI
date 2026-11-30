@@ -44,7 +44,7 @@ Receiver: `DropDownButton`.
 
 ### SegmentedControl
 
-Receiver: `SegmentedControl`.
+Receiver: `SegmentedControl` and derived types (`where T : SegmentedControl`).
 
 | Method | Sets | Summary |
 |---|---|---|

@@ -17,8 +17,6 @@ public sealed class TemplateAcceptanceTests
     private static readonly Dictionary<Type, string> _deferred = new()
     {
         [typeof(ScrollViewer)] = "T4",
-        [typeof(ItemsControl)] = "T4",
-        [typeof(ListBox)] = "T4",
         [typeof(TreeView)] = "T4",
         [typeof(GridView)] = "T4",
         [typeof(NavigationList)] = "T4",
@@ -36,6 +34,9 @@ public sealed class TemplateAcceptanceTests
     // Controls a template does not target.
     private static readonly Dictionary<Type, string> _notTargets = new()
     {
+        [typeof(ItemsControl)] = "shows its items in a host part its template must have; covered by ItemsPanelTests",
+        [typeof(SelectingItemsControl)] = "as ItemsControl",
+        [typeof(ListBox)] = "as ItemsControl",
         [typeof(Border)] = "decorator element: template material, not a template target",
         [typeof(TransitionContentControl)] = "owns two contents during a transition; there is no chrome for a template to replace",
         [typeof(Window)] = "needs a backend; covered by WindowTemplateTests",

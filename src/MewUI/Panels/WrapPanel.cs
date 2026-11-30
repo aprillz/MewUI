@@ -3,7 +3,7 @@ namespace Aprillz.MewUI.Controls;
 /// <summary>
 /// A panel that arranges children in a flowing layout, wrapping to the next line when needed.
 /// </summary>
-public class WrapPanel : Panel
+public class WrapPanel : Panel, INavigablePanel
 {
     /// <summary>The axis along which items flow before wrapping; the default is <see cref="Orientation.Horizontal"/>.</summary>
     public static readonly MewProperty<Orientation> OrientationProperty =
@@ -56,6 +56,9 @@ public class WrapPanel : Panel
         get => GetValue(ItemHeightProperty);
         set => SetValue(ItemHeightProperty, value);
     }
+
+    int INavigablePanel.GetNavigationTarget(NavigationDirection direction, int index, int count)
+        => PanelNavigation.AcrossLines(Children, Orientation, direction, index, count);
 
     protected override Size MeasureContent(Size availableSize)
     {

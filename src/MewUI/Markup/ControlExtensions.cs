@@ -1464,7 +1464,7 @@ public static class ControlExtensions
     }
 
     /// <summary>
-    /// Sets <see cref="ListBox.ItemsSource"/> to a view over the strings.
+    /// Sets <see cref="SelectingItemsControl.ItemsSource"/> to a view over the strings.
     /// </summary>
     /// <param name="listBox">Target list box.</param>
     /// <param name="items">Item strings.</param>
@@ -1477,7 +1477,7 @@ public static class ControlExtensions
     }
 
     /// <summary>
-    /// Sets <see cref="ListBox.ItemsSource"/> to a view over the items, with an optional text
+    /// Sets <see cref="SelectingItemsControl.ItemsSource"/> to a view over the items, with an optional text
     /// selector.
     /// </summary>
     /// <typeparam name="T">Item type.</typeparam>
@@ -1562,64 +1562,6 @@ public static class ControlExtensions
         ArgumentNullException.ThrowIfNull(clear);
 
         listBox.SetClearContainer((container, item, index, context) => clear(container, (T)item!, index, context));
-        return listBox;
-    }
-
-    /// <summary>
-    /// Uses fixed-height row virtualization with theme default item height.
-    /// </summary>
-    /// <param name="listBox">Target list box.</param>
-    /// <returns>The list box for chaining.</returns>
-    public static ListBox FixedHeightPresenter(this ListBox listBox)
-    {
-        listBox.SetPresenter(new FixedHeightItemsPresenter());
-        return listBox;
-    }
-
-    /// <summary>
-    /// Uses fixed-height row virtualization with explicit item height.
-    /// </summary>
-    /// <param name="listBox">Target list box.</param>
-    /// <param name="itemHeight">Fixed item height.</param>
-    /// <returns>The list box for chaining.</returns>
-    public static ListBox FixedHeightPresenter(this ListBox listBox, double itemHeight)
-    {
-        listBox.SetPresenter(new FixedHeightItemsPresenter { ItemHeight = itemHeight });
-        return listBox;
-    }
-
-    /// <summary>
-    /// Uses variable-height virtualization (items are measured individually).
-    /// </summary>
-    /// <param name="listBox">Target list box.</param>
-    /// <returns>The list box for chaining.</returns>
-    public static ListBox VariableHeightPresenter(this ListBox listBox)
-    {
-        listBox.SetPresenter(new VariableHeightItemsPresenter());
-        return listBox;
-    }
-
-    /// <summary>
-    /// Uses non-virtualizing stack layout (all items realized).
-    /// </summary>
-    /// <param name="listBox">Target list box.</param>
-    /// <returns>The list box for chaining.</returns>
-    public static ListBox StackPresenter(this ListBox listBox)
-    {
-        listBox.SetPresenter(new StackItemsPresenter());
-        return listBox;
-    }
-
-    /// <summary>
-    /// Uses wrap-grid virtualization with fixed item size.
-    /// </summary>
-    /// <param name="listBox">Target list box.</param>
-    /// <param name="itemWidth">Fixed item width.</param>
-    /// <param name="itemHeight">Fixed item height.</param>
-    /// <returns>The list box for chaining.</returns>
-    public static ListBox WrapPresenter(this ListBox listBox, double itemWidth, double itemHeight)
-    {
-        listBox.SetPresenter(new WrapItemsPresenter { ItemWidth = itemWidth, ItemHeight = itemHeight });
         return listBox;
     }
 
@@ -1838,7 +1780,7 @@ public static class ControlExtensions
     #region NavigationList
 
     /// <summary>
-    /// Sets <see cref="NavigationList.ItemsSource"/> and <see cref="NavigationList.KindSelector"/>
+    /// Sets <see cref="SelectingItemsControl.ItemsSource"/> and <see cref="NavigationList.KindSelector"/>
     /// from the items and the selectors, keeping the default text template; without a text selector
     /// an item shows its <c>ToString()</c>.
     /// </summary>
@@ -2220,117 +2162,6 @@ public static class ControlExtensions
         return itemsControl;
     }
 
-    /// <summary>
-    /// Uses fixed-height row virtualization with theme default item height.
-    /// </summary>
-    /// <param name="itemsControl">Target items control.</param>
-    /// <returns>The items control for chaining.</returns>
-    public static ItemsControl FixedHeightPresenter(this ItemsControl itemsControl)
-    {
-        itemsControl.EnsurePresenter<FixedHeightItemsPresenter>().Anchor = ItemsAnchor.Top;
-        return itemsControl;
-    }
-
-    /// <summary>
-    /// Uses fixed-height row virtualization anchored to the given viewport edge.
-    /// </summary>
-    /// <param name="itemsControl">Target items control.</param>
-    /// <param name="anchor">Viewport edge the item content rests against and follows.</param>
-    /// <returns>The items control for chaining.</returns>
-    public static ItemsControl FixedHeightPresenter(this ItemsControl itemsControl, ItemsAnchor anchor)
-    {
-        itemsControl.EnsurePresenter<FixedHeightItemsPresenter>().Anchor = anchor;
-        return itemsControl;
-    }
-
-    /// <summary>
-    /// Uses fixed-height row virtualization with explicit item height.
-    /// </summary>
-    /// <param name="itemsControl">Target items control.</param>
-    /// <param name="itemHeight">Fixed item height.</param>
-    /// <returns>The items control for chaining.</returns>
-    public static ItemsControl FixedHeightPresenter(this ItemsControl itemsControl, double itemHeight)
-    {
-        itemsControl.EnsurePresenter<FixedHeightItemsPresenter>().ItemHeight = itemHeight;
-        return itemsControl;
-    }
-
-    /// <summary>
-    /// Uses fixed-height row virtualization with explicit item height, anchored to the given viewport edge.
-    /// </summary>
-    /// <param name="itemsControl">Target items control.</param>
-    /// <param name="itemHeight">Fixed item height.</param>
-    /// <param name="anchor">Viewport edge the item content rests against and follows.</param>
-    /// <returns>The items control for chaining.</returns>
-    public static ItemsControl FixedHeightPresenter(this ItemsControl itemsControl, double itemHeight, ItemsAnchor anchor)
-    {
-        var fixedPresenter = itemsControl.EnsurePresenter<FixedHeightItemsPresenter>();
-        fixedPresenter.ItemHeight = itemHeight;
-        fixedPresenter.Anchor = anchor;
-        return itemsControl;
-    }
-
-    /// <summary>
-    /// Uses variable-height virtualization (items are measured individually).
-    /// </summary>
-    /// <param name="itemsControl">Target items control.</param>
-    /// <returns>The items control for chaining.</returns>
-    public static ItemsControl VariableHeightPresenter(this ItemsControl itemsControl)
-    {
-        itemsControl.EnsurePresenter<VariableHeightItemsPresenter>().Anchor = ItemsAnchor.Top;
-        return itemsControl;
-    }
-
-    /// <summary>
-    /// Uses variable-height virtualization anchored to the given viewport edge.
-    /// </summary>
-    /// <param name="itemsControl">Target items control.</param>
-    /// <param name="anchor">Viewport edge the item content rests against and follows.</param>
-    /// <returns>The items control for chaining.</returns>
-    public static ItemsControl VariableHeightPresenter(this ItemsControl itemsControl, ItemsAnchor anchor)
-    {
-        itemsControl.EnsurePresenter<VariableHeightItemsPresenter>().Anchor = anchor;
-        return itemsControl;
-    }
-
-    /// <summary>
-    /// Uses non-virtualizing stack layout (all items realized).
-    /// </summary>
-    /// <param name="itemsControl">Target items control.</param>
-    /// <returns>The items control for chaining.</returns>
-    public static ItemsControl StackPresenter(this ItemsControl itemsControl)
-    {
-        itemsControl.EnsurePresenter<StackItemsPresenter>().Anchor = ItemsAnchor.Top;
-        return itemsControl;
-    }
-
-    /// <summary>
-    /// Uses non-virtualizing stack layout anchored to the given viewport edge.
-    /// </summary>
-    /// <param name="itemsControl">Target items control.</param>
-    /// <param name="anchor">Viewport edge the item content rests against.</param>
-    /// <returns>The items control for chaining.</returns>
-    public static ItemsControl StackPresenter(this ItemsControl itemsControl, ItemsAnchor anchor)
-    {
-        itemsControl.EnsurePresenter<StackItemsPresenter>().Anchor = anchor;
-        return itemsControl;
-    }
-
-    /// <summary>
-    /// Uses wrap-grid virtualization with fixed item size.
-    /// </summary>
-    /// <param name="itemsControl">Target items control.</param>
-    /// <param name="itemWidth">Fixed item width.</param>
-    /// <param name="itemHeight">Fixed item height.</param>
-    /// <returns>The items control for chaining.</returns>
-    public static ItemsControl WrapPresenter(this ItemsControl itemsControl, double itemWidth, double itemHeight)
-    {
-        var wrapPresenter = itemsControl.EnsurePresenter<WrapItemsPresenter>();
-        wrapPresenter.ItemWidth = itemWidth;
-        wrapPresenter.ItemHeight = itemHeight;
-        return itemsControl;
-    }
-
     #endregion
 
     #region GridView presenters
@@ -2413,43 +2244,6 @@ public static class ControlExtensions
 
         treeView.SetClearContainer((container, item, index, context) => clear(container, (T)item!, index, context));
         return treeView;
-    }
-
-    /// <summary>
-    /// Uses fixed-height row virtualization (default). Rows assume <see cref="GridView.RowHeight"/>
-    /// or the theme default; cell content taller than that clips.
-    /// </summary>
-    /// <param name="grid">Target grid view.</param>
-    /// <returns>The grid view for chaining.</returns>
-    public static GridView FixedHeightPresenter(this GridView grid)
-    {
-        ArgumentNullException.ThrowIfNull(grid);
-        grid.SetPresenter(new FixedHeightItemsPresenter
-        {
-            BorderThickness = 0,
-            Padding = new Thickness(0),
-            UseHorizontalExtentForLayout = true,
-        });
-        return grid;
-    }
-
-    /// <summary>
-    /// Uses variable-height row virtualization. Each row's height is the maximum measured
-    /// cell height plus <see cref="GridView.CellPadding"/> vertical thickness - suitable for
-    /// rows with wrapping text or differently sized cell content.
-    /// </summary>
-    /// <param name="grid">Target grid view.</param>
-    /// <returns>The grid view for chaining.</returns>
-    public static GridView VariableHeightPresenter(this GridView grid)
-    {
-        ArgumentNullException.ThrowIfNull(grid);
-        grid.SetPresenter(new VariableHeightItemsPresenter
-        {
-            BorderThickness = 0,
-            Padding = new Thickness(0),
-            UseHorizontalExtentForLayout = true,
-        });
-        return grid;
     }
 
     #endregion

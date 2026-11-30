@@ -26,15 +26,16 @@ public partial class ItemContainer : ContentControl, ICommandArgumentSource
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<ItemContainer>(static () => CreateRowStyle(HOVER_ACCENT_SHARE));
 
-    private const double HOVER_ACCENT_SHARE = 0.15;
+    internal const double HOVER_ACCENT_SHARE = 0.15;
 
     // Created on the first hook run: a container nobody hooks records nothing.
     private HookLocalWrites? _hookWrites;
 
     /// <summary>The style of a row: a hover tint of the given strength, and the selection over it.</summary>
-    internal static Style CreateRowStyle(double hoverAccentShare)
+    internal static Style CreateRowStyle(double hoverAccentShare, params SetterBase[] setters)
         => new(typeof(ItemContainer))
         {
+            Setters = setters,
             Triggers =
             [
                 new StateTrigger
@@ -62,12 +63,11 @@ public partial class ItemContainer : ContentControl, ICommandArgumentSource
     /// <summary>The index of the item this container currently holds, or -1 when it holds none.</summary>
     public static readonly MewProperty<int> IndexProperty = IndexPropertyKey.Property;
 
-    private static readonly MewPropertyKey<bool> IsSelectedPropertyKey =
-        MewProperty<bool>.RegisterReadOnly<ItemContainer>(nameof(IsSelected), false,
-            MewPropertyOptions.AffectsRender);
-
     /// <summary>Whether the item this container holds is selected.</summary>
-    public static readonly MewProperty<bool> IsSelectedProperty = IsSelectedPropertyKey.Property;
+    public static readonly MewProperty<bool> IsSelectedProperty =
+        MewProperty<bool>.Register<ItemContainer>(nameof(IsSelected), false,
+            MewPropertyOptions.AffectsRender | MewPropertyOptions.AffectsVisualState,
+            static (self, _, newValue) => self.OnIsSelectedChanged(newValue));
 
     private static readonly MewPropertyKey<object?> ItemPropertyKey =
         MewProperty<object?>.RegisterReadOnly<ItemContainer>(nameof(Item), null);
@@ -87,8 +87,42 @@ public partial class ItemContainer : ContentControl, ICommandArgumentSource
 
     object? ICommandArgumentSource.CommandArgument => Item;
 
-    /// <summary>Gets whether the item this container holds is selected.</summary>
-    public bool IsSelected => GetValue(IsSelectedProperty);
+    /// <summary>
+    /// Gets or sets whether the item this container holds is selected. A change goes to the selection of the owner,
+    /// which brings the value back when it cannot take it.
+    /// </summary>
+    public bool IsSelected
+    {
+        get => GetValue(IsSelectedProperty);
+        set => SetValue(IsSelectedProperty, value);
+    }
+
+    // The owner writing its own selection, or the container leaving an item, is not a request to select.
+    private bool _ownerWritesSelection;
+
+    private void OnIsSelectedChanged(bool isSelected)
+    {
+        if (_ownerWritesSelection)
+        {
+            return;
+        }
+
+        for (var current = Parent; current != null; current = current.Parent)
+        {
+            if (current is ScrollableItemsBase items)
+            {
+                items.OnContainerSelectionRequested(this, isSelected);
+                SetIsSelected(Index >= 0 && items.IsItemSelectedInternal(Index));
+                return;
+            }
+
+            if (current is TreeView tree)
+            {
+                tree.OnContainerSelectionRequested(this, isSelected);
+                return;
+            }
+        }
+    }
 
     internal void SetIndex(int index) => SetValue(IndexPropertyKey, index);
 
@@ -96,8 +130,16 @@ public partial class ItemContainer : ContentControl, ICommandArgumentSource
     {
         if (IsSelected != isSelected)
         {
-            SetValue(IsSelectedPropertyKey, isSelected);
-            InvalidateVisualState();
+            bool wasWriting = _ownerWritesSelection;
+            _ownerWritesSelection = true;
+            try
+            {
+                CommitTargetValue(IsSelectedProperty, isSelected);
+            }
+            finally
+            {
+                _ownerWritesSelection = wasWriting;
+            }
         }
     }
 
@@ -167,23 +209,6 @@ public partial class ItemContainer : ContentControl, ICommandArgumentSource
 
     internal void SetItem(object? item) => SetValue(ItemPropertyKey, item);
 
-    // The padding the owner leaves between a row and the container inside it.
-    private Thickness _rowPadding;
-
-    /// <summary>The padding between the row the owner lays out and this container, which the row backgrounds cover.</summary>
-    internal Thickness RowPadding
-    {
-        get => _rowPadding;
-        set
-        {
-            if (_rowPadding != value)
-            {
-                _rowPadding = value;
-                InvalidateVisual();
-            }
-        }
-    }
-
     protected override void OnRender(IGraphicsContext context)
     {
         // A template owns the container's entire visuals; the row chrome would double-render.
@@ -192,9 +217,7 @@ public partial class ItemContainer : ContentControl, ICommandArgumentSource
             return;
         }
 
-        // The owner arranges a container inside its row, inset by the item padding. The background
-        // belongs to the row, so it reaches back out over that padding.
-        var row = Bounds.Inflate(RowPadding);
+        var row = Bounds;
         var background = Background;
         if (background.A == 0 && _isAlternate)
         {
@@ -217,7 +240,9 @@ public partial class ItemContainer : ContentControl, ICommandArgumentSource
     /// </summary>
     internal void ResetForItem()
     {
+        _ownerWritesSelection = true;
         _hookWrites?.Restore(this);
+        _ownerWritesSelection = false;
         SetIsHovered(false);
         SetAlternate(false, default);
         ShowsRowState = true;

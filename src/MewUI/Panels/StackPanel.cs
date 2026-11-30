@@ -3,7 +3,7 @@ namespace Aprillz.MewUI.Controls;
 /// <summary>
 /// A panel that arranges children in a stack.
 /// </summary>
-public class StackPanel : Panel
+public class StackPanel : Panel, INavigablePanel
 {
     /// <summary>The axis along which children are stacked; the default is <see cref="Orientation.Vertical"/>.</summary>
     public static readonly MewProperty<Orientation> OrientationProperty =
@@ -30,6 +30,9 @@ public class StackPanel : Panel
         get => GetValue(SpacingProperty);
         set => SetValue(SpacingProperty, value);
     }
+
+    int INavigablePanel.GetNavigationTarget(NavigationDirection direction, int index, int count)
+        => PanelNavigation.Along(Orientation, direction, index, count);
 
     protected override Size MeasureContent(Size availableSize)
     {

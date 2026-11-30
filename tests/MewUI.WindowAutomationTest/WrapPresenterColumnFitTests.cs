@@ -43,9 +43,9 @@ public sealed class WrapPresenterColumnFitTests
             {
                 foreach (double itemWidth in _itemWidths)
                 {
-                    var presenter = new WrapItemsPresenter { ItemWidth = itemWidth, ItemHeight = ITEM_HEIGHT_DIP };
                     var listBox = new ListBox().FontSize(10).ItemPadding(0.0).Items(Enumerable.Range(0, ITEM_COUNT).Select(index => $"{index:X2}").ToList(), item => item);
-                    listBox.SetPresenter(presenter);
+                    listBox.ItemsLayout = new WrapLayout { ItemWidth = itemWidth, ItemHeight = ITEM_HEIGHT_DIP };
+                    var presenter = (WrapItemsPresenter)listBox.ScrollHost.Content!;
                     var window = new Window
                     {
                         Title = $"WrapFit {monitor.ScalePercent}% {itemWidth}",

@@ -34,6 +34,38 @@ public sealed class AutomationPeerTests
         return window;
     }
 
+    private sealed class EvenItemsList : SelectingItemsControl
+    {
+        protected override bool CanSelect(int index) => index % 2 == 0;
+    }
+
+    [TestMethod]
+    [DataRow(ItemsSelectionMode.Single)]
+    [DataRow(ItemsSelectionMode.Multiple)]
+    public void DerivedSelectingControl_ReportsAndChangesItsSelection(ItemsSelectionMode mode)
+    {
+        if (SkipWithoutGdi())
+        {
+            return;
+        }
+
+        var list = new EvenItemsList { ItemsSource = ItemsView.Create(["Red", "Green", "Blue"]), SelectionMode = mode };
+        Host(list);
+        var peer = PeerOf(list);
+        var selection = (ISelectionProvider)peer;
+        Assert.AreEqual(AutomationControlType.List, peer.GetControlType());
+        Assert.AreEqual(mode != ItemsSelectionMode.Single, selection.CanSelectMultiple);
+
+        var children = peer.GetChildren();
+        ((ISelectionItemProvider)children[2]).Select();
+        Assert.AreEqual(2, list.SelectedIndex);
+        CollectionAssert.AreEqual(new[] { children[2] }, selection.GetSelection().ToArray());
+
+        Assert.ThrowsExactly<InvalidOperationException>(() => ((ISelectionItemProvider)children[1]).Select());
+        Assert.ThrowsExactly<InvalidOperationException>(() => ((ISelectionItemProvider)children[1]).AddToSelection());
+        Assert.AreEqual(2, list.SelectedIndex);
+    }
+
     [TestMethod]
     public void StandardControls_ReportRoleNameAndPatterns()
     {

@@ -39,10 +39,10 @@ public sealed class BottomAnchorInfiniteMeasureTests
     public void ItemsControl_UnconstrainedMeasure_KeepsTheUserOffset()
     {
         var items = new ObservableCollection<string>(Enumerable.Range(0, 40).Select(i => $"Item {i}"));
-        var control = new ItemsControl().FixedHeightPresenter(ITEM_HEIGHT, ItemsAnchor.Bottom);
+        var control = new ItemsControl().ItemsLayout(new RowsLayout { ItemHeight = ITEM_HEIGHT, Anchor = ItemsAnchor.Bottom });
         control.ItemsSource = new ItemsView<string>(items);
         var scrollViewer = (ScrollViewer)typeof(ScrollableItemsBase)
-            .GetField("_scrollViewer", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetProperty("ScrollHost", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
             .GetValue(control)!;
 
         LayoutControl(control);

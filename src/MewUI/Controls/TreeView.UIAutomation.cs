@@ -2,7 +2,7 @@ using Aprillz.MewUI.Automation;
 
 namespace Aprillz.MewUI.Controls;
 
-public sealed partial class TreeView
+public partial class TreeView
 {
     internal ScrollViewer ScrollHost => _scrollViewer;
 

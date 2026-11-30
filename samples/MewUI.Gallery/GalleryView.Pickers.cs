@@ -171,7 +171,7 @@ partial class GalleryView
 
                 new ComboBox()
                     .Items(members, member => member.Name)
-                    .ItemHeight(28)
+                    .ItemsLayout(new RowsLayout { ItemHeight = 28 })
                     .ItemTemplate(MemberTemplate(showRole: true))
                     .SelectedIndex(0),
 

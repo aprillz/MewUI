@@ -6,7 +6,7 @@ namespace Aprillz.MewUI.Controls;
 /// <summary>
 /// A tabbed control with header buttons and content display.
 /// </summary>
-public sealed partial class TabControl : Control, ISelector, IIndexedSelector, ILogicalTreeHost
+public partial class TabControl : Control, ISelector, IIndexedSelector, ILogicalTreeHost
     , IVisualTreeHost
     , IFocusTraversalScope
 {

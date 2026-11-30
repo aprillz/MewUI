@@ -288,7 +288,7 @@ internal sealed partial class ManagedFileDialogWindow : Window
     {
         var grid = new GridView()
             .TabIndex(5)
-            .RowHeight(26)
+            .ItemsLayout(new RowsLayout { ItemHeight = 26 })
             .HeaderHeight(26)
             .CellPadding(new Thickness(8, 2))
             .ZebraStriping()
@@ -340,7 +340,7 @@ internal sealed partial class ManagedFileDialogWindow : Window
     {
         var view = new ListBox()
             .TabIndex(5)
-            .WrapPresenter(98, 88)
+            .ItemsLayout(new WrapLayout { ItemWidth = 98, ItemHeight = 88 })
             .ZebraStriping(false)
             .ItemTemplate<FileSystemEntry>(
                 build: ctx => new StackPanel()

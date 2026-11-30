@@ -3,7 +3,7 @@ namespace Aprillz.MewUI.Controls;
 /// <summary>
 /// A panel that arranges children in a grid with equal-sized cells.
 /// </summary>
-public class UniformGrid : Panel
+public class UniformGrid : Panel, INavigablePanel
 {
     /// <summary>The spacing between cells in DIPs, for both row and column gaps.</summary>
     public static readonly MewProperty<double> SpacingProperty =
@@ -43,6 +43,9 @@ public class UniformGrid : Panel
         get => GetValue(ColumnsProperty);
         set => SetValue(ColumnsProperty, Math.Max(0, value));
     }
+
+    int INavigablePanel.GetNavigationTarget(NavigationDirection direction, int index, int count)
+        => PanelNavigation.AcrossLines(Children, Orientation.Horizontal, direction, index, count);
 
     private (int rows, int columns) CalculateGridSize()
     {

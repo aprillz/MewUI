@@ -149,7 +149,7 @@ Element IssuesView() => new DockPanel()
 
 // Loads every .svg entry from icons.zip as an SvgImageSource and shows them in a WrapPanel.
 // Parses every .svg in icons.zip up front (data), then shows them through a virtualized
-// WrapPresenter (only visible rows are realized). Loads all entries to exercise parse-all cost
+// a wrap layout (only visible rows are realized). Loads all entries to exercise parse-all cost
 // while keeping the visual tree bounded by virtualization.
 Element IconsView(string iconSet)
 {
@@ -188,7 +188,7 @@ Element IconsView(string iconSet)
         }
         stopwatch.Stop();
 
-        header = $"icons.zip - {sources.Count} icons (ZIP entry -> SvgImageSource), virtualized WrapPresenter | parse {stopwatch.ElapsedMilliseconds} ms";
+        header = $"icons.zip - {sources.Count} icons (ZIP entry -> SvgImageSource), virtualized WrapLayout | parse {stopwatch.ElapsedMilliseconds} ms";
     }
     else
     {
@@ -198,7 +198,7 @@ Element IconsView(string iconSet)
     var iconSize = new ObservableValue<double>(32);
     var padding = 4;
     var icons = new ItemsControl()
-        .WrapPresenter(iconSize.Value + padding * 2, iconSize.Value + padding * 2)
+        .ItemsLayout(CellsFor(iconSize.Value))
         .ItemPadding(padding)
         .ItemsSource(ItemsView.Create(sources))
         .ItemTemplate(new DelegateTemplate<SvgImageSource>(
@@ -213,12 +213,13 @@ Element IconsView(string iconSet)
             bind: (view, item, index, ctx) =>
                 ctx.Get<Image>("Img").Source(item)));
 
-    // S/M/L radio buttons resize the virtualized tiles by re-applying the WrapPresenter
-    // (SetPresenter keeps ItemsSource/ItemTemplate + scroll offset).
+    WrapLayout CellsFor(double size) => new() { ItemWidth = size + padding * 2, ItemHeight = size + padding * 2 };
+
+    // S/M/L radio buttons resize the cells; a layout of the same kind keeps the scroll position.
     void SetIconSize(double size)
     {
         iconSize.Value = size;
-        icons.WrapPresenter(size + padding * 2, size + padding * 2);
+        icons.ItemsLayout = CellsFor(size);
     }
 
     var sizeBar = new StackPanel()

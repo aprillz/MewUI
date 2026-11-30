@@ -96,8 +96,6 @@ internal sealed class StackItemsPresenter : Control, IItemsPresenter
         }
     }
 
-    public Thickness ItemPadding { get; set; }
-
     public uint ItemBindingGeneration { get; set; }
 
     public double ItemHeightHint { get; set; } = 28;
@@ -125,6 +123,14 @@ internal sealed class StackItemsPresenter : Control, IItemsPresenter
     public double PreferredViewportHeight => _totalHeight;
 
     public bool FillsAvailableWidth => true;
+
+    public double MeasureItemsHeight(double viewportWidth, double limit)
+    {
+        SyncContainers();
+        MeasureAllItems(viewportWidth);
+        RecomputeExtent();
+        return _totalHeight;
+    }
 
     /// <summary>
     /// Gets the total measured height of all items.
@@ -324,14 +330,7 @@ internal sealed class StackItemsPresenter : Control, IItemsPresenter
             layoutWidth = Math.Max(layoutWidth, _extentWidth);
         }
 
-        double measureWidth = layoutWidth;
-        var pad = ItemPadding;
-        if (pad != default)
-        {
-            measureWidth = Math.Max(0, measureWidth - pad.HorizontalThickness);
-        }
-
-        MeasureAllItems(measureWidth);
+        MeasureAllItems(layoutWidth);
         RecomputeExtent();
 
         return new Size(
@@ -392,7 +391,6 @@ internal sealed class StackItemsPresenter : Control, IItemsPresenter
             ? Math.Max(contentBounds.Width, Extent.Width)
             : contentBounds.Width;
 
-        var pad = ItemPadding;
         var userGetContainerRect = GetContainerRect;
 
         double y = contentBounds.Y - alignedOffsetY + GetAnchorShift();
@@ -408,11 +406,6 @@ internal sealed class StackItemsPresenter : Control, IItemsPresenter
             if (userGetContainerRect != null)
             {
                 containerRect = userGetContainerRect(i, containerRect);
-            }
-
-            if (pad != default)
-            {
-                containerRect = containerRect.Deflate(pad);
             }
 
             containerRect = LayoutRounding.RoundRectToPixels(containerRect, dpiScale);
@@ -498,14 +491,12 @@ internal sealed class StackItemsPresenter : Control, IItemsPresenter
 
         double w = Math.Max(0, availableWidth);
         var measureSize = new Size(w, double.PositiveInfinity);
-        double verticalPadding = ItemPadding.VerticalThickness;
 
         for (int i = 0; i < _containers.Count; i++)
         {
             var container = _containers[i];
             container.Measure(measureSize);
-            // Arrange deflates each slot by the item padding, so the slot holds it on top of the container.
-            double h = container.DesiredSize.Height + verticalPadding;
+            double h = container.DesiredSize.Height;
             _measuredHeights.Add(h);
             _totalHeight += h;
         }

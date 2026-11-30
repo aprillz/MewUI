@@ -27,7 +27,7 @@ public sealed class TreeViewRowHeightTests
     [TestMethod]
     public void OwnItemHeight_WinsOverTheDefault()
     {
-        var tree = new TreeView { ItemHeight = 34 };
+        var tree = new TreeView { ItemsLayout = new RowsLayout { ItemHeight = 34 } };
         tree.ItemsSource([new TreeViewNode("a"), new TreeViewNode("b")]);
 
         Assert.AreEqual(34, RowPitch(tree), 0.01);
