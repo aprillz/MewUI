@@ -5,7 +5,7 @@ using Aprillz.MewUI;
 namespace MewUI.WindowAutomationTest;
 
 /// <summary>
-/// Moves the system pointer and presses its left button at screen device pixels, the way a user's mouse
+/// Moves the system pointer and presses its buttons at screen device pixels, the way a user's mouse
 /// would: SetCursorPos and mouse_event on Windows, the XTEST extension on X11, and CGEventPost on macOS.
 /// </summary>
 internal static class OsMouse
@@ -42,6 +42,15 @@ internal static class OsMouse
         await MoveAsync(screenPx);
         await PressAsync(screenPx);
         await ReleaseAsync(screenPx);
+    }
+
+    public static async Task RightClickAsync(Point screenPx)
+    {
+        await MoveAsync(screenPx);
+        RightButton(screenPx, press: true);
+        await Task.Delay(BUTTON_SETTLE_MS);
+        RightButton(screenPx, press: false);
+        await Task.Delay(BUTTON_SETTLE_MS);
     }
 
     public static async Task PressAsync(Point screenPx)
@@ -164,10 +173,29 @@ internal static class OsMouse
         }
     }
 
+    private static void RightButton(Point screenPx, bool press)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Win32.mouse_event(press ? Win32.MOUSEEVENTF_RIGHTDOWN : Win32.MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0);
+        }
+        else if (OperatingSystem.IsLinux())
+        {
+            _ = X11.XTestFakeButtonEvent(_x11Display, 3, press ? 1 : 0, 0);
+            _ = X11.XFlush(_x11Display);
+        }
+        else
+        {
+            MacOS.Post(press ? MacOS.RIGHT_MOUSE_DOWN : MacOS.RIGHT_MOUSE_UP, screenPx, MacOS.RIGHT_BUTTON);
+        }
+    }
+
     private static class Win32
     {
         public const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
         public const uint MOUSEEVENTF_LEFTUP = 0x0004;
+        public const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
+        public const uint MOUSEEVENTF_RIGHTUP = 0x0010;
 
         [DllImport("user32.dll")]
         public static extern bool SetCursorPos(int x, int y);
@@ -190,11 +218,14 @@ internal static class OsMouse
     {
         public const int LEFT_MOUSE_DOWN = 1;
         public const int LEFT_MOUSE_UP = 2;
+        public const int RIGHT_MOUSE_DOWN = 3;
+        public const int RIGHT_MOUSE_UP = 4;
         public const int MOUSE_MOVED = 5;
         public const int LEFT_MOUSE_DRAGGED = 6;
 
         private const int HID_EVENT_TAP = 0;
         private const int LEFT_BUTTON = 0;
+        public const int RIGHT_BUTTON = 1;
         private const string CORE_GRAPHICS = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
         private const string CORE_FOUNDATION = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
 
@@ -206,11 +237,11 @@ internal static class OsMouse
         }
 
         /// <summary>Posts one pointer event; screen pixels become the points of the global display space (top-left origin).</summary>
-        public static void Post(int eventType, Point screenPx)
+        public static void Post(int eventType, Point screenPx, int mouseButton = LEFT_BUTTON)
         {
             double scale = MacScreens.ReferenceScale();
             var position = new CGPoint { X = screenPx.X / scale, Y = screenPx.Y / scale };
-            nint mouseEvent = CGEventCreateMouseEvent(0, eventType, position, LEFT_BUTTON);
+            nint mouseEvent = CGEventCreateMouseEvent(0, eventType, position, mouseButton);
             if (mouseEvent == 0)
             {
                 Assert.Fail($"CGEventCreateMouseEvent failed for event type {eventType}.");

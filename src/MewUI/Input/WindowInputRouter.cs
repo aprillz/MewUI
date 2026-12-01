@@ -276,7 +276,7 @@ internal static class WindowInputRouter
             // by the post-bubbling close policy pass.
             // A press that closed a popup by hitting that popup's own trigger has already been spent on
             // the close; routing it on would let the trigger reopen what the press just closed.
-            bool spentOnPopup = window.RequestClosePopups(PopupCloseRequest.PointerDown(actualHit));
+            bool spentOnPopup = window.RequestClosePopups(PopupCloseRequest.PointerDown(actualHit, button: button));
             args.Handled = spentOnPopup;
 
             var heldBeforePress = window.CapturedElement;

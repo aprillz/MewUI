@@ -392,7 +392,9 @@ internal sealed class PopupManager
 
                     // Kept out by the toggle policy alone, so this press is on the trigger of the very
                     // popup it is closing.
-                    pressedOwnTrigger |= IsRelated(leaf, entry, applyContextMenuOwnerPolicy: false);
+                    // A right press on a menu opened at a point asks for the menu at the new point, so it goes on.
+                    pressedOwnTrigger |= IsRelated(leaf, entry, applyContextMenuOwnerPolicy: false)
+                        && !(request.Button == MouseButton.Right && entry.Element is ContextMenu { OpenedAtPoint: true });
                     return false;
                 });
 
@@ -901,8 +903,10 @@ internal readonly struct PopupCloseRequest
 
     internal Trigger TriggerKind { get; }
 
-    public static PopupCloseRequest PointerDown(UIElement? pointerLeaf, PopupCloseKind closeKind = PopupCloseKind.Policy)
-        => new(Trigger.PointerDown, closeKind, pointerLeaf, newFocusedElement: null, source: null);
+    internal MouseButton Button { get; private init; }
+
+    public static PopupCloseRequest PointerDown(UIElement? pointerLeaf, PopupCloseKind closeKind = PopupCloseKind.Policy, MouseButton button = MouseButton.Left)
+        => new(Trigger.PointerDown, closeKind, pointerLeaf, newFocusedElement: null, source: null) { Button = button };
 
     public static PopupCloseRequest FocusChanged(UIElement? newFocusedElement, PopupCloseKind closeKind = PopupCloseKind.Policy)
         => new(Trigger.FocusChanged, closeKind, pointerLeaf: null, newFocusedElement, source: null);

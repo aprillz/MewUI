@@ -541,6 +541,9 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
         }
     }
 
+    /// <summary>Whether the menu was last opened at a point rather than against an anchor.</summary>
+    internal bool OpenedAtPoint { get; private set; }
+
     private void ShowCore(UIElement placementTarget, Rect anchorInWindow, MenuPlacement placement, bool pinToScreen = false)
     {
         var root = placementTarget.FindVisualRoot();
@@ -549,6 +552,7 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
             return;
         }
 
+        OpenedAtPoint = pinToScreen;
         SetValue(PlacementTargetPropertyKey, placementTarget);
         _capturedCommandTarget = _presetCommandTarget ?? CommandTarget.From(placementTarget);
         _capturedCommandArgument = CommandRouter.ResolveArgument(placementTarget);
