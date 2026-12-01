@@ -733,6 +733,27 @@ public abstract partial class Control : TextElement
         Style DeclaringStyle,
         StateTrigger? Trigger);
 
+    /// <summary>Whether the value of <paramref name="property"/> comes from the framework's default style.</summary>
+    internal bool IsFrameworkDefaultStyleValue(MewProperty property)
+    {
+        ResolvedStyleValue applied = default;
+        if (PropertyStore.GetSource(property.Id) != ValueSource.Style ||
+            _appliedStyleValues?.TryGetValue(property.Id, out applied) != true)
+        {
+            return false;
+        }
+
+        for (var style = _defaultStyle; style != null; style = style.BasedOn)
+        {
+            if (ReferenceEquals(style, applied.DeclaringStyle))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     internal StyleCascadeTrace GetStyleCascadeTrace(MewProperty property)
     {
         ArgumentNullException.ThrowIfNull(property);
