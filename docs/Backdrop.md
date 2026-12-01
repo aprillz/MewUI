@@ -99,7 +99,7 @@ Submenus opened from the menu follow its material. Where the menu is hosted deci
 - A menu in its own window gets the platform's material as in the table above, on the menu's box and cut to its corners. Its shadow stays outside the material.
 - A menu drawn inside its owner's surface, as in the browser, gets the same look from what that surface holds: `Blur` is a blur, and `Acrylic` a heavier blur with more saturation. `Mica` shows as `Acrylic` there, since a surface cannot read the wallpaper.
 
-While a material is set, the theme's opaque menu background becomes a translucent tint so the material shows through it. A `Background` set on the menu is used as given. The menu's `BackdropFallbackBrush` defaults to the theme's menu background.
+While a material is set, the theme's opaque menu background becomes a translucent tint so the material shows through it. A `Background` set on the menu or in a style is used as given. The menu's `BackdropFallbackBrush` defaults to the theme's menu background.
 
 ### Cost
 

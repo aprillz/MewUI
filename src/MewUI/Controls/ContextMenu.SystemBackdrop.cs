@@ -48,14 +48,14 @@ public sealed partial class ContextMenu
         _ => _overlayAcrylic,
     };
 
-    /// <summary>The fill drawn over the material: a background set on the menu as given, the theme's as a tint.</summary>
+    /// <summary>The fill drawn over the material: a background set on the menu or by a style as given, the default style's as a tint.</summary>
     private Color BackgroundOverBackdrop
     {
         get
         {
             var background = Background;
             if (SystemBackdrop == SystemBackdrop.None || background.A < 255 ||
-                PropertyStore.GetSource(BackgroundProperty.Id) != ValueSource.Style)
+                !IsFrameworkDefaultStyleValue(BackgroundProperty))
             {
                 return background;
             }

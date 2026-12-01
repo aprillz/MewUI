@@ -133,6 +133,20 @@ public sealed class MenuInteractionTests
         Assert.AreEqual(0, pressesSeen, "the press that closed the menu also reached its trigger");
     }
 
+    [TestMethod]
+    public void BackgroundFromAStyle_IsNotTheDefaultStyleFill()
+    {
+        var themed = new ContextMenu();
+        themed.SetStyle(Style.DeriveFromDefault<ContextMenu>(
+            [Setter.Create(ContextMenu.SystemBackdropProperty, SystemBackdrop.Acrylic)]));
+        var styled = new ContextMenu();
+        styled.SetStyle(Style.DeriveFromDefault<ContextMenu>(
+            [Setter.Create(Control.BackgroundProperty, Color.FromRgb(240, 240, 240))]));
+
+        Assert.IsTrue(themed.IsFrameworkDefaultStyleValue(Control.BackgroundProperty), "the theme's fill comes from the default style");
+        Assert.IsFalse(styled.IsFrameworkDefaultStyleValue(Control.BackgroundProperty), "a fill from a style is the author's");
+    }
+
     private static (Window Window, Border Owner, ContextMenu Menu) CreateOwnerWithMenu(MenuPlacement placement)
     {
         var window = HeadlessWindow.Create();
