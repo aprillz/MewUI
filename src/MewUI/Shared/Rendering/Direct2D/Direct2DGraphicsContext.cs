@@ -2307,6 +2307,7 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
 
         D2D1VTable.PushLayer((ID2D1DeviceContext*)_deviceContext, parameters, layer);
         D2D1VTable.SetTextAntialiasMode((ID2D1RenderTarget*)_renderTarget, D2D1_TEXT_ANTIALIAS_MODE.CLEARTYPE);
+        D2D1VTable.Clear((ID2D1RenderTarget*)_renderTarget, new D2D1_COLOR_F(0, 0, 0, 0));
         _opaqueBackdropLayers.Push(layer);
     }
 

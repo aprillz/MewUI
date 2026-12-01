@@ -57,6 +57,58 @@ public sealed class TransparentSurfaceTextTests
         Check(new ToggleSwitch { Content = label }, label);
     }
 
+    [TestMethod]
+    public void PixelsAroundARoundedControl_KeepTheTranslucentWindowBackground()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Direct2D is Windows-only.");
+            return;
+        }
+
+        using var factory = new Direct2DGraphicsFactory();
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
+
+        var button = new Button
+        {
+            Content = Label("Button"),
+            Width = 90,
+            Height = 40,
+            CornerRadius = 10,
+            Background = Color.FromRgb(230, 230, 230),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(20),
+        };
+        var window = HeadlessWindow.Create(WIDTH, HEIGHT);
+        window.AllowsTransparency = true;
+        window.Background = Color.FromArgb(96, 250, 250, 250);
+        window.Padding = new Thickness(0);
+        window.Content = button;
+        window.PerformLayout();
+
+        using var retained = factory.CreateSurface(RenderSurfaceDescriptor.Offscreen(WIDTH, HEIGHT, 1.0, hasAlpha: true));
+        window.RenderFrameToSurface(retained);
+        using var direct = factory.CreateSurface(RenderSurfaceDescriptor.Offscreen(WIDTH, HEIGHT, 1.0, hasAlpha: true));
+        window.RenderReferenceFrameToSurface(direct);
+
+        AssertKeepsBackground(retained, button.Bounds, "a retained frame");
+        AssertKeepsBackground(direct, button.Bounds, "a frame drawn straight from the visuals");
+    }
+
+    private static void AssertKeepsBackground(IRenderSurface surface, Rect box, string label)
+    {
+        ReadOnlySpan<byte> pixels = ((ICpuPixelSurface)surface).GetReadOnlyPixelSpan();
+        int left = (int)box.X;
+        int top = (int)box.Y;
+        int expectedAlpha = pixels[((2 * WIDTH) + 2) * 4 + 3];
+        int cornerAlpha = pixels[((top * WIDTH) + left) * 4 + 3];
+        int marginAlpha = pixels[((top + 20) * WIDTH + left - 1) * 4 + 3];
+
+        Assert.AreEqual(expectedAlpha, cornerAlpha, 1, $"{label}: the pixel outside the rounded corner changed");
+        Assert.AreEqual(expectedAlpha, marginAlpha, 1, $"{label}: the pixel beside the control changed");
+    }
+
     private void Check(FrameworkElement control, TextBlock label)
     {
         if (!OperatingSystem.IsWindows())
