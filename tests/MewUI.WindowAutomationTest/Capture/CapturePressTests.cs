@@ -49,10 +49,11 @@ public sealed class CapturePressTests
         var (window, _) = await ShowWithOtherButtonAsync(scene, subject.Control);
 
         await scene.PressAndLeaveAsync(window, subject.Control);
-        Assert.IsFalse(subject.Control.IsPressed, "looks pressed while the pointer is away");
+        // The system can deliver an injected move later than the driver's fixed settle time.
+        Assert.IsTrue(await CaptureScene.WaitUntilAsync(() => !subject.Control.IsPressed), "looks pressed while the pointer is away");
 
         await scene.Input.MoveAsync(window, CaptureScene.Center(subject.Control));
-        Assert.IsTrue(subject.Control.IsPressed, "does not look pressed again after the pointer returned");
+        Assert.IsTrue(await CaptureScene.WaitUntilAsync(() => subject.Control.IsPressed), "does not look pressed again after the pointer returned");
 
         await scene.Input.ReleaseAsync(window, CaptureScene.Center(subject.Control));
         Assert.IsFalse(subject.Control.IsPressed, "still looks pressed after the release");
