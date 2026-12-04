@@ -375,11 +375,21 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
 
     public void Close()
     {
-        if (Handle != 0)
+        if (Handle == 0)
+        {
+            return;
+        }
+
+        if (User32.IsWindow(Handle))
         {
             // Route programmatic close through WM_CLOSE so Window.RaiseClosed() runs,
             // ensuring modal ownership state and ShowDialogAsync completion are handled.
             _ = User32.PostMessage(Handle, WindowMessages.WM_CLOSE, 0, 0);
+        }
+        else
+        {
+            // A window parented into another process dies with that process and gets no WM_DESTROY, so nothing released it.
+            HandleDestroy();
         }
     }
 
