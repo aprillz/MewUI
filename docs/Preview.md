@@ -18,7 +18,7 @@ Requirements:
 <Import Project="..\..\MewUI\build\Aprillz.MewUI.targets" />
 ```
 
-Usage: open a C# file and run **MewUI: Start Preview** from the command palette. The session opens for the executable project the active file belongs to (for a library file, the executable project referencing that library is located).
+Usage: open a C# file and run **MewUI: Start Preview** from the command palette. The session opens for the executable project the active file belongs to (for a library file, the executable project referencing that library is located). A file-based app (a single `.cs` file with `#:` directives, run by `dotnet run app.cs`) needs no project: with that file active, the session runs the file itself.
 
 No app window appears on screen during a preview session. Every window renders offscreen and shows only in the panel.
 
@@ -171,12 +171,12 @@ Closing the panel keeps the session alive for 10 minutes by default, so reopenin
 
 **Session start is slow**: the first start pays the full cold-build cost. Later starts are a few seconds (incremental build, restore skipped), and reopening a closed panel reattaches instantly thanks to session keep-alive.
 
-**It says "shim session (low fidelity)"**: the app's `Main` never reached `Application.Run` (blocking, early exit, exception), so the preview restarted without the entry point. App themes/fonts do not apply in this mode. Check `Main` for code that blocks before `Application.Run` and apply the `Design.IsPreviewMode` guard.
+**It says "shim session (low fidelity)"**: the app's `Main` never reached `Application.Run` (blocking, early exit, exception), so the preview restarted without the entry point. App themes/fonts do not apply in this mode. Check `Main` for code that blocks before `Application.Run` and apply the `Design.IsPreviewMode` guard. A file-based app has no shim session, so the session fails instead.
 
 **A target shows as disabled**: the type has required constructor arguments. Apply the optional-with-fallback pattern from section 3.2, or add a preview-only wrapper UserControl that fills in the arguments.
 
 **The preview interferes with the real app (port conflicts, ...)**: apply the side-effect guards from section 3.1. A preview session is a real process too.
 
-**Every update takes seconds**: check the status bar to see whether every save is treated as a rude edit. If plain method-body edits keep restarting the process, check project settings (Hot Reload opt-out, ...). Projects with `<MewUIHotReload>false</MewUIHotReload>` run the preview in restart-on-save mode.
+**Every update takes seconds**: check the status bar to see whether every save is treated as a rude edit. If plain method-body edits keep restarting the process, check that the reload driver setting is not forced to restart-on-save. The `<MewUIHotReload>false</MewUIHotReload>` opt-out does not apply to preview sessions, which always update through Hot Reload.
 
 **PublishAot projects**: no action needed. Preview sessions run under the JIT, and the required setting (StartupHookSupport) applies to session builds only. Publish output is unaffected.
