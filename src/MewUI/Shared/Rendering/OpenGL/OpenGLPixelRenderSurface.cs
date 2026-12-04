@@ -668,6 +668,38 @@ internal sealed class OpenGLPixelRenderSurface : IPixelBufferSource, ICpuPixelSu
     }
 
     /// <summary>
+    /// Bottom-up BGRA memory of this surface's size that <see cref="ReadbackInto"/> fills at the end of a
+    /// window frame, or 0 to fill the CPU mirror instead.
+    /// </summary>
+    internal nint PresentDestination { get; set; }
+
+    /// <summary>
+    /// Reads the FBO into <paramref name="destination"/> as bottom-up BGRA rows and leaves the CPU mirror stale.
+    /// Must be called with the GL context current.
+    /// </summary>
+    internal unsafe void ReadbackInto(nint destination, bool readsBgra)
+    {
+        if (_disposed || !_fboInitialized || _fbo == 0 || destination == 0)
+        {
+            return;
+        }
+
+        OpenGLExt.BindFramebuffer(OpenGLExt.GL_READ_FRAMEBUFFER, _fbo);
+        if (readsBgra)
+        {
+            GL.ReadPixels(0, 0, PixelWidth, PixelHeight, GL.GL_BGRA_EXT, GL.GL_UNSIGNED_BYTE, destination);
+        }
+        else
+        {
+            GL.ReadPixels(0, 0, PixelWidth, PixelHeight, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, destination);
+            ImagePixelUtils.ConvertRgbaToBgraInPlace(new Span<byte>((void*)destination, PixelWidth * PixelHeight * 4));
+        }
+
+        OpenGLExt.BindFramebuffer(OpenGLExt.GL_READ_FRAMEBUFFER, 0);
+        _fboNewerThanCpu = true;
+    }
+
+    /// <summary>
     /// Uploads CPU buffer to FBO texture. Must be called with GL context current.
     /// </summary>
     internal unsafe void UploadToFbo()

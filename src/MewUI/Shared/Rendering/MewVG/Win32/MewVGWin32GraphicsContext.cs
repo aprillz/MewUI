@@ -748,7 +748,15 @@ internal sealed partial class MewVGWin32GraphicsContext
             // most drivers - leaving the staging DIB zero-filled and the layered window
             // fully transparent. The offscreen frame session can stay deferred (its
             // consumer reads back under the same active context).
-            _pixelSurface.ReadbackFromFbo();
+            if (_pixelSurface.PresentDestination != 0)
+            {
+                // Straight into the layered bitmap, whose bottom-up rows match GL's.
+                _pixelSurface.ReadbackInto(_pixelSurface.PresentDestination, _resources.SupportsBgra);
+            }
+            else
+            {
+                _pixelSurface.ReadbackFromFbo();
+            }
             OpenGLExt.BindFramebuffer(OpenGLExt.GL_FRAMEBUFFER, 0);
             _offscreenProvider.ReleasePendingImagesForVg(_resources.Vg);
             bool outermost = _offscreenProvider.ExitSession();
