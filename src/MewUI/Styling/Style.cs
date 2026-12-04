@@ -18,6 +18,7 @@ public sealed class Style
     private IReadOnlyList<SetterBase> _setters = [];
     private IReadOnlyList<StateTrigger> _triggers = [];
     private IReadOnlyList<Transition> _transitions = [];
+    private int[] _conditionPropertyIds = [];
     private bool _isFrozen;
 
     /// <summary>
@@ -283,18 +284,95 @@ public sealed class Style
 
                 ValidateSetters(trigger.SnapshotSetters(), $"Style.Triggers[{i}].Setters");
                 ValidateTransitions(trigger.SnapshotTransitions(), $"Style.Triggers[{i}].Transitions");
+                ValidateConditions(trigger.SnapshotConditions(), $"Style.Triggers[{i}].Conditions");
             }
 
             ValidateTransitions(transitions, "Style.Transitions");
 
+            var conditionPropertyIds = CollectConditionPropertyIds(triggers, _basedOn);
+            ValidateConditionTargets(conditionPropertyIds, setters, triggers);
+
             _setters = setters;
             _triggers = triggers;
             _transitions = transitions;
+            _conditionPropertyIds = conditionPropertyIds;
             _isFrozen = true;
         }
         finally
         {
             visiting.Remove(this);
+        }
+    }
+
+    /// <summary>The ids of the properties the triggers of this style and its <see cref="BasedOn"/> chain compare.</summary>
+    internal int[] ConditionPropertyIds => _conditionPropertyIds;
+
+    private void ValidateConditions(PropertyCondition[] conditions, string location)
+    {
+        for (int i = 0; i < conditions.Length; i++)
+        {
+            var condition = conditions[i] ?? throw new InvalidOperationException(
+                $"{location}[{i}] cannot be null.");
+            ValidatePropertyOwner(condition.Property, $"{location}[{i}]");
+            if (!IsCompatibleValue(condition.Property.ValueType, condition.Value))
+            {
+                throw new InvalidOperationException(
+                    $"{location}[{i}] compares a value incompatible with property " +
+                    $"'{condition.Property.OwnerType.FullName}.{condition.Property.Name}' " +
+                    $"({condition.Property.ValueType.FullName}).");
+            }
+        }
+    }
+
+    private static int[] CollectConditionPropertyIds(StateTrigger[] triggers, Style? basedOn)
+    {
+        var ids = new List<int>(basedOn?._conditionPropertyIds ?? []);
+        for (int i = 0; i < triggers.Length; i++)
+        {
+            var conditions = triggers[i].Conditions;
+            for (int j = 0; j < conditions.Count; j++)
+            {
+                if (!ids.Contains(conditions[j].Property.Id))
+                {
+                    ids.Add(conditions[j].Property.Id);
+                }
+            }
+        }
+
+        return ids.Count == 0 ? [] : ids.ToArray();
+    }
+
+    // A setter that writes a property some trigger compares would make the trigger depend on its own result.
+    private void ValidateConditionTargets(int[] conditionPropertyIds, SetterBase[] setters, StateTrigger[] triggers)
+    {
+        if (conditionPropertyIds.Length == 0)
+        {
+            return;
+        }
+
+        for (var style = this; style != null; style = style._basedOn)
+        {
+            var styleSetters = ReferenceEquals(style, this) ? setters : (IReadOnlyList<SetterBase>)style._setters;
+            var styleTriggers = ReferenceEquals(style, this) ? triggers : (IReadOnlyList<StateTrigger>)style._triggers;
+            ThrowIfSetsCondition(conditionPropertyIds, styleSetters, style);
+            for (int i = 0; i < styleTriggers.Count; i++)
+            {
+                ThrowIfSetsCondition(conditionPropertyIds, styleTriggers[i].Setters, style);
+            }
+        }
+    }
+
+    private static void ThrowIfSetsCondition(int[] conditionPropertyIds, IReadOnlyList<SetterBase> setters, Style style)
+    {
+        for (int i = 0; i < setters.Count; i++)
+        {
+            if (Array.IndexOf(conditionPropertyIds, setters[i].Property.Id) >= 0)
+            {
+                throw new InvalidOperationException(
+                    $"The style targeting '{style.TargetType.FullName}' sets " +
+                    $"'{setters[i].Property.OwnerType.FullName}.{setters[i].Property.Name}', which a trigger in its " +
+                    "chain compares as a condition.");
+            }
         }
     }
 
