@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 import { PreviewPanel } from "./panel";
-import { PreviewSession, SessionCallbacks, SessionOptions, ThemeMode } from "./session";
+import { appDisplayName, isFileBasedAppSource, PreviewSession, SessionCallbacks, SessionOptions, ThemeMode } from "./session";
 import { PreviewTargetInfo } from "./protocol";
 
 let session: PreviewSession | undefined;
@@ -60,7 +60,7 @@ async function startPreview(): Promise<void> {
     const isAttached = (): boolean => panel === newPanel && session !== undefined && session === activeSession;
 
     const newPanel = new PreviewPanel(
-        `MewUI Preview: ${path.basename(projectPath, ".csproj")}`,
+        `MewUI Preview: ${appDisplayName(projectPath)}`,
         configuration.get<boolean>("openSourceOnSelect", true),
         {
         onSelectTarget: (id) => {
@@ -309,9 +309,18 @@ function stopSession(target: PreviewSession): void {
     }
 }
 
-/** Resolves the executable project for the active document (plan.md 4.5.1/4.7). */
+/**
+ * Resolves the executable project for the active document (plan.md 4.5.1/4.7), or the active
+ * document itself when it is a file-based app.
+ */
 async function resolveExecutableProject(): Promise<string | undefined> {
-    const activePath = vscode.window.activeTextEditor?.document.uri.fsPath;
+    const activeDocument = vscode.window.activeTextEditor?.document;
+    const activePath = activeDocument?.uri.fsPath;
+    // A file-based app is its own project, even in a folder whose .csproj would otherwise be found first.
+    if (activeDocument?.uri.scheme === "file" && activePath?.toLowerCase().endsWith(".cs")
+        && isFileBasedAppSource(activeDocument.getText())) {
+        return activePath;
+    }
     const nearest = activePath ? findNearestProject(activePath) : undefined;
     if (nearest && isExecutableProject(nearest)) {
         return nearest;
@@ -321,7 +330,9 @@ async function resolveExecutableProject(): Promise<string | undefined> {
     const projectUris = await vscode.workspace.findFiles("**/*.csproj", "**/{bin,obj,node_modules}/**");
     const executables = projectUris.map((uri) => uri.fsPath).filter(isExecutableProject).sort();
     if (executables.length === 0) {
-        void vscode.window.showWarningMessage("No executable (.csproj with OutputType Exe/WinExe) project found in the workspace.");
+        void vscode.window.showWarningMessage(
+            "No executable (.csproj with OutputType Exe/WinExe) project found in the workspace. "
+            + "For a file-based app, start the preview with its .cs file open in the editor.");
         return undefined;
     }
     if (executables.length === 1) {
