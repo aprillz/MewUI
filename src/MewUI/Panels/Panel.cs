@@ -50,7 +50,7 @@ public abstract class Panel : FrameworkElement
     public static int GetZIndex(Element element)
     {
         ArgumentNullException.ThrowIfNull(element);
-        return element.GetAttachedValue(ZIndexProperty);
+        return element.GetValue(ZIndexProperty);
     }
 
     /// <summary>
@@ -60,7 +60,7 @@ public abstract class Panel : FrameworkElement
     public static void SetZIndex(Element element, int value)
     {
         ArgumentNullException.ThrowIfNull(element);
-        element.SetAttachedValue(ZIndexProperty, value);
+        element.SetValue(ZIndexProperty, value);
     }
 
     /// <summary>

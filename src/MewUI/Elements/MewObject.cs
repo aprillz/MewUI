@@ -161,7 +161,7 @@ public abstract partial class MewObject : IPropertyOwner
     /// Gets the effective (possibly animated) value of a property, following the parent chain for a
     /// property with <see cref="MewPropertyOptions.Inherits"/> when this object has no value of its own.
     /// </summary>
-    protected T GetValue<T>(MewProperty<T> property)
+    public T GetValue<T>(MewProperty<T> property)
     {
         if (!property.Inherits)
             return PropertyStore.GetValue(property);
@@ -223,7 +223,7 @@ public abstract partial class MewObject : IPropertyOwner
     /// <see cref="MewProperty{T}.RegisterReadOnly{TOwner}"/>. Use the
     /// <see cref="SetValue{T}(MewPropertyKey{T}, T)"/> overload instead.
     /// </exception>
-    protected void SetValue<T>(MewProperty<T> property, T value)
+    public void SetValue<T>(MewProperty<T> property, T value)
     {
         if (property.IsReadOnly)
         {
@@ -1325,12 +1325,6 @@ public abstract partial class MewObject : IPropertyOwner
         public object? LastSuccessfulTargetValue;
         public BindingError? Error;
     }
-
-    /// <summary>Reads a property declared by another class for any holder, such as an automation name.</summary>
-    internal T GetAttachedValue<T>(MewProperty<T> property) => GetValue(property);
-
-    /// <summary>Writes a property declared by another class for any holder, such as an automation name.</summary>
-    internal void SetAttachedValue<T>(MewProperty<T> property, T value) => SetValue(property, value);
 
     /// <summary>Commits a value an automation client set, the way the control commits a user's change.</summary>
     internal void CommitFromAutomation<T>(MewProperty<T> property, T value) => CommitTargetValue(property, value);

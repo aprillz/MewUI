@@ -97,11 +97,5 @@ public sealed class AccessTextBindingTests
         Assert.IsTrue(ReadShowAccessKeys(at), "ShowAccessKeys must inherit down to the bound AccessText");
     }
 
-    private static bool ReadShowAccessKeys(AccessText at)
-    {
-        var method = typeof(MewObject)
-            .GetMethod("GetValue", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .MakeGenericMethod(typeof(bool));
-        return (bool)method.Invoke(at, new object[] { Window.ShowAccessKeysProperty })!;
-    }
+    private static bool ReadShowAccessKeys(AccessText at) => at.GetValue(Window.ShowAccessKeysProperty);
 }
