@@ -249,7 +249,9 @@ namespace Aprillz.MewUI.VisualStudio
             }
             if (projectPath == null)
             {
-                ShowState("No executable (.csproj with OutputType Exe/WinExe) project found.", isError: true);
+                ShowState(
+                    "No executable (.csproj with OutputType Exe/WinExe) project found. For a file-based app, open its .cs file and press Start.",
+                    isError: true);
                 return;
             }
             StartSession(projectPath);
