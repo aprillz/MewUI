@@ -477,6 +477,7 @@ public partial class GridViewRow : Control, IVisualTreeHost, ICommandArgumentSou
             Template = template;
             Context = new TemplateContext();
             View = template.Build(Context);
+            RecordTemplatedParent(View, row);
             View.Parent = row;
 
             // MouseDown bubbles up the visual tree, so a single handler

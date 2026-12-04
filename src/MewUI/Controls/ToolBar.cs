@@ -342,6 +342,7 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
         {
             var size = IconTemplate.ResolveSize(Theme.Metrics.CommandIconSize, GetDpi() / 96.0);
             var built = template.Build(size);
+            RecordTemplatedParent(built, this);
             built.Width = size.Dip;
             built.Height = size.Dip;
 

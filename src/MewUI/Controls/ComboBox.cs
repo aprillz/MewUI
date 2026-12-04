@@ -332,6 +332,7 @@ public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector, IVisu
             {
                 var context = new TemplateContext();
                 var view = template.Build(context);
+                RecordTemplatedParent(view, this);
                 // The view only presents the selection; input has to reach the ComboBox so a click opens the drop-down.
                 view.IsHitTestVisible = false;
                 view.Parent = this;
