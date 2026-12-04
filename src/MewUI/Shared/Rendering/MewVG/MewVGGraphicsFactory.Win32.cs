@@ -649,12 +649,17 @@ internal sealed class MewVGWin32LayeredPresenter : IDisposable
         try
         {
             var glTarget = GetOrCreateLayeredTarget(window, hwnd, w, h, dpiScale);
-            render(new LayeredRenderContext(hwnd, hdc, glTarget));
-
             var staging = GetOrCreateLayeredStagingTarget(hwnd, w, h, dpiScale);
-            var pixelSrc = glTarget.GetPixelSpan();
-            var pixelDst = staging.GetPixelSpan();
-            CopyPixels(pixelSrc, pixelDst);
+            // A frame that draws nothing leaves the bitmap holding the last one, which is what goes on screen.
+            glTarget.PresentDestination = staging.Bits;
+            try
+            {
+                render(new LayeredRenderContext(hwnd, hdc, glTarget));
+            }
+            finally
+            {
+                glTarget.PresentDestination = 0;
+            }
 
             // NOTE: UpdateLayeredWindow interprets pptDst as the WINDOW top-left in screen coordinates.
             // Passing ClientToScreen(0,0) will move the window every time we present (drift), because
@@ -737,22 +742,6 @@ internal sealed class MewVGWin32LayeredPresenter : IDisposable
                 resources.Dispose();
             }
         }
-    }
-
-    private static void CopyPixels(ReadOnlySpan<byte> srcBgra, Span<byte> dstBgra)
-    {
-        if (srcBgra.Length == 0 || dstBgra.Length == 0)
-        {
-            return;
-        }
-
-        int byteCount = Math.Min(srcBgra.Length, dstBgra.Length);
-        if (byteCount <= 0)
-        {
-            return;
-        }
-
-        srcBgra.Slice(0, byteCount).CopyTo(dstBgra);
     }
 
     private OpenGLPixelRenderSurface GetOrCreateLayeredTarget(Window window, nint hwnd, int pixelWidth, int pixelHeight, double dpiScale)
@@ -863,6 +852,8 @@ internal sealed class MewVGWin32LayeredPresenter : IDisposable
             }
 
             var bmi = BITMAPINFO.Create32bpp(pixelWidth, pixelHeight);
+            // Bottom-up, the row order GL reads the frame in.
+            bmi.bmiHeader.biHeight = pixelHeight;
             _dibSection = Gdi32.CreateDIBSection(Hdc, ref bmi, 0, out _dibBits, 0, 0);
             if (_dibSection == 0 || _dibBits == 0)
             {
@@ -873,15 +864,8 @@ internal sealed class MewVGWin32LayeredPresenter : IDisposable
             _oldBitmap = Gdi32.SelectObject(Hdc, _dibSection);
         }
 
-        public unsafe Span<byte> GetPixelSpan()
-        {
-            if (_disposed || _dibBits == 0)
-            {
-                return Span<byte>.Empty;
-            }
-
-            return new Span<byte>((void*)_dibBits, PixelWidth * PixelHeight * 4);
-        }
+        /// <summary>The bitmap's bottom-up BGRA rows, or 0 once disposed.</summary>
+        public nint Bits => _disposed ? 0 : _dibBits;
 
         public void Dispose()
         {
