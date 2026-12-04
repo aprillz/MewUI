@@ -1,5 +1,9 @@
 # Change Log
 
+## Unreleased
+
+- File-based apps (a single `.cs` file with `#:` directives) preview without a `.csproj`: start the preview with that file active.
+
 ## 0.1.0
 
 First public release.

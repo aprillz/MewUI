@@ -8,11 +8,14 @@
 //   watch is unavailable or misbehaving; "auto" switches to it when watch dies before connecting.
 // If SessionStarted never arrives (user Main blocks or exits before Run), the session restarts
 // with a generated shim project that skips the app entry point (low fidelity: plan.md 4.5).
+// A file-based app (a single .cs file run by the SDK) has no shim fallback: the shim references
+// the app as a project, which such a file is not.
 
 import { ChildProcess, spawn, spawnSync } from "child_process";
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as net from "net";
+import * as os from "os";
 import * as path from "path";
 import {
     FrameHeader,
@@ -52,11 +55,40 @@ const KILL_ESCALATION_MS = 2000;
 const COMPILE_ERROR_PATTERN = /:\s*error\s+[A-Za-z]+\d+\s*:/;
 const BUILD_FAILED_DETAIL = "build failed; fix the errors and save to retry";
 
+/** Whether the path names a file-based app, which runs as `dotnet run --file` instead of a project. */
+export function isFileBasedAppPath(appPath: string): boolean {
+    return appPath.toLowerCase().endsWith(".cs");
+}
+
+/**
+ * Whether C# source is a file-based app: a `#:` directive (or a `#!` first line) before any code.
+ * A project's own source cannot hold `#:` directives, so one marks the file as its own app.
+ */
+export function isFileBasedAppSource(text: string): boolean {
+    const lines = text.split(/\r?\n/);
+    let found = false;
+    for (let index = 0; index < lines.length; index++) {
+        const line = lines[index].trim();
+        if ((index === 0 && line.startsWith("#!")) || line.startsWith("#:")) {
+            found = true;
+        } else if (line.length > 0 && !line.startsWith("//")) {
+            break;
+        }
+    }
+    return found;
+}
+
+/** The name a session is shown under: the project or file name without its extension. */
+export function appDisplayName(appPath: string): string {
+    return path.parse(appPath).name;
+}
+
 export class PreviewSession {
     private readonly token = crypto.randomBytes(24).toString("base64url");
     private readonly sessionId = crypto.randomUUID();
     private readonly autoDriver: boolean;
     private readonly sessionStartTimeoutMs: number;
+    private readonly fileBasedApp: boolean;
     private driver: ReloadDriver;
     private effectiveProjectPath: string;
     private usingShim = false;
@@ -93,6 +125,9 @@ export class PreviewSession {
         this.driver = requested === "buildRestart" ? "buildRestart" : "watch";
         this.sessionStartTimeoutMs = options?.sessionStartTimeoutMs ?? 60000;
         this.effectiveProjectPath = projectPath;
+        this.fileBasedApp = isFileBasedAppPath(projectPath);
+        // A file-based app keeps its restore state in the SDK's own cache, which there is no checking.
+        this.skipRestore = !this.fileBasedApp;
     }
 
     public get activeDriver(): ReloadDriver {
@@ -373,10 +408,19 @@ export class PreviewSession {
         // one of its own: sharing bin would fail every build made while the preview is up. Under obj, which
         // keeps the intermediate outputs shared, so this costs a copy and not a compile. Spelled --property
         // because dotnet watch reads -p as the abbreviation of --project.
-        const output = `--property:BaseOutputPath=${escapeMsBuild(path.join(path.dirname(this.effectiveProjectPath), "obj", "mewui-preview") + path.sep)}`;
-        const args = this.driver === "watch"
-            ? ["watch", "--non-interactive", "--project", this.effectiveProjectPath, "run", ...noRestore, output]
-            : ["run", "--project", this.effectiveProjectPath, ...noRestore, output];
+        const output = `--property:BaseOutputPath=${escapeMsBuild(this.outputDirectory())}`;
+        let args: string[];
+        if (this.fileBasedApp) {
+            // --no-cache keeps the full build: the shortcut that only recompiles the file leaves the
+            // output's PDB stale, so the session can no longer map targets to their source.
+            args = this.driver === "watch"
+                ? ["watch", "--non-interactive", "run", "--file", this.effectiveProjectPath, output]
+                : ["run", "--file", this.effectiveProjectPath, "--no-cache", output];
+        } else {
+            args = this.driver === "watch"
+                ? ["watch", "--non-interactive", "--project", this.effectiveProjectPath, "run", ...noRestore, output]
+                : ["run", "--project", this.effectiveProjectPath, ...noRestore, output];
+        }
         const child = spawn("dotnet", args, {
             cwd: path.dirname(this.effectiveProjectPath),
             env: {
@@ -503,7 +547,28 @@ export class PreviewSession {
         this.startShimFallback(`no SessionStarted within ${this.sessionStartTimeoutMs}ms`);
     }
 
+    /** The session's own build output folder, which the running app holds open for as long as it lives. */
+    private outputDirectory(): string {
+        if (!this.fileBasedApp) {
+            return path.join(path.dirname(this.effectiveProjectPath), "obj", "mewui-preview") + path.sep;
+        }
+        // A file-based app has no project folder, and an obj folder beside it would land in the user's sources.
+        let key = path.resolve(this.effectiveProjectPath);
+        if (process.platform === "win32" || process.platform === "darwin") {
+            key = key.toLowerCase();
+        }
+        const hash = crypto.createHash("sha256").update(key).digest("hex").slice(0, 16);
+        return path.join(os.tmpdir(), "mewui-preview", `${appDisplayName(this.effectiveProjectPath)}-${hash}`) + path.sep;
+    }
+
     private startShimFallback(reason: string): void {
+        if (this.fileBasedApp) {
+            this.clearStartTimer();
+            this.killProcess();
+            this.emitState("failed", `${reason}; a file-based app has no shim fallback, so its Main must reach Application.Run`);
+            return;
+        }
+
         // The app's Main likely never reached Application.Run (plan.md 4.5): restart with a shim
         // project that skips the entry point entirely.
         this.callbacks.onLog(`${reason}; retrying with the shim fallback session`);
