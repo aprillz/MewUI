@@ -47,7 +47,9 @@ internal sealed class ItemContainerTemplate : IDataTemplate
     public FrameworkElement Build(TemplateContext context)
     {
         var container = _create();
-        container.Content = _inner.Build(context);
+        var view = _inner.Build(context);
+        FrameworkElement.RecordTemplatedParent(view, container);
+        container.Content = view;
         return container;
     }
 

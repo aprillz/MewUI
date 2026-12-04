@@ -36,9 +36,10 @@ public sealed class ContentPresenter : FrameworkElement, IVisualTreeHost
     // An unset ContentSource follows the owner's slot, so a bare presenter works in any template
     // without the author knowing which property that control displays.
     internal MewProperty<Element?>? ResolvedContentSource
-        => _contentSource ?? TemplatedParent?.ResolveDefaultContentSource();
+        => _contentSource ?? ProjectionOwner?.ResolveDefaultContentSource();
 
-    internal Control? TemplatedParent { get; private set; }
+    // The control whose slot this presenter projects while its template is applied.
+    internal Control? ProjectionOwner { get; private set; }
 
     // A duplicate presenter for the same slot loses ownership to the last writer; a projection
     // counts only while the content is still parented here, so the loser degrades to empty.
@@ -53,21 +54,21 @@ public sealed class ContentPresenter : FrameworkElement, IVisualTreeHost
 
     internal void AttachToTemplatedParent(Control owner)
     {
-        TemplatedParent = owner;
+        ProjectionOwner = owner;
         UpdateProjection();
     }
 
     internal void DetachFromTemplatedParent()
     {
-        TemplatedParent = null;
+        ProjectionOwner = null;
         UpdateProjection();
     }
 
     internal void UpdateProjection()
     {
         var source = ResolvedContentSource;
-        var content = TemplatedParent != null && source != null
-            ? TemplatedParent.PropertyStore.GetValue(source)
+        var content = ProjectionOwner != null && source != null
+            ? ProjectionOwner.PropertyStore.GetValue(source)
             : null;
         if (ReferenceEquals(_projected, content))
         {

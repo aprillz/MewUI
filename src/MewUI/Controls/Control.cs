@@ -384,6 +384,7 @@ public abstract partial class Control : TextElement
         // Attach through the Parent setter so theme/DPI/inherited state fans out into the
         // template subtree before parts are used.
         root.Parent = this;
+        RecordTemplatedParent(root, this);
         var instance = new ControlTemplateInstance { VisualRoot = root, Context = context };
         _templateInstance = instance;
 
@@ -401,7 +402,7 @@ public abstract partial class Control : TextElement
         // Kept out of ApplyTemplate: a capturing lambda there allocates its closure on every call, built or not.
         VisualTree.Visit(root, element =>
         {
-            if (element is ContentPresenter presenter && presenter.TemplatedParent == null)
+            if (element is ContentPresenter presenter && presenter.ProjectionOwner == null)
             {
                 instance.Presenters.Add(presenter);
                 presenter.AttachToTemplatedParent(this);

@@ -286,6 +286,7 @@ public abstract class SegmentedBase : Control, IVisualTreeHost
         var template = EffectiveTemplate;
         var ctx = new TemplateContext();
         var view = template.Build(ctx);
+        RecordTemplatedParent(view, this);
         ctx.BindTemplate(view, template, _itemsSource.GetItem(index), index);
         _contexts.Add(ctx);
         return view;

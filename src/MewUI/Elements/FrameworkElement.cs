@@ -51,6 +51,61 @@ public abstract class FrameworkElement : UIElement, IDisposable
 
     private bool _disposed;
 
+    /// <summary>
+    /// Gets the element whose control template or data template built this element, or null for an element the
+    /// application built.
+    /// </summary>
+    /// <remarks>
+    /// Content a template only displays, such as a control's <c>Content</c> shown through a
+    /// <see cref="ContentPresenter"/>, keeps null.
+    /// </remarks>
+    public FrameworkElement? TemplatedParent { get; private set; }
+
+    /// <summary>
+    /// Records <paramref name="owner"/> as the templated parent of the tree a template built under
+    /// <paramref name="root"/>, leaving subtrees another owner already recorded.
+    /// </summary>
+    internal static void RecordTemplatedParent(Element root, FrameworkElement owner)
+    {
+        var visited = new HashSet<Element>(ReferenceEqualityComparer.Instance);
+        var pending = new Stack<Element>();
+        pending.Push(root);
+        Func<Element, bool> collect = child =>
+        {
+            pending.Push(child);
+            return true;
+        };
+
+        while (pending.Count > 0)
+        {
+            var element = pending.Pop();
+            if (!visited.Add(element))
+            {
+                continue;
+            }
+
+            if (element is FrameworkElement framework)
+            {
+                if (framework.TemplatedParent != null)
+                {
+                    continue;
+                }
+
+                framework.TemplatedParent = owner;
+            }
+
+            if (element is IVisualTreeHost visualHost)
+            {
+                visualHost.VisitChildren(collect);
+            }
+
+            if (element is ILogicalTreeHost logicalHost)
+            {
+                logicalHost.VisitLogicalChildren(collect);
+            }
+        }
+    }
+
     #region MewProperty Declarations
 
     /// <summary>The explicit width in DIPs; NaN sizes to content.</summary>

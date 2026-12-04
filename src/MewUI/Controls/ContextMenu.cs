@@ -437,6 +437,7 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
         {
             var size = IconTemplate.ResolveSize(ResolveIconSize(), GetDpi() / 96.0);
             icon = template.Build(size);
+            RecordTemplatedParent(icon, this);
             icon.Width = size.Dip;
             icon.Height = size.Dip;
             icon.IsHitTestVisible = false;

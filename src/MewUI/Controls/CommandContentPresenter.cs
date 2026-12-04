@@ -27,6 +27,7 @@ internal sealed class CommandContentPresenter : StackPanel
         if (showIcon && presentation.Icon is IconTemplate iconTemplate)
         {
             var icon = iconTemplate.Build(iconSize);
+            RecordTemplatedParent(icon, this);
             icon.Width = iconSize.Dip;
             icon.Height = iconSize.Dip;
             icon.IsHitTestVisible = false;
