@@ -91,6 +91,11 @@ public abstract partial class Control : TextElement
 
     private Style? _defaultStyle;
     private Style? _style;
+
+    // Properties the resolved style chain compares in trigger conditions, observed so a change re-applies the style.
+    private int[] _observedConditionIds = [];
+    private Action? _conditionChangedCallback;
+    private bool _conditionsChanged;
     private HashSet<Style>? _applicationStyleChain;
     private string? _styleName;
     private Dictionary<int, ValidationError>? _validationErrors;
@@ -545,6 +550,8 @@ public abstract partial class Control : TextElement
         _defaultStyle = defaultStyle;
         _style = style;
         _styleContextVersion = ContextVersion;
+        ObserveConditionProperties(defaultStyle?.ConditionPropertyIds ?? [], style?.ConditionPropertyIds ?? []);
+        _conditionsChanged = false;
 
         // Apply the full style chain (base setters + matching triggers) immediately so
         // layout-affecting properties and current-state visuals are correct before the
@@ -555,6 +562,56 @@ public abstract partial class Control : TextElement
         _forceApplyStyle = false;
 
         InvalidateVisual();
+    }
+
+    private void ObserveConditionProperties(int[] defaultIds, int[] styleIds)
+    {
+        var observed = _observedConditionIds;
+        if (observed.Length == 0 && defaultIds.Length == 0 && styleIds.Length == 0)
+        {
+            return;
+        }
+
+        var callback = _conditionChangedCallback ??= OnConditionPropertyChanged;
+        for (int i = 0; i < observed.Length; i++)
+        {
+            RemovePropertyBindingCallback(observed[i], callback);
+        }
+
+        int[] next;
+        if (styleIds.Length == 0)
+        {
+            next = defaultIds;
+        }
+        else if (defaultIds.Length == 0)
+        {
+            next = styleIds;
+        }
+        else
+        {
+            next = defaultIds.Union(styleIds).ToArray();
+        }
+
+        if (next.Length > 0)
+        {
+            // Inherited changes reach only an object that has a store.
+            _ = PropertyStore;
+        }
+
+        for (int i = 0; i < next.Length; i++)
+        {
+            AddPropertyBindingCallback(next[i], callback);
+        }
+
+        _observedConditionIds = next;
+    }
+
+    internal int ObservedConditionPropertyCount => _observedConditionIds.Length;
+
+    private void OnConditionPropertyChanged()
+    {
+        _conditionsChanged = true;
+        InvalidateVisualState();
     }
 
     private Style? ResolveFrameworkDefaultStyle()
@@ -652,17 +709,22 @@ public abstract partial class Control : TextElement
         var newState = ComputeVisualState();
         var oldState = _visualState;
 
-        if (newState != oldState || _forceApplyStyle)
+        if (newState != oldState || _forceApplyStyle || _conditionsChanged)
         {
+            _conditionsChanged = false;
             // _forceApplyStyle (virtualization rebind via ForceStyleSnap) always snaps: a recycled
             // container must re-apply even with equal flags and must not animate from the previous
             // item's visuals. Otherwise the caller chooses - the visual-state update snaps for
             // offscreen elements, animates for on-screen.
             bool effectiveSnap = snap || _forceApplyStyle;
+            bool notify = newState != oldState || _forceApplyStyle;
             _forceApplyStyle = false;
             _visualState = newState;
             ApplyStyleValues(newState, effectiveSnap);
-            OnVisualStateChanged(oldState, newState);
+            if (notify)
+            {
+                OnVisualStateChanged(oldState, newState);
+            }
         }
     }
 
@@ -700,10 +762,11 @@ public abstract partial class Control : TextElement
         CollectResolvedValues(
             _defaultStyle,
             state,
+            this,
             Theme,
             _nextStyleValues,
             _applicationStyleChain);
-        CollectResolvedValues(_style, state, Theme, _nextStyleValues, skippedStyles: null);
+        CollectResolvedValues(_style, state, this, Theme, _nextStyleValues, skippedStyles: null);
 
         if (_appliedStyleValues != null)
         {
@@ -767,6 +830,7 @@ public abstract partial class Control : TextElement
             _applicationStyleChain,
             property,
             _visualState,
+            this,
             Theme,
             entries,
             ref finalEntryIndex);
@@ -777,6 +841,7 @@ public abstract partial class Control : TextElement
             skippedStyles: null,
             property,
             _visualState,
+            this,
             Theme,
             entries,
             ref finalEntryIndex);
@@ -812,6 +877,7 @@ public abstract partial class Control : TextElement
         HashSet<Style>? skippedStyles,
         MewProperty property,
         VisualState state,
+        MewObject target,
         Theme theme,
         List<StyleCascadeEntryTrace> entries,
         ref int finalEntryIndex)
@@ -828,6 +894,7 @@ public abstract partial class Control : TextElement
             skippedStyles,
             property,
             state,
+            target,
             theme,
             entries,
             ref finalEntryIndex);
@@ -854,7 +921,7 @@ public abstract partial class Control : TextElement
                 isNewlyInherited,
                 trigger.Setters,
                 property,
-                trigger.Matches(state.Flags, state.CustomFlags),
+                trigger.Matches(state.Flags, state.CustomFlags, target),
                 theme,
                 entries,
                 ref finalEntryIndex);
@@ -912,6 +979,7 @@ public abstract partial class Control : TextElement
     private static void CollectResolvedValues(
         Style? style,
         VisualState state,
+        MewObject target,
         Theme theme,
         Dictionary<int, ResolvedStyleValue> result,
         HashSet<Style>? skippedStyles)
@@ -919,7 +987,7 @@ public abstract partial class Control : TextElement
         if (style == null || skippedStyles?.Contains(style) == true) return;
 
         // BasedOn first (lower priority - will be overwritten by derived)
-        CollectResolvedValues(style.BasedOn, state, theme, result, skippedStyles);
+        CollectResolvedValues(style.BasedOn, state, target, theme, result, skippedStyles);
 
         // Base setters
         for (int i = 0; i < style.Setters.Count; i++)
@@ -934,7 +1002,7 @@ public abstract partial class Control : TextElement
         for (int i = 0; i < style.Triggers.Count; i++)
         {
             var trigger = style.Triggers[i];
-            if (trigger.Matches(state.Flags, state.CustomFlags))
+            if (trigger.Matches(state.Flags, state.CustomFlags, target))
             {
                 for (int j = 0; j < trigger.Setters.Count; j++)
                 {
@@ -1002,6 +1070,7 @@ public abstract partial class Control : TextElement
             _defaultStyle = null;
             _style = null;
             _applicationStyleChain = null;
+            ObserveConditionProperties([], []);
         }
         else
         {

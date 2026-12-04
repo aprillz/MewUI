@@ -126,6 +126,27 @@ var accentButton = new Style(typeof(Button))
 
 사용 가능한 플래그: `Enabled`, `Hot`, `Focused`, `Pressed`, `Checked`, `Indeterminate`, `Active`, `Selected`, `ReadOnly`.
 
+#### 속성 값 조건
+
+`Conditions`는 컨트롤 자신의 속성 값과 비교합니다. 트리거는 플래그와 모든 조건이 맞을 때만 적용되고, 조건 속성이 바뀌면 지역 값, 바인딩, 스타일, 상속 중 어디서 바뀌었든 다시 평가됩니다. 조건은 같은지만 비교합니다.
+
+```csharp
+var slider = new Style(typeof(Slider))
+{
+    Setters = [Setter.Create(Control.TemplateProperty, (ControlTemplate?)HorizontalSliderTemplate)],
+    Triggers =
+    [
+        new StateTrigger
+        {
+            Conditions = [PropertyCondition.When(Slider.OrientationProperty, Orientation.Vertical)],
+            Setters = [Setter.Create(Control.TemplateProperty, (ControlTemplate?)VerticalSliderTemplate)],
+        },
+    ],
+};
+```
+
+같은 스타일 사슬의 setter는 트리거가 비교하는 속성을 대상으로 할 수 없습니다. 이 경우 스타일을 처음 쓸 때 예외가 납니다. 포인터나 포커스처럼 속성이 아닌 상태에는 플래그를, 속성으로 표현되는 상태에는 조건을 씁니다.
+
 ### 2.4 Transition
 
 Transition은 상태 간 속성 변경을 애니메이션합니다 (예: hover 색상 전환).

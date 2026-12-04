@@ -1,13 +1,16 @@
+using Aprillz.MewUI.Controls;
+
 namespace Aprillz.MewUI;
 
 /// <summary>
 /// Conditionally applies <see cref="SetterBase"/> values when the control's
-/// <see cref="VisualStateFlags"/> and control-defined state bits match the specified criteria.
+/// <see cref="VisualStateFlags"/>, control-defined state bits and property conditions all match.
 /// </summary>
 public sealed class StateTrigger
 {
     private IReadOnlyList<SetterBase>? _setters;
     private IReadOnlyList<Transition> _transitions = [];
+    private IReadOnlyList<PropertyCondition> _conditions = [];
 
     /// <summary>
     /// Gets the flags that must all be present for this trigger to match; <see cref="VisualStateFlags.None"/>
@@ -31,6 +34,19 @@ public sealed class StateTrigger
     /// Gets the control-defined state bits that must all be absent for this trigger to match.
     /// </summary>
     public uint ExcludeCustom { get; init; }
+
+    /// <summary>
+    /// Gets the property conditions that must all hold for this trigger to match.
+    /// </summary>
+    /// <remarks>
+    /// A condition compares the styled element's effective value, so a change from any source re-evaluates the
+    /// trigger. A setter in the same style chain cannot target a condition property.
+    /// </remarks>
+    public IReadOnlyList<PropertyCondition> Conditions
+    {
+        get => _conditions;
+        init => _conditions = value ?? throw new ArgumentNullException(nameof(value));
+    }
 
     /// <summary>
     /// Gets the setters applied while this trigger matches; may contain <see cref="Setter"/> and
@@ -57,11 +73,38 @@ public sealed class StateTrigger
     }
 
     /// <summary>
-    /// Returns whether this trigger matches the given flags and control-defined state bits.
+    /// Returns whether the given flags and control-defined state bits satisfy this trigger's state criteria;
+    /// <see cref="Conditions"/> are not considered.
     /// </summary>
     public bool Matches(VisualStateFlags flags, uint customFlags = 0)
         => (flags & Match) == Match && (flags & Exclude) == 0 &&
             (customFlags & MatchCustom) == MatchCustom && (customFlags & ExcludeCustom) == 0;
+
+    internal bool Matches(VisualStateFlags flags, uint customFlags, MewObject target)
+    {
+        if (!Matches(flags, customFlags))
+        {
+            return false;
+        }
+
+        var conditions = _conditions;
+        for (int i = 0; i < conditions.Count; i++)
+        {
+            if (!conditions[i].Matches(target))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    internal PropertyCondition[] SnapshotConditions()
+    {
+        var snapshot = _conditions.ToArray();
+        _conditions = snapshot;
+        return snapshot;
+    }
 
     internal SetterBase[] SnapshotSetters()
     {

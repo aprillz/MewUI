@@ -126,6 +126,27 @@ var accentButton = new Style(typeof(Button))
 
 Available flags: `Enabled`, `Hot`, `Focused`, `Pressed`, `Checked`, `Indeterminate`, `Active`, `Selected`, `ReadOnly`.
 
+#### Property conditions
+
+`Conditions` match the control's own property values. A trigger applies only when its flags and every condition match, and it is re-evaluated whenever a condition property changes, whether the change comes from a local value, a binding, a style or inheritance. A condition compares for equality.
+
+```csharp
+var slider = new Style(typeof(Slider))
+{
+    Setters = [Setter.Create(Control.TemplateProperty, (ControlTemplate?)HorizontalSliderTemplate)],
+    Triggers =
+    [
+        new StateTrigger
+        {
+            Conditions = [PropertyCondition.When(Slider.OrientationProperty, Orientation.Vertical)],
+            Setters = [Setter.Create(Control.TemplateProperty, (ControlTemplate?)VerticalSliderTemplate)],
+        },
+    ],
+};
+```
+
+A setter in the same style chain cannot target a property that a trigger compares; the style throws when it is first used. Use flags for state that is not a property, such as the pointer or focus, and conditions for everything a property expresses.
+
 ### 2.4 Transitions
 
 Transitions animate property changes between states (e.g., hover color fade).

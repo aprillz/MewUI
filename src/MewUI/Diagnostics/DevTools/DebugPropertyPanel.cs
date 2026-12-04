@@ -234,9 +234,18 @@ internal sealed class DebugPropertyPanel : UserControl
     }
 
     private static string FormatTrigger(StateTrigger trigger)
-        => trigger.MatchCustom == 0 && trigger.ExcludeCustom == 0
+    {
+        var text = trigger.MatchCustom == 0 && trigger.ExcludeCustom == 0
             ? $"+{trigger.Match}/-{trigger.Exclude}"
             : $"+{trigger.Match}/-{trigger.Exclude} custom +0x{trigger.MatchCustom:X}/-0x{trigger.ExcludeCustom:X}";
+        for (int i = 0; i < trigger.Conditions.Count; i++)
+        {
+            var condition = trigger.Conditions[i];
+            text += $" [{condition.Property.Name}={FormatValue(condition.Value)}]";
+        }
+
+        return text;
+    }
 
     private static string FormatValue(object? value)
     {
