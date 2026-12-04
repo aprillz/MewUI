@@ -8,8 +8,9 @@ using System.Text.RegularExpressions;
 namespace Aprillz.MewUI.VisualStudio.Session
 {
     /// <summary>
-    /// Resolves preview-capable executable projects on disk (plan.md 4.5.1/4.7): the project
-    /// nearest to the active document first, otherwise executable projects under the solution.
+    /// Resolves preview-capable executable projects on disk (plan.md 4.5.1/4.7): the active
+    /// document itself when it is a file-based app, else the project nearest to it, otherwise
+    /// executable projects under the solution.
     /// Members that read the file system block on IO; call them off the UI thread.
     /// </summary>
     internal static class ProjectLocator
@@ -75,8 +76,9 @@ namespace Aprillz.MewUI.VisualStudio.Session
         }
 
         /// <summary>
-        /// Builds the project picker contents. AutoStart only ever gets a project of the loaded
-        /// solution: the active document's project, else the solution's only executable project.
+        /// Builds the project picker contents. AutoStart only ever gets the active document when it is
+        /// a file-based app, or a project of the loaded solution: the active document's project, else
+        /// the solution's only executable project.
         /// The folder walk fills the picker only while the solution reports no projects at all.
         /// </summary>
         internal static ProjectCandidates ResolveCandidates(
@@ -91,13 +93,15 @@ namespace Aprillz.MewUI.VisualStudio.Session
                 .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            string activeProject = activeDocumentProject;
+            // A file-based app is its own project, even in a folder whose .csproj would otherwise be found first.
+            bool activeFileBasedApp = IsFileBasedApp(activeDocumentPath);
+            string activeProject = activeFileBasedApp ? activeDocumentPath : activeDocumentProject;
             if (activeProject == null && activeDocumentPath != null)
             {
                 activeProject = FindNearestProject(activeDocumentPath, solutionDirectory);
             }
-            string activeExecutable = activeProject != null && IsExecutableProject(activeProject) ? activeProject : null;
-            string activeInSolution = activeExecutable == null
+            string activeExecutable = activeProject != null && (activeFileBasedApp || IsExecutableProject(activeProject)) ? activeProject : null;
+            string activeInSolution = activeExecutable == null || activeFileBasedApp
                 ? null
                 : solutionExecutables.FirstOrDefault(path => PathsEqual(path, activeExecutable));
 
@@ -110,7 +114,12 @@ namespace Aprillz.MewUI.VisualStudio.Session
             }
 
             string autoStartProject;
-            if (activeInSolution != null)
+            if (activeFileBasedApp)
+            {
+                // An open file-based app names itself as plainly as the active document's solution project would.
+                autoStartProject = activeExecutable;
+            }
+            else if (activeInSolution != null)
             {
                 autoStartProject = activeInSolution;
             }
@@ -120,6 +129,50 @@ namespace Aprillz.MewUI.VisualStudio.Session
             }
 
             return new ProjectCandidates(projects, solutionExecutables, activeExecutable, autoStartProject);
+        }
+
+        /// <summary>Whether the path names a C# file that is a file-based app, read from disk.</summary>
+        internal static bool IsFileBasedApp(string path)
+        {
+            if (path == null || !IsFileBasedAppPath(path))
+            {
+                return false;
+            }
+            try
+            {
+                return IsFileBasedAppSource(File.ReadLines(path));
+            }
+            catch (Exception error) when (IsAccessError(error))
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Whether the path is a C# file, which a session runs as a file-based app instead of a project.</summary>
+        internal static bool IsFileBasedAppPath(string path) => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Whether C# source is a file-based app: a <c>#:</c> directive (or a <c>#!</c> first line) before
+        /// any code. A project's own source cannot hold <c>#:</c> directives.
+        /// </summary>
+        internal static bool IsFileBasedAppSource(IEnumerable<string> lines)
+        {
+            bool found = false;
+            bool firstLine = true;
+            foreach (string rawLine in lines)
+            {
+                string line = rawLine.Trim();
+                if ((firstLine && line.StartsWith("#!", StringComparison.Ordinal)) || line.StartsWith("#:", StringComparison.Ordinal))
+                {
+                    found = true;
+                }
+                else if (line.Length > 0 && !line.StartsWith("//", StringComparison.Ordinal))
+                {
+                    break;
+                }
+                firstLine = false;
+            }
+            return found;
         }
 
         internal static bool IsExecutableProject(string projectPath)

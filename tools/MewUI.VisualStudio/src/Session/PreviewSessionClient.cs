@@ -68,6 +68,8 @@ namespace Aprillz.MewUI.VisualStudio.Session
         private readonly string _sessionId = Guid.NewGuid().ToString();
         private readonly bool _autoDriver;
         private readonly int _sessionStartTimeoutMs;
+        // A single .cs file the SDK runs as its own project; the shim cannot reference one.
+        private readonly bool _fileBasedApp;
         // Written only inside transitions, which run one at a time.
         private ReloadDriver _driver;
         private string _effectiveProjectPath;
@@ -102,6 +104,9 @@ namespace Aprillz.MewUI.VisualStudio.Session
             _autoDriver = options.Driver == null;
             _driver = options.Driver ?? ReloadDriver.Watch;
             _sessionStartTimeoutMs = options.SessionStartTimeoutMs;
+            _fileBasedApp = ProjectLocator.IsFileBasedAppPath(projectPath);
+            // A file-based app keeps its restore state in the SDK's own cache, which there is no checking.
+            _skipRestore = !_fileBasedApp;
 
             byte[] tokenBytes = new byte[24];
             using (var random = RandomNumberGenerator.Create())
@@ -511,14 +516,24 @@ namespace Aprillz.MewUI.VisualStudio.Session
             // obj, which keeps the intermediate outputs shared, so this costs a copy and not a compile.
             // Spelled --property because dotnet watch reads -p as the abbreviation of --project.
             // The trailing separator is required: a global property skips MSBuild's own slash fix-up.
-            string outputPath = Path.Combine(
-                Path.GetDirectoryName(_effectiveProjectPath), "obj", "mewui-preview") + Path.DirectorySeparatorChar;
-            string output = $" --property:BaseOutputPath={CommandLine.Quote(outputPath)}";
+            string output = $" --property:BaseOutputPath={CommandLine.Quote(OutputDirectory())}";
             string project = CommandLine.Quote(_effectiveProjectPath);
 
-            string arguments = _driver == ReloadDriver.Watch
-                ? $"watch --non-interactive --project {project} run{(noRestore ? " --no-restore" : "")}{output}"
-                : $"run --project {project}{(noRestore ? " --no-restore" : "")}{output}";
+            string arguments;
+            if (_fileBasedApp)
+            {
+                // --no-cache keeps the full build: the shortcut that only recompiles the file leaves the
+                // output's PDB stale, so the session can no longer map targets to their source.
+                arguments = _driver == ReloadDriver.Watch
+                    ? $"watch --non-interactive run --file {project}{output}"
+                    : $"run --file {project} --no-cache{output}";
+            }
+            else
+            {
+                arguments = _driver == ReloadDriver.Watch
+                    ? $"watch --non-interactive --project {project} run{(noRestore ? " --no-restore" : "")}{output}"
+                    : $"run --project {project}{(noRestore ? " --no-restore" : "")}{output}";
+            }
 
             var startInfo = new ProcessStartInfo("dotnet", arguments)
             {
@@ -573,6 +588,24 @@ namespace Aprillz.MewUI.VisualStudio.Session
             }
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
+        }
+
+        /// <summary>The session's own build output folder, with the trailing separator MSBuild needs.</summary>
+        private string OutputDirectory()
+        {
+            if (!_fileBasedApp)
+            {
+                return Path.Combine(Path.GetDirectoryName(_effectiveProjectPath), "obj", "mewui-preview") + Path.DirectorySeparatorChar;
+            }
+            // A file-based app has no project folder, and an obj folder beside it would land in the user's sources.
+            string fullPath = Path.GetFullPath(_effectiveProjectPath).ToLowerInvariant();
+            string hash;
+            using (var sha = SHA256.Create())
+            {
+                hash = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(fullPath)), 0, 8).Replace("-", "").ToLowerInvariant();
+            }
+            string folder = $"{Path.GetFileNameWithoutExtension(_effectiveProjectPath)}-{hash}";
+            return Path.Combine(Path.GetTempPath(), "mewui-preview", folder) + Path.DirectorySeparatorChar;
         }
 
         private void OnProcessExited(Process process)
@@ -653,6 +686,15 @@ namespace Aprillz.MewUI.VisualStudio.Session
             if (_usingShim)
             {
                 StateChanged?.Invoke(SessionState.Failed, "session start timed out (shim fallback also failed)");
+                KillCurrentProcess();
+                return;
+            }
+
+            if (_fileBasedApp)
+            {
+                StateChanged?.Invoke(
+                    SessionState.Failed,
+                    $"no SessionStarted within {_sessionStartTimeoutMs}ms; a file-based app has no shim fallback, so its Main must reach Application.Run");
                 KillCurrentProcess();
                 return;
             }
