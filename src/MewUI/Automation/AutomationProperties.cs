@@ -53,51 +53,51 @@ public static class AutomationProperties
     public static readonly MewProperty<string> LocalizedControlTypeProperty =
         MewProperty<string>.Register<UIElement>("AutomationProperties.LocalizedControlType", string.Empty);
 
-    public static string GetName(UIElement element) => element.GetAttachedValue(NameProperty);
+    public static string GetName(UIElement element) => element.GetValue(NameProperty);
 
-    public static void SetName(UIElement element, string value) => element.SetAttachedValue(NameProperty, value ?? string.Empty);
+    public static void SetName(UIElement element, string value) => element.SetValue(NameProperty, value ?? string.Empty);
 
-    public static string GetAutomationId(UIElement element) => element.GetAttachedValue(AutomationIdProperty);
+    public static string GetAutomationId(UIElement element) => element.GetValue(AutomationIdProperty);
 
-    public static void SetAutomationId(UIElement element, string value) => element.SetAttachedValue(AutomationIdProperty, value ?? string.Empty);
+    public static void SetAutomationId(UIElement element, string value) => element.SetValue(AutomationIdProperty, value ?? string.Empty);
 
-    public static string GetHelpText(UIElement element) => element.GetAttachedValue(HelpTextProperty);
+    public static string GetHelpText(UIElement element) => element.GetValue(HelpTextProperty);
 
-    public static void SetHelpText(UIElement element, string value) => element.SetAttachedValue(HelpTextProperty, value ?? string.Empty);
+    public static void SetHelpText(UIElement element, string value) => element.SetValue(HelpTextProperty, value ?? string.Empty);
 
-    public static UIElement? GetLabeledBy(UIElement element) => element.GetAttachedValue(LabeledByProperty);
+    public static UIElement? GetLabeledBy(UIElement element) => element.GetValue(LabeledByProperty);
 
-    public static void SetLabeledBy(UIElement element, UIElement? value) => element.SetAttachedValue(LabeledByProperty, value);
+    public static void SetLabeledBy(UIElement element, UIElement? value) => element.SetValue(LabeledByProperty, value);
 
-    public static AutomationLiveSetting GetLiveSetting(UIElement element) => element.GetAttachedValue(LiveSettingProperty);
+    public static AutomationLiveSetting GetLiveSetting(UIElement element) => element.GetValue(LiveSettingProperty);
 
-    public static void SetLiveSetting(UIElement element, AutomationLiveSetting value) => element.SetAttachedValue(LiveSettingProperty, value);
+    public static void SetLiveSetting(UIElement element, AutomationLiveSetting value) => element.SetValue(LiveSettingProperty, value);
 
-    public static string GetItemStatus(UIElement element) => element.GetAttachedValue(ItemStatusProperty);
+    public static string GetItemStatus(UIElement element) => element.GetValue(ItemStatusProperty);
 
-    public static void SetItemStatus(UIElement element, string value) => element.SetAttachedValue(ItemStatusProperty, value ?? string.Empty);
+    public static void SetItemStatus(UIElement element, string value) => element.SetValue(ItemStatusProperty, value ?? string.Empty);
 
-    public static int GetPositionInSet(UIElement element) => element.GetAttachedValue(PositionInSetProperty);
+    public static int GetPositionInSet(UIElement element) => element.GetValue(PositionInSetProperty);
 
-    public static void SetPositionInSet(UIElement element, int value) => element.SetAttachedValue(PositionInSetProperty, value);
+    public static void SetPositionInSet(UIElement element, int value) => element.SetValue(PositionInSetProperty, value);
 
-    public static int GetSizeOfSet(UIElement element) => element.GetAttachedValue(SizeOfSetProperty);
+    public static int GetSizeOfSet(UIElement element) => element.GetValue(SizeOfSetProperty);
 
-    public static void SetSizeOfSet(UIElement element, int value) => element.SetAttachedValue(SizeOfSetProperty, value);
+    public static void SetSizeOfSet(UIElement element, int value) => element.SetValue(SizeOfSetProperty, value);
 
-    public static AutomationHeadingLevel GetHeadingLevel(UIElement element) => element.GetAttachedValue(HeadingLevelProperty);
+    public static AutomationHeadingLevel GetHeadingLevel(UIElement element) => element.GetValue(HeadingLevelProperty);
 
-    public static void SetHeadingLevel(UIElement element, AutomationHeadingLevel value) => element.SetAttachedValue(HeadingLevelProperty, value);
+    public static void SetHeadingLevel(UIElement element, AutomationHeadingLevel value) => element.SetValue(HeadingLevelProperty, value);
 
-    public static bool GetIsRequiredForForm(UIElement element) => element.GetAttachedValue(IsRequiredForFormProperty);
+    public static bool GetIsRequiredForForm(UIElement element) => element.GetValue(IsRequiredForFormProperty);
 
-    public static void SetIsRequiredForForm(UIElement element, bool value) => element.SetAttachedValue(IsRequiredForFormProperty, value);
+    public static void SetIsRequiredForForm(UIElement element, bool value) => element.SetValue(IsRequiredForFormProperty, value);
 
-    public static string GetLocalizedControlType(UIElement element) => element.GetAttachedValue(LocalizedControlTypeProperty);
+    public static string GetLocalizedControlType(UIElement element) => element.GetValue(LocalizedControlTypeProperty);
 
-    public static void SetLocalizedControlType(UIElement element, string value) => element.SetAttachedValue(LocalizedControlTypeProperty, value ?? string.Empty);
+    public static void SetLocalizedControlType(UIElement element, string value) => element.SetValue(LocalizedControlTypeProperty, value ?? string.Empty);
 
-    public static AccessibilityView GetAccessibilityView(UIElement element) => element.GetAttachedValue(AccessibilityViewProperty);
+    public static AccessibilityView GetAccessibilityView(UIElement element) => element.GetValue(AccessibilityViewProperty);
 
-    public static void SetAccessibilityView(UIElement element, AccessibilityView value) => element.SetAttachedValue(AccessibilityViewProperty, value);
+    public static void SetAccessibilityView(UIElement element, AccessibilityView value) => element.SetValue(AccessibilityViewProperty, value);
 }

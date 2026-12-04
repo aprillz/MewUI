@@ -132,6 +132,24 @@ public static readonly MewProperty<Color> ForegroundProperty =
         MewPropertyOptions.AffectsRender | MewPropertyOptions.Inherits);
 ```
 
+### Attached properties
+
+A property one class declares for elements of other types is registered on `Element` and exposed through static `Get` and `Set` methods that call the public `GetValue` and `SetValue`:
+
+```csharp
+public static class Elevation
+{
+    public static readonly MewProperty<int> LevelProperty =
+        MewProperty<int>.Register<Element>("Level", 0, MewPropertyOptions.Inherits);
+
+    public static int GetLevel(Element element) => element.GetValue(LevelProperty);
+
+    public static void SetLevel(Element element, int value) => element.SetValue(LevelProperty, value);
+}
+```
+
+It takes local values, bindings, style setters, triggers and inheritance like any other property. `Panel.ZIndex` and the automation properties are declared this way.
+
 ---
 
 ## MewPropertyOptions

@@ -133,6 +133,24 @@ public static readonly MewProperty<Color> ForegroundProperty =
         MewPropertyOptions.AffectsRender | MewPropertyOptions.Inherits);
 ```
 
+### 부착 프로퍼티
+
+한 클래스가 다른 형식의 요소를 위해 선언하는 프로퍼티는 `Element`에 등록하고, 공개 `GetValue`, `SetValue`를 부르는 정적 `Get`, `Set` 메서드로 노출합니다:
+
+```csharp
+public static class Elevation
+{
+    public static readonly MewProperty<int> LevelProperty =
+        MewProperty<int>.Register<Element>("Level", 0, MewPropertyOptions.Inherits);
+
+    public static int GetLevel(Element element) => element.GetValue(LevelProperty);
+
+    public static void SetLevel(Element element, int value) => element.SetValue(LevelProperty, value);
+}
+```
+
+다른 프로퍼티와 같이 지역 값, 바인딩, 스타일 setter, 트리거, 상속을 받습니다. `Panel.ZIndex`와 자동화 프로퍼티가 이 형태입니다.
+
 ---
 
 ## MewPropertyOptions
