@@ -1,5 +1,6 @@
-// Resolves preview-capable executable projects on disk (plan.md 4.5.1/4.7): the project
-// nearest to the active document first, otherwise executable projects under the solution.
+// Resolves preview-capable executable projects on disk (plan.md 4.5.1/4.7): the active document
+// itself when it is a file-based app, else the project nearest to it, otherwise executable
+// projects under the solution.
 // Also resolves the dotnet host the way the IDE resolves external tools. Every function here
 // touches the disk (and the shell environment on macOS), so callers stay off the EDT.
 package com.aprillz.mewui.preview
@@ -46,6 +47,42 @@ object ProjectLocator {
 
     fun isExecutableProject(projectPath: String): Boolean =
         runCatching { outputTypePattern.containsMatchIn(File(projectPath).readText()) }.getOrDefault(false)
+
+    /**
+     * The app a document previews in: the document itself when it is a file-based app, which is its
+     * own project even in a folder whose .csproj would otherwise be found first, else its nearest
+     * executable project, or null.
+     */
+    fun findExecutableFor(filePath: String, rootDirectory: String?): String? {
+        if (isFileBasedApp(filePath)) {
+            return File(filePath).absolutePath
+        }
+        return findNearestProject(filePath, rootDirectory)?.takeIf(::isExecutableProject)
+    }
+
+    /** Whether the path is a C# file, which a session runs as a file-based app instead of a project. */
+    fun isFileBasedAppPath(path: String): Boolean = path.endsWith(".cs", ignoreCase = true)
+
+    /** Whether the path names a C# file that is a file-based app, read from disk. */
+    fun isFileBasedApp(path: String): Boolean =
+        isFileBasedAppPath(path) && runCatching { File(path).useLines { lines -> isFileBasedAppSource(lines) } }.getOrDefault(false)
+
+    /**
+     * Whether C# source is a file-based app: a `#:` directive (or a `#!` first line) before any code.
+     * A project's own source cannot hold `#:` directives.
+     */
+    fun isFileBasedAppSource(lines: Sequence<String>): Boolean {
+        var found = false
+        for ((index, rawLine) in lines.withIndex()) {
+            val line = rawLine.trim()
+            if ((index == 0 && line.startsWith("#!")) || line.startsWith("#:")) {
+                found = true
+            } else if (line.isNotEmpty() && !line.startsWith("//")) {
+                break
+            }
+        }
+        return found
+    }
 }
 
 object DotnetLocator {

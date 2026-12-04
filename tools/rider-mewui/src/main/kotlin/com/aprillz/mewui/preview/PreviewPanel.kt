@@ -191,8 +191,7 @@ class PreviewPanel(
         }
         val solutionDirectory = solutionDirectoryProvider()
         runInBackground {
-            val nearest = ProjectLocator.findNearestProject(fsPath, solutionDirectory)
-                ?.takeIf(ProjectLocator::isExecutableProject)
+            val nearest = ProjectLocator.findExecutableFor(fsPath, solutionDirectory)
             onEdt { applyOpenFor(fsPath, nearest) }
         }
     }
@@ -348,8 +347,7 @@ class PreviewPanel(
         val activePath = activeDocumentPathProvider()
         runInBackground {
             val nearest = runCatching {
-                activePath?.let { path -> ProjectLocator.findNearestProject(path, solutionDirectory) }
-                    ?.takeIf(ProjectLocator::isExecutableProject)
+                activePath?.let { path -> ProjectLocator.findExecutableFor(path, solutionDirectory) }
             }.getOrNull()
             val found = runCatching { ProjectLocator.findExecutableProjects(solutionDirectory) }.getOrDefault(emptyList())
             val executables = if (nearest != null && found.none { it.equals(nearest, ignoreCase = true) }) {
@@ -379,7 +377,10 @@ class PreviewPanel(
             if (selected != null) {
                 startSession(selected)
             } else {
-                showState("No executable (.csproj with OutputType Exe/WinExe) project found.", isError = true)
+                showState(
+                    "No executable (.csproj with OutputType Exe/WinExe) project found. For a file-based app, open its .cs file and press Start.",
+                    isError = true,
+                )
             }
         }
     }

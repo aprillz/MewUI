@@ -9,6 +9,8 @@
 //   is unavailable or misbehaving; "auto" switches to it when watch dies before connecting.
 // If SessionStarted never arrives (user Main blocks or exits before Run), the session restarts
 // with a generated shim project that skips the app entry point (low fidelity: plan.md 4.5).
+// A file-based app (a single .cs file run by the SDK) has no shim fallback: the shim references
+// the app as a project, which such a file is not.
 //
 // Threading: every process transition (spawn, restart, retry, fallback, shim) runs on the single
 // lifecycle thread; socket writes go through a per-connection writer thread, so no caller thread
@@ -20,6 +22,7 @@ import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.UUID
@@ -79,6 +82,7 @@ class PreviewSession(
     private val sessionId = UUID.randomUUID().toString()
     private val autoDriver = options.driver == null
     private val sessionStartTimeoutMs = options.sessionStartTimeoutMs
+    private val fileBasedApp = ProjectLocator.isFileBasedAppPath(projectPath)
     private val lifecycle = ScheduledThreadPoolExecutor(1) { runnable ->
         Thread(runnable, "mewui-preview-lifecycle").apply { isDaemon = true }
     }.apply {
@@ -91,7 +95,8 @@ class PreviewSession(
     @Volatile private var effectiveProjectPath = projectPath
     @Volatile private var usingShim = false
     @Volatile private var everConnected = false
-    @Volatile private var skipRestore = true
+    // A file-based app keeps its restore state in the SDK's own cache, which there is no checking.
+    @Volatile private var skipRestore = !fileBasedApp
     @Volatile private var stopped = false
     @Volatile private var connection: Connection? = null
     @Volatile private var viewport: ViewportMetrics? = null
@@ -356,7 +361,15 @@ class PreviewSession(
         val noRestore = skipRestore && File(projectDirectory, "obj/project.assets.json").exists()
         val arguments = buildList {
             add(host.executable)
-            if (driver == ReloadDriver.WATCH) {
+            if (fileBasedApp) {
+                // --no-cache keeps the full build: the shortcut that only recompiles the file leaves the
+                // output's PDB stale, so the session can no longer map targets to their source.
+                if (driver == ReloadDriver.WATCH) {
+                    addAll(listOf("watch", "--non-interactive", "run", "--file", effectiveProjectPath))
+                } else {
+                    addAll(listOf("run", "--file", effectiveProjectPath, "--no-cache"))
+                }
+            } else if (driver == ReloadDriver.WATCH) {
                 addAll(listOf("watch", "--non-interactive", "--project", effectiveProjectPath, "run"))
             } else {
                 addAll(listOf("run", "--project", effectiveProjectPath))
@@ -369,7 +382,7 @@ class PreviewSession(
             // gets one of its own: sharing bin would fail every build made while the preview is up. Under
             // obj, which keeps the intermediate outputs shared, so this costs a copy and not a compile.
             // Spelled --property because dotnet watch reads -p as the abbreviation of --project.
-            add("--property:BaseOutputPath=" + File(projectDirectory, "obj/mewui-preview").path + File.separator)
+            add("--property:BaseOutputPath=" + outputDirectory(projectDirectory).path + File.separator)
         }
 
         val builder = ProcessBuilder(arguments)
@@ -410,6 +423,20 @@ class PreviewSession(
         }
         child.onExit().thenAccept { exited -> runLifecycle { onProcessExited(exited) } }
         return true
+    }
+
+    /** The session's own build output folder, which the running app holds open for as long as it lives. */
+    private fun outputDirectory(projectDirectory: File): File {
+        if (!fileBasedApp) {
+            return File(projectDirectory, "obj/mewui-preview")
+        }
+        // A file-based app has no project folder, and an obj folder beside it would land in the user's sources.
+        val file = File(effectiveProjectPath).absoluteFile
+        val caseFolds = System.getProperty("os.name").let { name -> name.startsWith("Windows") || name.startsWith("Mac") }
+        val key = if (caseFolds) file.path.lowercase() else file.path
+        val hash = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
+            .take(8).joinToString("") { byte -> "%02x".format(byte) }
+        return File(File(System.getProperty("java.io.tmpdir"), "mewui-preview"), "${file.nameWithoutExtension}-$hash")
     }
 
     private fun onProcessExited(child: Process) {
@@ -461,6 +488,15 @@ class PreviewSession(
 
         if (usingShim) {
             callbacks.onState(SessionState.FAILED, "session start timed out (shim fallback also failed)")
+            killProcess()
+            return
+        }
+
+        if (fileBasedApp) {
+            callbacks.onState(
+                SessionState.FAILED,
+                "no SessionStarted within ${sessionStartTimeoutMs}ms; a file-based app has no shim fallback, so its Main must reach Application.Run",
+            )
             killProcess()
             return
         }
