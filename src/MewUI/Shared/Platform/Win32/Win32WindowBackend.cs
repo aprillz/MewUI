@@ -461,6 +461,16 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
             return;
         }
 
+        _visualMaterialEffectsEnabled = Win32WindowBackdrop.TransparencyEffectsEnabled;
+        if (!_visualMaterialEffectsEnabled)
+        {
+            // The visual would draw black; no material lets the window draw its fallback brush instead.
+            _backdrop?.Apply(Controls.SystemBackdrop.None, null, Window.DpiScale);
+            SetMaterialFillsFrame(false);
+            Window.SetActualSystemBackdrop(Controls.SystemBackdrop.None);
+            return;
+        }
+
         _backdrop ??= new Win32WindowBackdrop(Handle);
         var shown = _backdrop.Apply(material, area, Window.DpiScale);
         Window.SetActualSystemBackdrop(shown);
@@ -469,6 +479,8 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
 
     private Controls.SystemBackdrop _requestedMaterial;
     private SystemBackdropArea? _requestedMaterialArea;
+    // The transparency setting the visual material was last placed under.
+    private bool _visualMaterialEffectsEnabled = true;
     // Whether a material spans a native-chrome window, whose frame then covers all of it so the system rounds and shadows it.
     private bool _materialFillsFrame;
 
@@ -939,6 +951,15 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
 
             case WindowMessages.WM_SIZE:
                 return HandleSize(wParam, lParam);
+
+            case WindowMessages.WM_SETTINGCHANGE:
+                Win32WindowBackdrop.RefreshTransparencyEffects();
+                if (_requestedMaterial != Controls.SystemBackdrop.None
+                    && Win32WindowBackdrop.TransparencyEffectsEnabled != _visualMaterialEffectsEnabled)
+                {
+                    SetSystemBackdrop(_requestedMaterial, _requestedMaterialArea);
+                }
+                return User32.DefWindowProc(Handle, msg, wParam, lParam);
 
             case WindowMessages.WM_DPICHANGED:
                 return HandleDpiChanged(wParam, lParam);
