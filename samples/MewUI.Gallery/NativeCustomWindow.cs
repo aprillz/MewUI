@@ -158,7 +158,6 @@ public class NativeCustomWindow : Window
             MinHeight = DefaultTitleBarHeight,
             Content = titleBarContent
         };
-        _titleBar.SetBinding(BackgroundProperty, this, BackgroundProperty);
 
         // Win32 turns the blank extended-titlebar area into HTCAPTION in the backend. macOS keeps
         // movableByWindowBackground disabled so interactive content remains usable, therefore its
