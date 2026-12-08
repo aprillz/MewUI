@@ -26,8 +26,18 @@ internal class NativeCustomWindowSample : NativeCustomWindow
     private ObservableValue<string> _stateText = new();
     private ObservableValue<string> _capText = new();
 
-    public NativeCustomWindowSample()
+    public NativeCustomWindowSample(SystemBackdrop material = SystemBackdrop.None)
     {
+        if (material != SystemBackdrop.None)
+        {
+            // The material shows only through the transparent parts of the window.
+            AllowsTransparency = true;
+            SystemBackdrop = material;
+            this.WithTheme((t, w) => w
+                .Background(t.Palette.WindowBackground.WithAlpha(96))
+                .BackdropFallbackBrush(t.Palette.WindowBackground));
+        }
+
         this.Build(OnBuild)
             .Resizable(600, 400, minWidth: 400, minHeight: 250)
             .OnActivated(UpdateStateLabel)
