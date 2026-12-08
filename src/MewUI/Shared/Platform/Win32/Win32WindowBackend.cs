@@ -452,27 +452,63 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
             material = Controls.SystemBackdrop.None;
         }
 
+        _requestedMaterial = material;
+        _requestedMaterialArea = area;
         if (_backdrop == null && material == Controls.SystemBackdrop.None)
         {
+            SetMaterialFillsFrame(false);
             Window.SetActualSystemBackdrop(material);
             return;
         }
 
         _backdrop ??= new Win32WindowBackdrop(Handle);
-        Window.SetActualSystemBackdrop(_backdrop.Apply(material, area, Window.DpiScale));
+        var shown = _backdrop.Apply(material, area, Window.DpiScale);
+        Window.SetActualSystemBackdrop(shown);
+        SetMaterialFillsFrame(shown != Controls.SystemBackdrop.None && CoversFrame(area));
+    }
+
+    private Controls.SystemBackdrop _requestedMaterial;
+    private SystemBackdropArea? _requestedMaterialArea;
+    // Whether a material spans a native-chrome window, whose frame then covers all of it so the system rounds and shadows it.
+    private bool _materialFillsFrame;
+
+    /// <summary>Whether a material on <paramref name="area"/> fills a native-chrome window from edge to edge.</summary>
+    private bool CoversFrame(SystemBackdropArea? area) => area == null && _extendTitleBarHeight > 0 && IsWindows11OrLater;
+
+    private void SetMaterialFillsFrame(bool value)
+    {
+        if (_materialFillsFrame == value)
+        {
+            return;
+        }
+
+        _materialFillsFrame = value;
+        SetExtendClientAreaToTitleBar(_extendTitleBarHeight);
     }
 
     private double _extendTitleBarHeight;
 
     public void SetExtendClientAreaToTitleBar(double titleBarHeight)
     {
+        bool chromeChanged = (_extendTitleBarHeight > 0) != (titleBarHeight > 0);
         _extendTitleBarHeight = titleBarHeight;
         if (Handle == 0) return;
+
+        if (chromeChanged && _requestedMaterial != Controls.SystemBackdrop.None)
+        {
+            // Whether the material may span the frame depends on the chrome, so it is placed again.
+            SetSystemBackdrop(_requestedMaterial, _requestedMaterialArea);
+        }
 
         double dpiScale = GetDpiForWindow(Handle) / 96.0;
         int topPx = titleBarHeight > 0 ? (int)(titleBarHeight * dpiScale) : 0;
 
-        if (topPx > 0)
+        if (topPx > 0 && _materialFillsFrame)
+        {
+            var margins = new Dwmapi.MARGINS { cxLeftWidth = -1, cxRightWidth = -1, cyTopHeight = -1, cyBottomHeight = -1 };
+            Native.Dwmapi.DwmExtendFrameIntoClientArea(Handle, ref margins);
+        }
+        else if (topPx > 0)
         {
             // Win11+: extend by title bar height to preserve rounded corners.
             // Win7/Win10: extend by 1px to preserve DWM shadow without heavy Aero Glass effect.
@@ -799,7 +835,9 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
                     const int HTTRANSPARENT = -1;
                     return HTTRANSPARENT;
                 }
-                if (_allowsTransparency)
+                // A transparent window with native chrome keeps the native caption and borders, not the
+                // custom chrome's shadow grips.
+                if (_allowsTransparency && _extendTitleBarHeight <= 0)
                 {
                     return HandleNcHitTest(lParam);
                 }
@@ -1707,6 +1745,7 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
         _titleBarThemeSync.Dispose();
         _backdrop?.Dispose();
         _backdrop = null;
+        _materialFillsFrame = false;
         DestroyIcons();
 
         // ReleaseCapture works on the thread, not on this window: releasing it unconditionally took
