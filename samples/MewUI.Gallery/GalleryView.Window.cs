@@ -189,6 +189,15 @@ partial class GalleryView
                         new Button()
                             .Content("Open Native Chrome Window")
                             .OnClick(() => new NativeCustomWindowSample().Show(window)),
+                        new WrapPanel()
+                            .Spacing(6)
+                            .Children(
+                                new Button()
+                                    .Content("With Acrylic")
+                                    .OnClick(() => new NativeCustomWindowSample(SystemBackdrop.Acrylic).Show(window)),
+                                new Button()
+                                    .Content("With Mica")
+                                    .OnClick(() => new NativeCustomWindowSample(SystemBackdrop.Mica).Show(window))),
                         new TextBlock()
                             .FontSize(ThemeFontSize.Small)
                             .TextWrapping(TextWrapping.Wrap)
