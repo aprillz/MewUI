@@ -110,6 +110,49 @@ internal sealed unsafe partial class Win32WindowBackdrop : IDisposable
         }
     }
 
+    // Cached because a resizing popup places its material on every arrange; null until read or after a settings broadcast.
+    [ThreadStatic] private static bool? _transparencyEffectsEnabled;
+
+    /// <summary>
+    /// Whether the user's transparency effects are on; with them off the system draws its blurred brushes black,
+    /// so no visual should be shown.
+    /// </summary>
+    public static bool TransparencyEffectsEnabled
+    {
+        get
+        {
+            if (_transparencyEffectsEnabled.HasValue)
+            {
+                return _transparencyEffectsEnabled.Value;
+            }
+
+            bool enabled = true;
+            try
+            {
+#pragma warning disable CA1416 // Validate platform compatibility
+                object? value = Microsoft.Win32.Registry.GetValue(
+                    @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                    "EnableTransparency",
+                    null);
+#pragma warning restore CA1416 // Validate platform compatibility
+                if (value is int flag)
+                {
+                    enabled = flag != 0;
+                }
+            }
+            catch
+            {
+                // An unreadable setting is the system default, on.
+            }
+
+            _transparencyEffectsEnabled = enabled;
+            return enabled;
+        }
+    }
+
+    /// <summary>Drops the cached transparency setting so the next read sees a change the system broadcast.</summary>
+    public static void RefreshTransparencyEffects() => _transparencyEffectsEnabled = null;
+
     public void Dispose()
     {
         if (_disposed)
