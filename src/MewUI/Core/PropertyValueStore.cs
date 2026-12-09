@@ -11,8 +11,11 @@ internal enum ValueSource : byte
     Inherited = 1,
     Style = 2,
     Binding = 3,
-    ElementTrigger = 4,
-    Local = 5,
+
+    // Written by the style of the control whose template registered the element under a name.
+    TemplateTrigger = 4,
+    ElementTrigger = 5,
+    Local = 6,
 }
 
 internal readonly record struct ValueMutationResult(
@@ -97,7 +100,7 @@ internal sealed class PropertyValueStore
 
     /// <summary>
     /// Gets the current effective value of a property.
-    /// Resolution: Animated over the highest set source (Local > ElementTrigger > Binding > Style > Inherited > Default).
+    /// Resolution: Animated over the highest set source (Local > ElementTrigger > TemplateTrigger > Binding > Style > Inherited > Default).
     /// </summary>
     public T GetValue<T>(MewProperty<T> property)
     {
@@ -541,6 +544,7 @@ internal sealed class PropertyValueStore
             isAnimated,
             CreateCandidateTrace(entry, ValueSource.Local),
             CreateCandidateTrace(entry, ValueSource.ElementTrigger),
+            CreateCandidateTrace(entry, ValueSource.TemplateTrigger),
             CreateCandidateTrace(entry, ValueSource.Binding),
             CreateCandidateTrace(entry, ValueSource.Style),
             CreateCandidateTrace(entry, ValueSource.Inherited),
@@ -1061,6 +1065,7 @@ internal sealed class PropertyValueStore
         private object? _inherited;
         private object? _style;
         private object? _binding;
+        private object? _templateTrigger;
         private object? _elementTrigger;
         private object? _local;
         private int _setMask;
@@ -1074,6 +1079,7 @@ internal sealed class PropertyValueStore
             ValueSource.Inherited => _inherited,
             ValueSource.Style => _style,
             ValueSource.Binding => _binding,
+            ValueSource.TemplateTrigger => _templateTrigger,
             ValueSource.ElementTrigger => _elementTrigger,
             ValueSource.Local => _local,
             _ => null,
@@ -1086,6 +1092,7 @@ internal sealed class PropertyValueStore
                 case ValueSource.Inherited: _inherited = value; break;
                 case ValueSource.Style: _style = value; break;
                 case ValueSource.Binding: _binding = value; break;
+                case ValueSource.TemplateTrigger: _templateTrigger = value; break;
                 case ValueSource.ElementTrigger: _elementTrigger = value; break;
                 case ValueSource.Local: _local = value; break;
                 default: return;
@@ -1100,6 +1107,7 @@ internal sealed class PropertyValueStore
                 case ValueSource.Inherited: _inherited = null; break;
                 case ValueSource.Style: _style = null; break;
                 case ValueSource.Binding: _binding = null; break;
+                case ValueSource.TemplateTrigger: _templateTrigger = null; break;
                 case ValueSource.ElementTrigger: _elementTrigger = null; break;
                 case ValueSource.Local: _local = null; break;
                 default: return;

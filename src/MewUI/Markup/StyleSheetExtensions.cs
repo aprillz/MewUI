@@ -26,7 +26,7 @@ public static class StyleSheetExtensions
     /// <param name="sheet">Target style sheet.</param>
     /// <param name="style">Style definition.</param>
     /// <returns>The style sheet for chaining.</returns>
-    public static StyleSheet With<T>(this StyleSheet sheet, Style style) where T : Control
+    public static StyleSheet With<T>(this StyleSheet sheet, Style style) where T : FrameworkElement
     {
         sheet.Define<T>(style);
         return sheet;
@@ -37,14 +37,14 @@ public static class StyleSheetExtensions
     /// the sheet for chaining.
     /// </summary>
     /// <remarks>
-    /// The name is resolved where a control's own <see cref="Control.StyleName"/> is, so a rule can point at a
+    /// The name is resolved where a control's own <see cref="FrameworkElement.StyleName"/> is, so a rule can point at a
     /// style defined further out.
     /// </remarks>
     /// <typeparam name="T">Target control type.</typeparam>
     /// <param name="sheet">Target style sheet.</param>
     /// <param name="styleName">Style name to resolve.</param>
     /// <returns>The style sheet for chaining.</returns>
-    public static StyleSheet WithName<T>(this StyleSheet sheet, string styleName) where T : Control
+    public static StyleSheet WithName<T>(this StyleSheet sheet, string styleName) where T : FrameworkElement
     {
         sheet.Define<T>(styleName);
         return sheet;

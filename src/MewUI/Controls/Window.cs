@@ -3694,6 +3694,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
 
     internal void BroadcastThemeChanged(Theme oldTheme, Theme newTheme)
     {
+        ResolveAndApplyStyle();
         OnThemeChanged(oldTheme, newTheme);
 
         _backend?.EnsureTheme(newTheme.IsDark);
@@ -3743,13 +3744,13 @@ public partial class Window : ContentControl, ILayoutRoundingHost
     {
         void Refresh(Element element)
         {
-            if (element is not Control control ||
-                (scope != null && !IsInStyleContext(control, scope)))
+            if (element is not FrameworkElement frameworkElement ||
+                (scope != null && !IsInStyleContext(frameworkElement, scope)))
             {
                 return;
             }
 
-            control.ResolveAndApplyStyle(animate);
+            frameworkElement.ResolveAndApplyStyle(animate);
         }
 
         Refresh(this);
