@@ -173,7 +173,15 @@ public abstract partial class MewObject : IPropertyOwner
         if (source == ValueSource.Inherited && IsInheritedCacheCurrent())
             return PropertyStore.GetValue(property);
 
-        return ResolveInheritedValue(property);
+        // A generic virtual call here would make NativeAOT keep every inherited property's type as constructed.
+        if (this is Element element)
+        {
+            return element.ResolveInheritedValue(property);
+        }
+        else
+        {
+            return property.GetDefaultForType(PropertyStore.OwnerType);
+        }
     }
 
     /// <summary>
@@ -204,13 +212,7 @@ public abstract partial class MewObject : IPropertyOwner
     private protected virtual bool IsInheritedCacheCurrent() => true;
 
     /// <summary>
-    /// Resolves an inherited property value by walking the parent chain; the base returns the registered default.
-    /// </summary>
-    protected virtual T ResolveInheritedValue<T>(MewProperty<T> property)
-        => property.GetDefaultForType(PropertyStore.OwnerType);
-
-    /// <summary>
-    /// Boxed counterpart of <see cref="ResolveInheritedValue{T}"/>.
+    /// Resolves an inherited property value as a boxed object; the base returns the registered default.
     /// </summary>
     internal virtual object? ResolveInheritedValueBoxed(MewProperty property)
         => property.GetBoxedDefaultForType(PropertyStore.OwnerType);
