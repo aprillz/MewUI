@@ -82,22 +82,6 @@ public abstract partial class Control : TextElement
     // VisualState system fields
     private VisualState _visualState;
 
-    private bool _forceApplyStyle;
-    private bool _styleNameResolved;
-
-    // ContextVersion at the time the style cascade was resolved; a mismatch means the ancestor
-    // chain changed since and the style must be re-resolved.
-    private int _styleContextVersion = -1;
-
-    private Style? _defaultStyle;
-    private Style? _style;
-
-    // Properties the resolved style chain compares in trigger conditions, observed so a change re-applies the style.
-    private int[] _observedConditionIds = [];
-    private Action? _conditionChangedCallback;
-    private bool _conditionsChanged;
-    private HashSet<Style>? _applicationStyleChain;
-    private string? _styleName;
     private Dictionary<int, ValidationError>? _validationErrors;
 
     private PathGeometry? _sharedOuterPath;
@@ -200,29 +184,6 @@ public abstract partial class Control : TextElement
     public IReadOnlyList<ValidationError> ValidationErrors => GetValue(ValidationErrorsProperty);
 
     /// <summary>
-    /// Gets or sets the named style key, resolved from the nearest StyleSheet up the tree and
-    /// taking priority over StyleSheet type rules and the theme style.
-    /// </summary>
-    public string? StyleName
-    {
-        get => _styleName;
-        set
-        {
-            if (_styleName != value)
-            {
-                _styleName = value;
-                _styleNameResolved = false;
-
-                // Attached: apply now (with transitions). Detached controls resolve on attach or first Measure.
-                if (FindVisualRoot() is Window)
-                {
-                    ResolveAndApplyStyle(animate: true);
-                }
-            }
-        }
-    }
-
-    /// <summary>
     /// Sets the pressed state. Change notification drives <see cref="UIElement.InvalidateVisualState"/>
     /// and <see cref="Element.InvalidateVisual"/> via the property's AffectsVisualState/AffectsRender flags.
     /// </summary>
@@ -235,33 +196,40 @@ public abstract partial class Control : TextElement
     /// </summary>
     protected virtual VisualState ComputeVisualState()
     {
-        var f = VisualStateFlags.None;
+        var flags = ComputeElementStateFlags();
         if (HasValidationError)
         {
-            f |= VisualStateFlags.Invalid;
+            flags |= VisualStateFlags.Invalid;
         }
 
-        var enabled = IsEffectivelyEnabled;
-        if (enabled)
+        if ((flags & VisualStateFlags.Enabled) != 0 && IsPressed)
         {
-            f |= VisualStateFlags.Enabled;
-            if (IsMouseOver || IsMouseCaptured) f |= VisualStateFlags.Hot;
-            if (IsFocused || IsFocusWithin)
-            {
-                var window = FindVisualRoot() as Window;
-                if (window == null || window.IsActive)
-                {
-                    f |= VisualStateFlags.Focused;
-                    if (window == null || window.FocusManager.IsFocusVisible)
-                    {
-                        f |= VisualStateFlags.FocusVisible;
-                    }
-                }
-            }
-            if (IsPressed) f |= VisualStateFlags.Pressed;
+            flags |= VisualStateFlags.Pressed;
         }
-        return new VisualState { Flags = f };
+
+        return new VisualState { Flags = flags };
     }
+
+    internal sealed override bool StylesByDefault => true;
+
+    internal sealed override void ComputeStyleStateBits(out VisualStateFlags flags, out uint customFlags)
+    {
+        var state = ComputeVisualState();
+        flags = state.Flags;
+        customFlags = state.CustomFlags;
+    }
+
+    internal sealed override void OnStyleStateBitsChanging(VisualStateFlags flags, uint customFlags)
+        => _visualState = new VisualState { Flags = flags, CustomFlags = customFlags };
+
+    internal sealed override void OnStyleStateBitsChanged(
+        VisualStateFlags oldFlags,
+        uint oldCustomFlags,
+        VisualStateFlags newFlags,
+        uint newCustomFlags)
+        => OnVisualStateChanged(
+            new VisualState { Flags = oldFlags, CustomFlags = oldCustomFlags },
+            new VisualState { Flags = newFlags, CustomFlags = newCustomFlags });
 
     internal override void OnBindingErrorChanged(int propertyId, BindingError? error)
     {
@@ -318,21 +286,8 @@ public abstract partial class Control : TextElement
     protected virtual void OnVisualStateChanged(VisualState oldState, VisualState newState)
     { }
 
-    /// <summary>
-    /// Ensures the control's style has been resolved at least once.
-    /// Call from layout entry points that bypass <see cref="MeasureOverride"/> (e.g. Window.PerformLayout).
-    /// </summary>
-    protected void EnsureStyleResolved()
-    {
-        if (!_styleNameResolved || _styleContextVersion != ContextVersion)
-        {
-            ResolveAndApplyStyle();
-        }
-    }
-
     protected override Size MeasureOverride(Size availableSize)
     {
-        EnsureStyleResolved();
         ApplyTemplate();
 
         return base.MeasureOverride(availableSize);
@@ -524,211 +479,6 @@ public abstract partial class Control : TextElement
         }
     }
 
-    /// <summary>
-    /// Queues a visual-state reconciliation that re-applies style values even when the state
-    /// flags compare equal, snapping instead of animating. Used when a virtualization-pinned
-    /// container re-enters the visible range after a rebind: its cached visual state may be
-    /// stale, and animating from the previous item's visuals would cross-fade between items.
-    /// </summary>
-    internal void ForceStyleSnap()
-    {
-        _forceApplyStyle = true;
-        InvalidateVisualState();
-    }
-
-    internal void SetStyle(Style? style, bool snap = true)
-    {
-        style?.Freeze();
-        ValidateStyleTarget(style);
-
-        var defaultStyle = style?.OverridesDefaultStyle == true
-            ? null
-            : ResolveFrameworkDefaultStyle();
-        defaultStyle?.Freeze();
-        ValidateStyleTarget(defaultStyle);
-
-        _applicationStyleChain = BuildStyleIdentitySet(style);
-        _defaultStyle = defaultStyle;
-        _style = style;
-        _styleContextVersion = ContextVersion;
-        ObserveConditionProperties(defaultStyle?.ConditionPropertyIds ?? [], style?.ConditionPropertyIds ?? []);
-        _conditionsChanged = false;
-
-        // Apply the full style chain (base setters + matching triggers) immediately so
-        // layout-affecting properties and current-state visuals are correct before the
-        // next Measure/Arrange/Render. ApplyStyleValues also replaces the previous final
-        // winner map, so properties absent from the new style are cleared in the same pass.
-        _visualState = ComputeVisualState();
-        ApplyStyleValues(_visualState, snap || _forceApplyStyle);
-        _forceApplyStyle = false;
-
-        InvalidateVisual();
-    }
-
-    private void ObserveConditionProperties(int[] defaultIds, int[] styleIds)
-    {
-        var observed = _observedConditionIds;
-        if (observed.Length == 0 && defaultIds.Length == 0 && styleIds.Length == 0)
-        {
-            return;
-        }
-
-        var callback = _conditionChangedCallback ??= OnConditionPropertyChanged;
-        for (int i = 0; i < observed.Length; i++)
-        {
-            RemovePropertyBindingCallback(observed[i], callback);
-        }
-
-        int[] next;
-        if (styleIds.Length == 0)
-        {
-            next = defaultIds;
-        }
-        else if (defaultIds.Length == 0)
-        {
-            next = styleIds;
-        }
-        else
-        {
-            next = defaultIds.Union(styleIds).ToArray();
-        }
-
-        if (next.Length > 0)
-        {
-            // Inherited changes reach only an object that has a store.
-            _ = PropertyStore;
-        }
-
-        for (int i = 0; i < next.Length; i++)
-        {
-            AddPropertyBindingCallback(next[i], callback);
-        }
-
-        _observedConditionIds = next;
-    }
-
-    internal int ObservedConditionPropertyCount => _observedConditionIds.Length;
-
-    private void OnConditionPropertyChanged()
-    {
-        _conditionsChanged = true;
-        InvalidateVisualState();
-    }
-
-    private Style? ResolveFrameworkDefaultStyle()
-    {
-        for (Type? type = GetType();
-             type != null && typeof(Control).IsAssignableFrom(type);
-             type = type.BaseType)
-        {
-            var style = DefaultStyles.GetStyle(type);
-            if (style != null)
-            {
-                return style;
-            }
-        }
-
-        return null;
-    }
-
-    private void ValidateStyleTarget(Style? style)
-    {
-        if (style != null && !style.TargetType.IsAssignableFrom(GetType()))
-        {
-            throw new InvalidOperationException(
-                $"Style targeting '{style.TargetType.FullName}' cannot be applied to " +
-                $"control type '{GetType().FullName}'.");
-        }
-    }
-
-    private static HashSet<Style>? BuildStyleIdentitySet(Style? style)
-    {
-        if (style == null)
-        {
-            return null;
-        }
-
-        var result = new HashSet<Style>(ReferenceEqualityComparer.Instance);
-        for (var current = style; current != null; current = current.BasedOn)
-        {
-            result.Add(current);
-        }
-
-        return result;
-    }
-
-    /// <summary>
-    /// Resolves the effective Style for this control from:
-    /// 1. StyleName (named style from nearest StyleSheet)
-    /// 2. StyleSheet type rule (nearest container's type-matched rule)
-    /// The selected named or type-rule style is layered over the nearest framework default style.
-    /// </summary>
-    /// <param name="animate">When true, a runtime style swap applies with the new style's transitions.</param>
-    internal void ResolveAndApplyStyle(bool animate = false)
-    {
-        StyleSheet? applicationStyleSheet = Application.IsRunning
-            ? Application.Current.StyleSheet
-            : null;
-        // 1. StyleName → walk StyleSheet chain
-        // 2. StyleSheet type rule → nearest container type-matched rule, which may name its style rather
-        //    than hold it. Either way an unresolved name is the same situation, so it is handled once.
-        var resolved = StyleScopeResolver.Resolve(
-            this, _styleName, applicationStyleSheet, out string? unresolvedName);
-
-        if (_styleName != null && resolved == null)
-        {
-            unresolvedName = _styleName;
-        }
-
-        if (unresolvedName != null)
-        {
-            bool isAttached = FindVisualRoot() is Window;
-            if (!isAttached || applicationStyleSheet == null)
-            {
-                // A detached control or a headless tree without an Application does not yet
-                // have the complete scope chain. Retry on attach or the next layout pass.
-                _styleNameResolved = false;
-                return;
-            }
-
-            string scopes = StyleScopeResolver.DescribeScopes(this, includesApplication: true);
-            throw new InvalidOperationException(
-                $"StyleName '{unresolvedName}' was not found for control type '{GetType().FullName}'. " +
-                $"Searched scopes: {scopes}.");
-        }
-
-        _styleNameResolved = true;
-
-        // Transitions only make sense for a runtime swap on an attached, already-styled
-        // control; initial attach, theme change, and detached resolution snap.
-        bool snap = !animate || (_style == null && _defaultStyle == null) || FindVisualRoot() is not Window;
-        SetStyle(resolved, snap);
-    }
-
-    protected override sealed void ResolveVisualState(bool snap)
-    {
-        var newState = ComputeVisualState();
-        var oldState = _visualState;
-
-        if (newState != oldState || _forceApplyStyle || _conditionsChanged)
-        {
-            _conditionsChanged = false;
-            // _forceApplyStyle (virtualization rebind via ForceStyleSnap) always snaps: a recycled
-            // container must re-apply even with equal flags and must not animate from the previous
-            // item's visuals. Otherwise the caller chooses - the visual-state update snaps for
-            // offscreen elements, animates for on-screen.
-            bool effectiveSnap = snap || _forceApplyStyle;
-            bool notify = newState != oldState || _forceApplyStyle;
-            _forceApplyStyle = false;
-            _visualState = newState;
-            ApplyStyleValues(newState, effectiveSnap);
-            if (notify)
-            {
-                OnVisualStateChanged(oldState, newState);
-            }
-        }
-    }
-
     protected override void OnRender(IGraphicsContext context)
     {
         base.OnRender(context);
@@ -751,296 +501,9 @@ public abstract partial class Control : TextElement
         DrawBackgroundAndBorder(context, Bounds, bg, border, BorderThickness, CornerRadius);
     }
 
-    /// <summary>
-    /// Resolves the final Style candidate for each property and applies the difference from the
-    /// previous map. StateTrigger values are provenance within the Style tier, not a separate
-    /// property-system source.
-    /// </summary>
-    private void ApplyStyleValues(VisualState state, bool snap = false)
-    {
-        _nextStyleValues ??= new();
-        _nextStyleValues.Clear();
-        CollectResolvedValues(
-            _defaultStyle,
-            state,
-            this,
-            Theme,
-            _nextStyleValues,
-            _applicationStyleChain);
-        CollectResolvedValues(_style, state, this, Theme, _nextStyleValues, skippedStyles: null);
-
-        if (_appliedStyleValues != null)
-        {
-            foreach (var pair in _appliedStyleValues)
-            {
-                if (!_nextStyleValues.ContainsKey(pair.Key))
-                {
-                    ApplyStyleCandidate(pair.Value.Property, value: null, hasValue: false, trigger: null, snap);
-                }
-            }
-        }
-
-        foreach (var pair in _nextStyleValues)
-        {
-            ApplyStyleCandidate(pair.Value.Property, pair.Value.Value, hasValue: true, pair.Value.Trigger, snap);
-        }
-
-        (_appliedStyleValues, _nextStyleValues) = (_nextStyleValues, _appliedStyleValues);
-    }
-
-    private Dictionary<int, ResolvedStyleValue>? _appliedStyleValues;
-    private Dictionary<int, ResolvedStyleValue>? _nextStyleValues;
-
-    private readonly record struct ResolvedStyleValue(
-        MewProperty Property,
-        object Value,
-        Style DeclaringStyle,
-        StateTrigger? Trigger);
-
-    /// <summary>Whether the value of <paramref name="property"/> comes from the framework's default style.</summary>
-    internal bool IsFrameworkDefaultStyleValue(MewProperty property)
-    {
-        ResolvedStyleValue applied = default;
-        if (PropertyStore.GetSource(property.Id) != ValueSource.Style ||
-            _appliedStyleValues?.TryGetValue(property.Id, out applied) != true)
-        {
-            return false;
-        }
-
-        for (var style = _defaultStyle; style != null; style = style.BasedOn)
-        {
-            if (ReferenceEquals(style, applied.DeclaringStyle))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    internal StyleCascadeTrace GetStyleCascadeTrace(MewProperty property)
-    {
-        ArgumentNullException.ThrowIfNull(property);
-
-        var entries = new List<StyleCascadeEntryTrace>();
-        int finalEntryIndex = -1;
-        CollectStyleCascadeTrace(
-            _defaultStyle,
-            StyleCascadeLayer.FrameworkDefault,
-            isNewlyInherited: _style != null,
-            _applicationStyleChain,
-            property,
-            _visualState,
-            this,
-            Theme,
-            entries,
-            ref finalEntryIndex);
-        CollectStyleCascadeTrace(
-            _style,
-            StyleCascadeLayer.Application,
-            isNewlyInherited: false,
-            skippedStyles: null,
-            property,
-            _visualState,
-            this,
-            Theme,
-            entries,
-            ref finalEntryIndex);
-
-        ResolvedStyleValue applied = default;
-        bool hasStyleCandidate = _appliedStyleValues?.TryGetValue(property.Id, out applied) == true;
-        object? styleValue = hasStyleCandidate ? applied.Value : null;
-
-        if (finalEntryIndex >= 0)
-        {
-            var finalEntry = entries[finalEntryIndex];
-            entries[finalEntryIndex] = finalEntry with
-            {
-                IsFinal = true,
-                IsWinner = hasStyleCandidate && !finalEntry.IsUnset,
-            };
-        }
-
-        var valueTrace = GetPropertyValueTrace(property);
-        return new StyleCascadeTrace(
-            property,
-            entries.ToArray(),
-            hasStyleCandidate,
-            styleValue,
-            valueTrace.EffectiveSource,
-            valueTrace.IsAnimated);
-    }
-
-    private static void CollectStyleCascadeTrace(
-        Style? style,
-        StyleCascadeLayer layer,
-        bool isNewlyInherited,
-        HashSet<Style>? skippedStyles,
-        MewProperty property,
-        VisualState state,
-        MewObject target,
-        Theme theme,
-        List<StyleCascadeEntryTrace> entries,
-        ref int finalEntryIndex)
-    {
-        if (style == null || skippedStyles?.Contains(style) == true)
-        {
-            return;
-        }
-
-        CollectStyleCascadeTrace(
-            style.BasedOn,
-            layer,
-            isNewlyInherited,
-            skippedStyles,
-            property,
-            state,
-            target,
-            theme,
-            entries,
-            ref finalEntryIndex);
-
-        CollectStyleCascadeSetters(
-            style,
-            trigger: null,
-            layer,
-            isNewlyInherited,
-            style.Setters,
-            property,
-            isActive: true,
-            theme,
-            entries,
-            ref finalEntryIndex);
-
-        for (int i = 0; i < style.Triggers.Count; i++)
-        {
-            var trigger = style.Triggers[i];
-            CollectStyleCascadeSetters(
-                style,
-                trigger,
-                layer,
-                isNewlyInherited,
-                trigger.Setters,
-                property,
-                trigger.Matches(state.Flags, state.CustomFlags, target),
-                theme,
-                entries,
-                ref finalEntryIndex);
-        }
-    }
-
-    private static void CollectStyleCascadeSetters(
-        Style style,
-        StateTrigger? trigger,
-        StyleCascadeLayer layer,
-        bool isNewlyInherited,
-        IReadOnlyList<SetterBase> setters,
-        MewProperty property,
-        bool isActive,
-        Theme theme,
-        List<StyleCascadeEntryTrace> entries,
-        ref int finalEntryIndex)
-    {
-        for (int i = 0; i < setters.Count; i++)
-        {
-            var setter = setters[i];
-            if (!ReferenceEquals(setter.Property, property))
-            {
-                continue;
-            }
-
-            bool isUnset = setter is UnsetSetter;
-            bool hasResolvedValue = setter is Setter valueSetter &&
-                (isActive || valueSetter.ThemeResolver == null);
-            object? resolvedValue = hasResolvedValue
-                ? ((Setter)setter).ResolveValue(theme)
-                : null;
-            int entryIndex = entries.Count;
-            entries.Add(new StyleCascadeEntryTrace(
-                style,
-                trigger,
-                layer,
-                isNewlyInherited,
-                isActive,
-                isUnset,
-                hasResolvedValue,
-                resolvedValue,
-                IsFinal: false,
-                IsWinner: false));
-
-            if (!isActive)
-            {
-                continue;
-            }
-
-            finalEntryIndex = entryIndex;
-        }
-    }
-
-    private static void CollectResolvedValues(
-        Style? style,
-        VisualState state,
-        MewObject target,
-        Theme theme,
-        Dictionary<int, ResolvedStyleValue> result,
-        HashSet<Style>? skippedStyles)
-    {
-        if (style == null || skippedStyles?.Contains(style) == true) return;
-
-        // BasedOn first (lower priority - will be overwritten by derived)
-        CollectResolvedValues(style.BasedOn, state, target, theme, result, skippedStyles);
-
-        // Base setters
-        for (int i = 0; i < style.Setters.Count; i++)
-        {
-            if (style.Setters[i] is Setter s)
-                result[s.Property.Id] = new(s.Property, s.ResolveValue(theme), style, Trigger: null);
-            else if (style.Setters[i] is UnsetSetter u)
-                result.Remove(u.Property.Id);
-        }
-
-        // Matching triggers (override base setters)
-        for (int i = 0; i < style.Triggers.Count; i++)
-        {
-            var trigger = style.Triggers[i];
-            if (trigger.Matches(state.Flags, state.CustomFlags, target))
-            {
-                for (int j = 0; j < trigger.Setters.Count; j++)
-                {
-                    if (trigger.Setters[j] is Setter s)
-                        result[s.Property.Id] = new(s.Property, s.ResolveValue(theme), style, trigger);
-                    else if (trigger.Setters[j] is UnsetSetter u)
-                        result.Remove(u.Property.Id);
-                }
-            }
-        }
-    }
-
-    private void ApplyStyleCandidate(MewProperty property, object? value, bool hasValue, StateTrigger? trigger, bool snap)
-    {
-        object? from = PropertyStore.GetCurrentVisualValue(property.Id)
-            ?? GetBindingValue(property);
-        var mutation = hasValue
-            ? PropertyStore.SetValue(property, value, ValueSource.Style)
-            : PropertyStore.ClearSource(property.Id, ValueSource.Style);
-
-        if (!snap && mutation.IsEffectiveChange && from != null && mutation.NewValue != null &&
-            (trigger?.FindTransition(property.Id) ?? FindStyleTransition(property.Id)) is Transition transition)
-        {
-            Animator.AnimateFromTo(property, from, mutation.NewValue, transition);
-        }
-    }
-
-    internal Transition? FindStyleTransition(int propertyId)
-        => _style?.FindTransition(propertyId)
-            ?? _defaultStyle?.FindTransition(propertyId);
-
     protected override void OnThemeChanged(Theme oldTheme, Theme newTheme)
     {
         base.OnThemeChanged(oldTheme, newTheme);
-
-        // Re-resolve style with new theme's palette colors.
-        ResolveAndApplyStyle();
 
         if (Template?.RebuildOnThemeChange == true)
         {
@@ -1059,25 +522,6 @@ public abstract partial class Control : TextElement
 
         _templateStale = true;
         InvalidateMeasure();
-    }
-
-    protected override void OnVisualRootChanged(Element? oldRoot, Element? newRoot)
-    {
-        base.OnVisualRootChanged(oldRoot, newRoot);
-
-        if (newRoot == null)
-        {
-            // Detached from visual tree - release the resolved style reference.
-            _defaultStyle = null;
-            _style = null;
-            _applicationStyleChain = null;
-            ObserveConditionProperties([], []);
-        }
-        else
-        {
-            // Attached to visual tree - resolve style.
-            ResolveAndApplyStyle();
-        }
     }
 
     #endregion

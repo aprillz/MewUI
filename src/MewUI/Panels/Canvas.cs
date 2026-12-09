@@ -8,17 +8,23 @@ namespace Aprillz.MewUI.Controls;
 /// </summary>
 public class Canvas : Panel
 {
-    private static readonly ConditionalWeakTable<Element, CanvasAttachedProperties> _attachedProperties = new();
-
-    private sealed class CanvasAttachedProperties
-    {
-        public double Left = double.NaN;
-        public double Top = double.NaN;
-        public double Right = double.NaN;
-        public double Bottom = double.NaN;
-    }
-
     #region Attached Properties
+
+    /// <summary>The distance in DIPs from the canvas's left edge to the element's left edge; NaN leaves it unset.</summary>
+    public static readonly MewProperty<double> LeftProperty =
+        MewProperty<double>.Register<Element>("Left", double.NaN, MewPropertyOptions.None, OnPositionChanged);
+
+    /// <summary>The distance in DIPs from the canvas's top edge to the element's top edge; NaN leaves it unset.</summary>
+    public static readonly MewProperty<double> TopProperty =
+        MewProperty<double>.Register<Element>("Top", double.NaN, MewPropertyOptions.None, OnPositionChanged);
+
+    /// <summary>The distance in DIPs from the canvas's right edge to the element's right edge; NaN leaves it unset.</summary>
+    public static readonly MewProperty<double> RightProperty =
+        MewProperty<double>.Register<Element>("Right", double.NaN, MewPropertyOptions.None, OnPositionChanged);
+
+    /// <summary>The distance in DIPs from the canvas's bottom edge to the element's bottom edge; NaN leaves it unset.</summary>
+    public static readonly MewProperty<double> BottomProperty =
+        MewProperty<double>.Register<Element>("Bottom", double.NaN, MewPropertyOptions.None, OnPositionChanged);
 
     /// <summary>
     /// Sets the distance in DIPs from the canvas's left edge to the element's left edge; NaN unsets it.
@@ -26,13 +32,13 @@ public class Canvas : Panel
     /// <param name="element">Target element.</param>
     /// <param name="value">Left position.</param>
     public static void SetLeft(Element element, double value) =>
-        SetAttachedValue(element, ref GetOrCreate(element).Left, value);
+        element.SetValue(LeftProperty, value);
     /// <summary>
     /// Gets the distance in DIPs from the canvas's left edge to the element's left edge.
     /// </summary>
     /// <param name="element">Target element.</param>
     /// <returns>The left position, or NaN when unset.</returns>
-    public static double GetLeft(Element element) => TryGet(element, out var props) ? props.Left : double.NaN;
+    public static double GetLeft(Element element) => element.HasPropertyStore ? element.GetValue(LeftProperty) : double.NaN;
 
     /// <summary>
     /// Sets the distance in DIPs from the canvas's top edge to the element's top edge; NaN unsets it.
@@ -40,13 +46,13 @@ public class Canvas : Panel
     /// <param name="element">Target element.</param>
     /// <param name="value">Top position.</param>
     public static void SetTop(Element element, double value) =>
-        SetAttachedValue(element, ref GetOrCreate(element).Top, value);
+        element.SetValue(TopProperty, value);
     /// <summary>
     /// Gets the distance in DIPs from the canvas's top edge to the element's top edge.
     /// </summary>
     /// <param name="element">Target element.</param>
     /// <returns>The top position, or NaN when unset.</returns>
-    public static double GetTop(Element element) => TryGet(element, out var props) ? props.Top : double.NaN;
+    public static double GetTop(Element element) => element.HasPropertyStore ? element.GetValue(TopProperty) : double.NaN;
 
     /// <summary>
     /// Sets the distance in DIPs from the canvas's right edge to the element's right edge; NaN unsets it.
@@ -54,13 +60,13 @@ public class Canvas : Panel
     /// <param name="element">Target element.</param>
     /// <param name="value">Right position.</param>
     public static void SetRight(Element element, double value) =>
-        SetAttachedValue(element, ref GetOrCreate(element).Right, value);
+        element.SetValue(RightProperty, value);
     /// <summary>
     /// Gets the distance in DIPs from the canvas's right edge to the element's right edge.
     /// </summary>
     /// <param name="element">Target element.</param>
     /// <returns>The right position, or NaN when unset.</returns>
-    public static double GetRight(Element element) => TryGet(element, out var props) ? props.Right : double.NaN;
+    public static double GetRight(Element element) => element.HasPropertyStore ? element.GetValue(RightProperty) : double.NaN;
 
     /// <summary>
     /// Sets the distance in DIPs from the canvas's bottom edge to the element's bottom edge; NaN unsets it.
@@ -68,34 +74,16 @@ public class Canvas : Panel
     /// <param name="element">Target element.</param>
     /// <param name="value">Bottom position.</param>
     public static void SetBottom(Element element, double value) =>
-        SetAttachedValue(element, ref GetOrCreate(element).Bottom, value);
+        element.SetValue(BottomProperty, value);
     /// <summary>
     /// Gets the distance in DIPs from the canvas's bottom edge to the element's bottom edge.
     /// </summary>
     /// <param name="element">Target element.</param>
     /// <returns>The bottom position, or NaN when unset.</returns>
-    public static double GetBottom(Element element) => TryGet(element, out var props) ? props.Bottom : double.NaN;
+    public static double GetBottom(Element element) => element.HasPropertyStore ? element.GetValue(BottomProperty) : double.NaN;
 
-    private static CanvasAttachedProperties GetOrCreate(Element element) =>
-        _attachedProperties.GetOrCreateValue(element);
-
-    private static bool TryGet(Element element, [NotNullWhen(true)] out CanvasAttachedProperties? properties)
-        => _attachedProperties.TryGetValue(element, out properties!);
-
-    private static void SetAttachedValue(Element element, ref double field, double value)
+    private static void OnPositionChanged(Element element, double oldValue, double newValue)
     {
-        if (double.IsNaN(field) && double.IsNaN(value))
-        {
-            return;
-        }
-
-        if (field.Equals(value))
-        {
-            return;
-        }
-
-        field = value;
-
         // The canvas places the element, so only the canvas has to arrange again, as WPF's Canvas does. Asking
         // the element itself would count as a change of its own layout, and the frame would draw it anew
         // instead of moving what it drew.
@@ -113,8 +101,14 @@ public class Canvas : Panel
 
     protected override void OnChildRemoved(Element child)
     {
-        // Clean up attached properties
-        _attachedProperties.Remove(child);
+        // An element leaves its position behind with the canvas; values a style or binding gives stay theirs.
+        if (child.HasPropertyStore)
+        {
+            child.ClearLocalValue(LeftProperty);
+            child.ClearLocalValue(TopProperty);
+            child.ClearLocalValue(RightProperty);
+            child.ClearLocalValue(BottomProperty);
+        }
     }
 
     protected override Size MeasureContent(Size availableSize)

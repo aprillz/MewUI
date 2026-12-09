@@ -301,22 +301,30 @@ public sealed class ColumnDefinition : GridDefinitionBase
 /// </summary>
 public class Grid : Panel
 {
-    private static readonly ConditionalWeakTable<Element, GridAttachedProperties> _attachedProperties = new();
-
     private static readonly Comparison<KeyValuePair<SpanKey, double>> _spanRequestComparison =
         static (left, right) => left.Key.Span.CompareTo(right.Key.Span);
 
-    private sealed class GridAttachedProperties
-    {
-        public int Row;
-        public bool HasRow;
-        public int Column;
-        public bool HasColumn;
-        public int RowSpan = 1;
-        public int ColumnSpan = 1;
-    }
-
     #region Attached Properties
+
+    /// <summary>The row an element occupies in a grid.</summary>
+    public static readonly MewProperty<int> RowProperty =
+        MewProperty<int>.Register<Element>("Row", 0, MewPropertyOptions.None,
+            static (element, _, _) => element.InvalidateMeasure());
+
+    /// <summary>The column an element occupies in a grid.</summary>
+    public static readonly MewProperty<int> ColumnProperty =
+        MewProperty<int>.Register<Element>("Column", 0, MewPropertyOptions.None,
+            static (element, _, _) => element.InvalidateMeasure());
+
+    /// <summary>The number of rows an element spans in a grid; the default is 1.</summary>
+    public static readonly MewProperty<int> RowSpanProperty =
+        MewProperty<int>.Register<Element>("RowSpan", 1, MewPropertyOptions.None,
+            static (element, _, _) => element.InvalidateMeasure());
+
+    /// <summary>The number of columns an element spans in a grid; the default is 1.</summary>
+    public static readonly MewProperty<int> ColumnSpanProperty =
+        MewProperty<int>.Register<Element>("ColumnSpan", 1, MewPropertyOptions.None,
+            static (element, _, _) => element.InvalidateMeasure());
 
     /// <summary>
     /// Sets the row index for an element.
@@ -325,15 +333,13 @@ public class Grid : Panel
     /// <param name="row">Row index.</param>
     public static void SetRow(Element element, int row)
     {
-        var props = GetOrCreate(element);
-        if (props.HasRow && props.Row == row)
+        bool wasSet = HasRow(element);
+        element.SetValue(RowProperty, row);
+        if (!wasSet)
         {
-            return;
+            // Stating the default value still takes the element out of automatic placement.
+            element.InvalidateMeasure();
         }
-
-        props.Row = row;
-        props.HasRow = true;
-        element.InvalidateMeasure();
     }
 
     /// <summary>
@@ -341,9 +347,10 @@ public class Grid : Panel
     /// </summary>
     /// <param name="element">Target element.</param>
     /// <returns>The row index.</returns>
-    public static int GetRow(Element element) => TryGet(element, out var props) ? props.Row : 0;
+    public static int GetRow(Element element) => element.HasPropertyStore ? element.GetValue(RowProperty) : 0;
 
-    internal static bool HasRow(Element element) => TryGet(element, out var props) && props.HasRow;
+    internal static bool HasRow(Element element)
+        => element.HasPropertyStore && element.PropertyStore.GetSource(RowProperty.Id) != ValueSource.Default;
 
     /// <summary>
     /// Sets the column index for an element.
@@ -352,15 +359,13 @@ public class Grid : Panel
     /// <param name="column">Column index.</param>
     public static void SetColumn(Element element, int column)
     {
-        var props = GetOrCreate(element);
-        if (props.HasColumn && props.Column == column)
+        bool wasSet = HasColumn(element);
+        element.SetValue(ColumnProperty, column);
+        if (!wasSet)
         {
-            return;
+            // Stating the default value still takes the element out of automatic placement.
+            element.InvalidateMeasure();
         }
-
-        props.Column = column;
-        props.HasColumn = true;
-        element.InvalidateMeasure();
     }
 
     /// <summary>
@@ -368,67 +373,60 @@ public class Grid : Panel
     /// </summary>
     /// <param name="element">Target element.</param>
     /// <returns>The column index.</returns>
-    public static int GetColumn(Element element) => TryGet(element, out var props) ? props.Column : 0;
+    public static int GetColumn(Element element) => element.HasPropertyStore ? element.GetValue(ColumnProperty) : 0;
 
-    internal static bool HasColumn(Element element) => TryGet(element, out var props) && props.HasColumn;
+    internal static bool HasColumn(Element element)
+        => element.HasPropertyStore && element.PropertyStore.GetSource(ColumnProperty.Id) != ValueSource.Default;
 
     /// <summary>
     /// Sets the row span for an element.
     /// </summary>
     /// <param name="element">Target element.</param>
     /// <param name="span">Number of rows to span.</param>
-    public static void SetRowSpan(Element element, int span)
-    {
-        var props = GetOrCreate(element);
-        if (props.RowSpan == span)
-        {
-            return;
-        }
-
-        props.RowSpan = span;
-        element.InvalidateMeasure();
-    }
+    public static void SetRowSpan(Element element, int span) => element.SetValue(RowSpanProperty, span);
 
     /// <summary>
     /// Gets the row span of an element.
     /// </summary>
     /// <param name="element">Target element.</param>
     /// <returns>The row span.</returns>
-    public static int GetRowSpan(Element element) => TryGet(element, out var props) ? props.RowSpan : 1;
+    public static int GetRowSpan(Element element) => element.HasPropertyStore ? element.GetValue(RowSpanProperty) : 1;
 
     /// <summary>
     /// Sets the column span for an element.
     /// </summary>
     /// <param name="element">Target element.</param>
     /// <param name="span">Number of columns to span.</param>
-    public static void SetColumnSpan(Element element, int span)
-    {
-        var props = GetOrCreate(element);
-        if (props.ColumnSpan == span)
-        {
-            return;
-        }
-
-        props.ColumnSpan = span;
-        element.InvalidateMeasure();
-    }
+    public static void SetColumnSpan(Element element, int span) => element.SetValue(ColumnSpanProperty, span);
 
     /// <summary>
     /// Gets the column span of an element.
     /// </summary>
     /// <param name="element">Target element.</param>
     /// <returns>The column span.</returns>
-    public static int GetColumnSpan(Element element) => TryGet(element, out var props) ? props.ColumnSpan : 1;
+    public static int GetColumnSpan(Element element) => element.HasPropertyStore ? element.GetValue(ColumnSpanProperty) : 1;
 
-    private static GridAttachedProperties GetOrCreate(Element element) => _attachedProperties.GetOrCreateValue(element);
+    // Reads the whole attached set once for the BuildPlacements path; an element without a store has only defaults.
+    private static GridCell ReadCell(Element element)
+    {
+        if (!element.HasPropertyStore)
+        {
+            return new GridCell(0, false, 0, false, 1, 1);
+        }
 
-    private static bool TryGet(Element element, [NotNullWhen(true)] out GridAttachedProperties? properties)
-        => _attachedProperties.TryGetValue(element, out properties!);
+        var store = element.PropertyStore;
+        bool hasRow = store.GetSource(RowProperty.Id) != ValueSource.Default;
+        bool hasColumn = store.GetSource(ColumnProperty.Id) != ValueSource.Default;
+        return new GridCell(
+            hasRow ? store.GetValue(RowProperty) : 0,
+            hasRow,
+            hasColumn ? store.GetValue(ColumnProperty) : 0,
+            hasColumn,
+            store.GetValue(RowSpanProperty),
+            store.GetValue(ColumnSpanProperty));
+    }
 
-    // Single CWT probe for the whole attached-property set, used by the hot BuildPlacements path
-    // instead of the six separate HasRow/GetRow/HasColumn/GetColumn/GetRowSpan/GetColumnSpan calls.
-    private static GridAttachedProperties? GetProperties(Element element)
-        => _attachedProperties.TryGetValue(element, out var properties) ? properties : null;
+    private readonly record struct GridCell(int Row, bool HasRow, int Column, bool HasColumn, int RowSpan, int ColumnSpan);
 
     #endregion
 
@@ -534,8 +532,14 @@ public class Grid : Panel
 
     protected override void OnChildRemoved(Element child)
     {
-        // Clean up attached properties
-        _attachedProperties.Remove(child);
+        // An element leaves its cell behind with the grid; values a style or binding gives stay theirs.
+        if (child.HasPropertyStore)
+        {
+            child.ClearLocalValue(RowProperty);
+            child.ClearLocalValue(ColumnProperty);
+            child.ClearLocalValue(RowSpanProperty);
+            child.ClearLocalValue(ColumnSpanProperty);
+        }
     }
 
     protected override Size MeasureContent(Size availableSize)
@@ -698,7 +702,7 @@ public class Grid : Panel
         }
         var occupied = new OccupancyGrid(_occupancyScratch, rowCount, columnCount);
 
-        // One CWT probe per visible child, split into explicit (row+column both set) and auto
+        // One read per visible child, split into explicit (row+column both set) and auto
         // groups so explicit children can be placed and marked occupied before auto-placement runs,
         // matching the original two-pass ordering without re-reading the attached properties.
         var explicitChildren = CollectionPool<List<ChildPlacementInfo>>.Rent();
@@ -711,12 +715,10 @@ public class Grid : Panel
                 continue;
             }
 
-            var properties = GetProperties(child);
-            bool hasRow = properties != null && properties.HasRow;
-            bool hasColumn = properties != null && properties.HasColumn;
-            var info = new ChildPlacementInfo(child, properties);
+            var cell = ReadCell(child);
+            var info = new ChildPlacementInfo(child, cell);
 
-            if (hasRow && hasColumn)
+            if (cell.HasRow && cell.HasColumn)
             {
                 explicitChildren.Add(info);
             }
@@ -728,23 +730,23 @@ public class Grid : Panel
 
         foreach (var info in explicitChildren)
         {
-            var properties = info.Properties!;
-            int rowSpan = Math.Max(1, properties.RowSpan);
-            int columnSpan = Math.Max(1, properties.ColumnSpan);
-            var placement = CreateClampedPlacement(info.Child, rowCount, columnCount, properties.Row, properties.Column, rowSpan, columnSpan);
+            var cell = info.Cell;
+            int rowSpan = Math.Max(1, cell.RowSpan);
+            int columnSpan = Math.Max(1, cell.ColumnSpan);
+            var placement = CreateClampedPlacement(info.Child, rowCount, columnCount, cell.Row, cell.Column, rowSpan, columnSpan);
             placements.Add(placement);
             MarkOccupied(occupied, placement);
         }
 
         foreach (var info in autoChildren)
         {
-            var properties = info.Properties;
-            bool hasRow = properties != null && properties.HasRow;
-            bool hasColumn = properties != null && properties.HasColumn;
-            int row = hasRow ? properties!.Row : 0;
-            int column = hasColumn ? properties!.Column : 0;
-            int rowSpan = Math.Max(1, properties?.RowSpan ?? 1);
-            int columnSpan = Math.Max(1, properties?.ColumnSpan ?? 1);
+            var cell = info.Cell;
+            bool hasRow = cell.HasRow;
+            bool hasColumn = cell.HasColumn;
+            int row = cell.Row;
+            int column = cell.Column;
+            int rowSpan = Math.Max(1, cell.RowSpan);
+            int columnSpan = Math.Max(1, cell.ColumnSpan);
 
             var placement = CreateClampedPlacement(info.Child, rowCount, columnCount, row, column, rowSpan, columnSpan);
 
@@ -1714,7 +1716,7 @@ public class Grid : Panel
 
     // Child plus its attached-property lookup result, captured once per child so BuildPlacements
     // never probes the ConditionalWeakTable more than once for the same child.
-    private readonly record struct ChildPlacementInfo(Element Child, GridAttachedProperties? Properties);
+    private readonly record struct ChildPlacementInfo(Element Child, GridCell Cell);
 
     // Wraps the reused 1D occupancy scratch buffer with row/column indexing, so the placement
     // helpers below read the same as when they took a bool[,].

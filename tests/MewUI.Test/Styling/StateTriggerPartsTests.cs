@@ -51,9 +51,13 @@ public sealed class StateTriggerPartsTests
         window.PerformLayout();
 
         // March 2026 starts on a Sunday, so the cell index is the day minus one.
-        var cells = Children<CalendarCell>(calendar);
-        Assert.HasCount(42, cells);
+        // The seven day-of-week headings come first.
+        var all = Children<CalendarCell>(calendar);
+        Assert.HasCount(49, all);
+        var cells = all.Skip(7).ToList();
         var palette = calendar.ThemeInternal.Palette;
+        Assert.AreEqual(palette.PlaceholderText, all[0].Foreground, "a heading takes the heading color from its state");
+        Assert.AreEqual(palette.DisabledText, cells[41].Foreground, "a day of the next month is dimmed by its state");
         Assert.AreEqual(palette.Accent, cells[9].Background);
         Assert.AreEqual(palette.AccentText, cells[9].Foreground);
         Assert.AreEqual(0, cells[3].Background.A);
@@ -71,7 +75,7 @@ public sealed class StateTriggerPartsTests
 
         calendar.DisplayMode = CalendarMode.Decade;
         window.PerformLayout();
-        cells = Children<CalendarCell>(calendar);
+        cells = Children<CalendarCell>(calendar).Skip(7).ToList();
         Assert.HasCount(12, cells);
         window.SendMouseMove(cells[0].CenterOf());
         window.UpdateVisualStates();

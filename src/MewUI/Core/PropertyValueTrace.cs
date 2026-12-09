@@ -60,6 +60,7 @@ internal readonly record struct PropertyValueTrace(
     bool IsAnimated,
     PropertyValueCandidateTrace Local,
     PropertyValueCandidateTrace ElementTrigger,
+    PropertyValueCandidateTrace TemplateTrigger,
     PropertyValueCandidateTrace Binding,
     PropertyValueCandidateTrace Style,
     PropertyValueCandidateTrace Inherited,
@@ -67,13 +68,14 @@ internal readonly record struct PropertyValueTrace(
     BindingStateSnapshot? BindingState)
 {
     public bool HasNonDefaultCandidate
-        => Local.IsSet || ElementTrigger.IsSet || Binding.IsSet || Style.IsSet || Inherited.IsSet;
+        => Local.IsSet || ElementTrigger.IsSet || TemplateTrigger.IsSet || Binding.IsSet || Style.IsSet || Inherited.IsSet;
 
     public PropertyValueCandidateTrace GetCandidate(ValueSource source)
         => source switch
         {
             ValueSource.Local => Local,
             ValueSource.ElementTrigger => ElementTrigger,
+            ValueSource.TemplateTrigger => TemplateTrigger,
             ValueSource.Binding => Binding,
             ValueSource.Style => Style,
             ValueSource.Inherited => Inherited,

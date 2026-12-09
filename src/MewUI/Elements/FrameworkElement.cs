@@ -5,7 +5,7 @@ using Aprillz.MewUI.Rendering;
 /// <summary>
 /// Base class for elements with size, margin, alignment, and data binding support.
 /// </summary>
-public abstract class FrameworkElement : UIElement, IDisposable
+public abstract partial class FrameworkElement : UIElement, IDisposable
 {
     private List<Action<Theme, FrameworkElement>>? _themeCallbacks;
     private Size _lastArrangedSize;
@@ -40,12 +40,12 @@ public abstract class FrameworkElement : UIElement, IDisposable
             return;
         }
 
-        // Includes self: a control hosting its own StyleSheet may resolve its
-        // StyleName from it (FindNamedStyle walks from the control itself).
+        // Includes self: an element hosting its own StyleSheet may resolve its
+        // StyleName from it (FindNamedStyle walks from the element itself).
         VisualTree.Visit(this, element =>
         {
-            if (element is Control control)
-                control.ResolveAndApplyStyle(animate: true);
+            if (element is FrameworkElement frameworkElement)
+                frameworkElement.ResolveAndApplyStyle(animate: true);
         });
     }
 
@@ -60,6 +60,13 @@ public abstract class FrameworkElement : UIElement, IDisposable
     /// <see cref="ContentPresenter"/>, keeps null.
     /// </remarks>
     public FrameworkElement? TemplatedParent { get; private set; }
+
+    /// <summary>Records <paramref name="owner"/> as the templated parent of <paramref name="root"/> and returns it.</summary>
+    internal static T Owned<T>(T root, FrameworkElement owner) where T : Element
+    {
+        RecordTemplatedParent(root, owner);
+        return root;
+    }
 
     /// <summary>
     /// Records <paramref name="owner"/> as the templated parent of the tree a template built under
@@ -92,6 +99,7 @@ public abstract class FrameworkElement : UIElement, IDisposable
                 }
 
                 framework.TemplatedParent = owner;
+                framework.InvalidateResolvedStyle();
             }
 
             if (element is IVisualTreeHost visualHost)
@@ -509,6 +517,8 @@ public abstract class FrameworkElement : UIElement, IDisposable
     {
         ThemeInternal = newTheme;
 
+        // Theme resolvers in the style resolve against the new theme before the element reacts to it.
+        ResolveAndApplyStyle();
         OnThemeChanged(oldTheme, newTheme);
         InvokeThemeCallbacks(newTheme);
 
@@ -611,9 +621,17 @@ public abstract class FrameworkElement : UIElement, IDisposable
 
         if (newRoot == null)
         {
-            return;
+            ReleaseResolvedStyle();
         }
+        else
+        {
+            RefreshDpiAndTheme(newRoot);
+            ResolveAndApplyStyle();
+        }
+    }
 
+    private void RefreshDpiAndTheme(Element newRoot)
+    {
         // DPI, like theme, is broadcast only to attached elements. A detached subtree (e.g. a cached
         // navigation page) that resolved a different DPI keeps stale, DPI-baked font caches; re-run the
         // standard DpiChanged pass so measure and fonts refresh. The DPI cache was invalidated by the

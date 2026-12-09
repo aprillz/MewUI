@@ -100,6 +100,12 @@ public abstract partial class UIElement
                         $"Element triggers cannot contain {setter.GetType().Name}: there is no style candidate to unset.");
                 }
 
+                if (setter is Setter { TargetName: not null })
+                {
+                    throw new ArgumentException(
+                        "Element triggers cannot contain a setter with a target name: only a style reaches the elements of a template.");
+                }
+
                 if (setter.Property.IsReadOnly)
                 {
                     throw new ArgumentException(

@@ -5,7 +5,7 @@ namespace Aprillz.MewUI;
 internal static class StyleScopeResolver
 {
     internal static Style? Resolve(
-        Control control,
+        FrameworkElement control,
         string? styleName,
         StyleSheet? applicationStyleSheet)
         => Resolve(control, styleName, applicationStyleSheet, out _);
@@ -16,7 +16,7 @@ internal static class StyleScopeResolver
     /// StyleName that resolved to nothing.
     /// </summary>
     internal static Style? Resolve(
-        Control control,
+        FrameworkElement control,
         string? styleName,
         StyleSheet? applicationStyleSheet,
         out string? unresolvedName)
@@ -26,7 +26,7 @@ internal static class StyleScopeResolver
     }
 
     private static Style? Resolve(
-        Control control,
+        FrameworkElement control,
         string? styleName,
         StyleSheet? applicationStyleSheet,
         bool allowNamedTypeRules,
@@ -35,11 +35,30 @@ internal static class StyleScopeResolver
         ArgumentNullException.ThrowIfNull(control);
 
         Type controlType = control.GetType();
+        FrameworkElement? boundary = null;
+        if (styleName == null && !control.StylesByDefault)
+        {
+            if (!StyleSheet.NonControlTypeRulesExist)
+            {
+                return null;
+            }
+
+            // A type rule reaches an element a template built only from inside that template and from the
+            // element that owns it; a name is looked up without this limit.
+            boundary = control.TemplatedParent;
+        }
+
         bool liveLookup = control.FindVisualRoot() is Window;
         for (Element? current = control; current != null; current = current.ContextParent)
         {
+            bool atBoundary = ReferenceEquals(current, boundary);
             if (current is not FrameworkElement { StyleSheet: { } sheet })
             {
+                if (atBoundary)
+                {
+                    return null;
+                }
+
                 continue;
             }
 
@@ -47,6 +66,11 @@ internal static class StyleScopeResolver
             if (style != null)
             {
                 return style;
+            }
+
+            if (atBoundary && sheet.GetTypeRuleName(controlType) == null)
+            {
+                return null;
             }
 
             // A type rule that names its style rather than holding it: the name is resolved from the
@@ -75,6 +99,11 @@ internal static class StyleScopeResolver
             return null;
         }
 
+        if (boundary != null)
+        {
+            return null;
+        }
+
         if (applicationStyleSheet != null &&
             Lookup(applicationStyleSheet, styleName, controlType, liveLookup) is Style applicationStyle)
         {
@@ -100,7 +129,7 @@ internal static class StyleScopeResolver
         return liveLookup ? sheet.GetLiveByType(controlType) : sheet.GetByType(controlType);
     }
 
-    internal static string DescribeScopes(Control control, bool includesApplication)
+    internal static string DescribeScopes(FrameworkElement control, bool includesApplication)
     {
         var scopes = new List<string>(capacity: 4);
         for (Element? current = control; current != null; current = current.ContextParent)

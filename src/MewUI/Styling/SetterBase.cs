@@ -1,3 +1,5 @@
+using Aprillz.MewUI.Controls;
+
 namespace Aprillz.MewUI;
 
 /// <summary>
@@ -43,6 +45,42 @@ public sealed class Setter : SetterBase
 {
     private Setter(MewProperty property, object value) : base(property, value) { }
     private Setter(MewProperty property, Func<Theme, object> themeResolver) : base(property, themeResolver) { }
+
+    /// <summary>
+    /// Gets the name of the template element this setter writes to; null for a setter of the styled control itself.
+    /// </summary>
+    public string? TargetName { get; private init; }
+
+    /// <summary>
+    /// Creates a setter for an element the styled control's template registered under <paramref name="targetName"/>.
+    /// </summary>
+    /// <param name="targetName">The name given to <see cref="ControlTemplateContext.Register"/>.</param>
+    /// <param name="property">The property of that element to set.</param>
+    /// <param name="value">The value to set.</param>
+    /// <remarks>
+    /// The value overrides the element's own style and a template binding, and gives way to a value set on the
+    /// element directly. A name the applied template does not register is ignored, so replacing the template
+    /// does not break the style.
+    /// </remarks>
+    public static Setter ForTarget<T>(string targetName, MewProperty<T> property, T value)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(targetName);
+        return new(property, value!) { TargetName = targetName };
+    }
+
+    /// <summary>
+    /// Creates a setter for an element the styled control's template registered under <paramref name="targetName"/>,
+    /// resolving its value from the current theme.
+    /// </summary>
+    /// <param name="targetName">The name given to <see cref="ControlTemplateContext.Register"/>.</param>
+    /// <param name="property">The property of that element to set.</param>
+    /// <param name="resolve">Reads the value from a theme.</param>
+    public static Setter ForTarget<T>(string targetName, MewProperty<T> property, Func<Theme, T> resolve)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(targetName);
+        ArgumentNullException.ThrowIfNull(resolve);
+        return new(property, t => resolve(t)!) { TargetName = targetName };
+    }
 
     /// <summary>
     /// Creates a type-safe setter with a static value.

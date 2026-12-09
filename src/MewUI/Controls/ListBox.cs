@@ -214,10 +214,7 @@ public partial class ListBox : SelectingItemsControl, IVirtualizedTabNavigationH
     private protected override void PrepareRowState(ItemContainer container, int index)
     {
         base.PrepareRowState(container, index);
-        var theme = Theme;
-        container.SetAlternate(
-            ZebraStriping && (index & 1) == 1,
-            theme.Palette.ControlBackground.Lerp(theme.Palette.ButtonFace, theme.IsDark ? 0.45 : 0.33));
+        container.SetAlternate(ZebraStriping && (index & 1) == 1, ThemeColors.AlternateRow(Theme));
     }
 
     private protected override IDataTemplate CreateDefaultItemTemplate()

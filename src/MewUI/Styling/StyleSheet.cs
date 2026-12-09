@@ -20,6 +20,18 @@ public sealed class StyleSheet
     private (Type Type, Style Style)[]? _frozenTypeRules;
     private List<(Type Type, string Name)>? _typeRuleNames;
     private bool _isFrozen;
+    private static volatile bool _nonControlTypeRulesExist;
+
+    // Whether any sheet holds a type rule for a type that is not a control; until one does, such elements skip the lookup.
+    internal static bool NonControlTypeRulesExist => _nonControlTypeRulesExist;
+
+    private static void NoteTypeRule(Type targetType)
+    {
+        if (!typeof(Controls.Control).IsAssignableFrom(targetType))
+        {
+            _nonControlTypeRulesExist = true;
+        }
+    }
 
     internal bool UsesFrameworkNamedStyles { get; init; }
 
@@ -38,7 +50,7 @@ public sealed class StyleSheet
     /// <summary>
     /// Defines a named style through a factory that is invoked on first lookup.
     /// </summary>
-    /// <param name="name">The style name (matched via <see cref="Controls.Control.StyleName"/>).</param>
+    /// <param name="name">The style name (matched via <see cref="Controls.FrameworkElement.StyleName"/>).</param>
     /// <param name="factory">The style factory to invoke lazily.</param>
     public void Define(string name, Func<Style> factory)
     {
@@ -56,9 +68,9 @@ public sealed class StyleSheet
 
     /// <summary>
     /// Defines a type-based style rule that descendant controls of type <typeparamref name="T"/> without an
-    /// explicit <see cref="Controls.Control.StyleName"/> receive.
+    /// explicit <see cref="Controls.FrameworkElement.StyleName"/> receive.
     /// </summary>
-    public void Define<T>(Style style) where T : Controls.Control
+    public void Define<T>(Style style) where T : Controls.FrameworkElement
     {
         ArgumentNullException.ThrowIfNull(style);
         if (!style.TargetType.IsAssignableFrom(typeof(T)))
@@ -74,6 +86,7 @@ public sealed class StyleSheet
             ThrowIfFrozen();
             _typeRules ??= new();
             _typeRules.Add((typeof(T), style));
+            NoteTypeRule(typeof(T));
         }
     }
 
@@ -81,13 +94,13 @@ public sealed class StyleSheet
     /// Defines a type-based style rule that names its style instead of holding it.
     /// </summary>
     /// <remarks>
-    /// The name is resolved where <see cref="Controls.Control.StyleName"/> is resolved, from the control's own
+    /// The name is resolved where <see cref="Controls.FrameworkElement.StyleName"/> is resolved, from the control's own
     /// scope chain, so a rule can point at a style defined further out (a built-in key among them) and a
     /// nearer scope can redefine it.
     /// </remarks>
     /// <typeparam name="T">Control type the rule applies to.</typeparam>
     /// <param name="styleName">The style name to resolve when a control takes this rule.</param>
-    public void Define<T>(string styleName) where T : Controls.Control
+    public void Define<T>(string styleName) where T : Controls.FrameworkElement
     {
         ArgumentException.ThrowIfNullOrEmpty(styleName);
 
@@ -96,6 +109,7 @@ public sealed class StyleSheet
             ThrowIfFrozen();
             _typeRuleNames ??= new();
             _typeRuleNames.Add((typeof(T), styleName));
+            NoteTypeRule(typeof(T));
         }
     }
 
@@ -110,7 +124,7 @@ public sealed class StyleSheet
             }
 
             for (Type? candidate = controlType;
-                 candidate != null && typeof(Controls.Control).IsAssignableFrom(candidate);
+                 candidate != null && typeof(Controls.FrameworkElement).IsAssignableFrom(candidate);
                  candidate = candidate.BaseType)
             {
                 for (int i = _typeRuleNames.Count - 1; i >= 0; i--)
@@ -224,10 +238,10 @@ public sealed class StyleSheet
     public Style? GetByType(Type controlType)
     {
         ArgumentNullException.ThrowIfNull(controlType);
-        if (!typeof(Controls.Control).IsAssignableFrom(controlType))
+        if (!typeof(Controls.FrameworkElement).IsAssignableFrom(controlType))
         {
             throw new ArgumentException(
-                $"Type '{controlType.FullName}' must derive from Control.",
+                $"Type '{controlType.FullName}' must derive from FrameworkElement.",
                 nameof(controlType));
         }
 
@@ -238,7 +252,7 @@ public sealed class StyleSheet
                 : _typeRules ?? [];
 
             for (Type? candidate = controlType;
-                 candidate != null && typeof(Controls.Control).IsAssignableFrom(candidate);
+                 candidate != null && typeof(Controls.FrameworkElement).IsAssignableFrom(candidate);
                  candidate = candidate.BaseType)
             {
                 for (int i = rules.Count - 1; i >= 0; i--)

@@ -216,9 +216,10 @@ internal sealed class PanelItemsPresenter : FrameworkElement, IItemsPresenter, I
             var container = _containers[index];
             if (!_bound.TryGetValue(container, out var bound) || bound != (index, ItemBindingGeneration))
             {
-                _contexts.Bind(container, _itemTemplate, _itemsSource.GetItem(index), index);
-                _resetHeld.NoteBound(container, ResetHeldContainers.KeyAt(_itemsSource, index));
-                _bound[container] = (index, ItemBindingGeneration);
+                BindContainer(container, index);
+
+                // It showed another item until now, and must not animate from that item's look.
+                ForceStyleSnapSubtree(container);
             }
         }
     }
@@ -226,8 +227,29 @@ internal sealed class PanelItemsPresenter : FrameworkElement, IItemsPresenter, I
     private void InsertContainer(int index)
     {
         var container = _contexts.Build(_itemTemplate);
+
+        // Bound before it enters the tree, so its first style resolution takes the bound state instead of animating to it.
+        BindContainer(container, index);
         _containers.Insert(index, container);
         Panel.Insert(index, container);
+    }
+
+    private void BindContainer(FrameworkElement container, int index)
+    {
+        _contexts.Bind(container, _itemTemplate, _itemsSource.GetItem(index), index);
+        _resetHeld.NoteBound(container, ResetHeldContainers.KeyAt(_itemsSource, index));
+        _bound[container] = (index, ItemBindingGeneration);
+    }
+
+    private static void ForceStyleSnapSubtree(FrameworkElement container)
+    {
+        VisualTree.Visit(container, static element =>
+        {
+            if (element is FrameworkElement frameworkElement)
+            {
+                frameworkElement.ForceStyleSnap();
+            }
+        });
     }
 
     private void RemoveContainer(int index)

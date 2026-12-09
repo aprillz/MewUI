@@ -485,9 +485,9 @@ internal sealed class VirtualizedItemsPresenter
     {
         VisualTree.Visit(container, static element =>
         {
-            if (element is Control control)
+            if (element is FrameworkElement frameworkElement)
             {
-                control.ForceStyleSnap();
+                frameworkElement.ForceStyleSnap();
             }
         });
     }

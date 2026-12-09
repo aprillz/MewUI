@@ -113,7 +113,26 @@ internal sealed class DebugPropertyPanel : UserControl
             _rowsPanel.Add(row.View);
         }
 
-        _headerLabel.Text = $"{element.GetType().Name}  (MewProperty {mewCount} / CLR {clrCount}, shown {_rows.Count})";
+        _headerLabel.Text =
+            $"{element.GetType().Name}  (MewProperty {mewCount} / CLR {clrCount}, shown {_rows.Count})" +
+            DescribeUnresolvedStyleTargets(element);
+    }
+
+    /// <summary>
+    /// Names the style's setters target that the element's template does not register. Such a setter is
+    /// skipped without an error, so a misspelled name shows only here.
+    /// </summary>
+    internal static string DescribeUnresolvedStyleTargets(UIElement element)
+    {
+        if (element is not FrameworkElement styled)
+        {
+            return string.Empty;
+        }
+
+        var names = styled.GetUnresolvedStyleTargetNames();
+        return names.Count == 0
+            ? string.Empty
+            : $"  [style target not found: {string.Join(", ", names)}]";
     }
 
     /// <summary>
@@ -195,9 +214,9 @@ internal sealed class DebugPropertyPanel : UserControl
             }
         }
 
-        if (element is Control control)
+        if (element is FrameworkElement styled)
         {
-            var styleTrace = control.GetStyleCascadeTrace(property);
+            var styleTrace = styled.GetStyleCascadeTrace(property);
             if (styleTrace.FinalEntry is { } finalStyleEntry)
             {
                 string origin = finalStyleEntry.Trigger == null

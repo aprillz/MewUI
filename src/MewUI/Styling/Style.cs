@@ -29,17 +29,17 @@ public sealed class Style
 
     /// <summary>
     /// Gets the default theme style for a control type known only at run time, or null when none is
-    /// registered; throws <see cref="ArgumentException"/> when the type does not derive from <see cref="Control"/>.
+    /// registered; throws <see cref="ArgumentException"/> when the type does not derive from <see cref="FrameworkElement"/>.
     /// </summary>
     [RequiresUnreferencedCode(
         "Dynamic style lookup runs the target control's static constructor. Use ForType<T>() when the control type is known statically.")]
     public static Style? ForType(Type controlType)
     {
         ArgumentNullException.ThrowIfNull(controlType);
-        if (!typeof(Control).IsAssignableFrom(controlType))
+        if (!typeof(FrameworkElement).IsAssignableFrom(controlType))
         {
             throw new ArgumentException(
-                $"Style target type '{controlType.FullName}' must derive from Control.",
+                $"Style target type '{controlType.FullName}' must derive from FrameworkElement.",
                 nameof(controlType));
         }
 
@@ -51,7 +51,7 @@ public sealed class Style
     /// Gets the default theme style for <typeparamref name="T"/>, or null when none is registered.
     /// </summary>
     public static Style? ForType<T>()
-        where T : Control
+        where T : FrameworkElement
     {
         EnsureDefaultStyleRegistration<T>();
         return DefaultStyles.GetStyle(typeof(T));
@@ -68,11 +68,15 @@ public sealed class Style
         IReadOnlyList<SetterBase>? setters = null,
         IReadOnlyList<StateTrigger>? triggers = null,
         IReadOnlyList<Transition>? transitions = null)
-        where T : Control
+        where T : FrameworkElement
     {
         Type targetType = typeof(T);
         EnsureDefaultStyleRegistration<T>();
-        DefaultStyles.EnsureRegistered<Control>(DefaultStyles.CreateControlBaseStyle);
+        if (typeof(Control).IsAssignableFrom(targetType))
+        {
+            DefaultStyles.EnsureRegistered<Control>(DefaultStyles.CreateControlBaseStyle);
+        }
+
         return DeriveFromRegisteredDefault(targetType, setters, triggers, transitions);
     }
 
@@ -84,7 +88,7 @@ public sealed class Style
     {
         Style? defaultStyle = null;
         for (Type? candidate = targetType;
-             candidate != null && typeof(Control).IsAssignableFrom(candidate);
+             candidate != null && typeof(FrameworkElement).IsAssignableFrom(candidate);
              candidate = candidate.BaseType)
         {
             defaultStyle = DefaultStyles.GetStyle(candidate);
@@ -113,7 +117,7 @@ public sealed class Style
         "Trimming",
         "IL2059",
         Justification = "The generic control type is statically reachable and owns its default-style registration in its static constructor.")]
-    private static void EnsureDefaultStyleRegistration<T>() where T : Control
+    private static void EnsureDefaultStyleRegistration<T>() where T : FrameworkElement
         => RuntimeHelpers.RunClassConstructor(typeof(T).TypeHandle);
 
     /// <summary>
@@ -163,15 +167,15 @@ public sealed class Style
 
     /// <summary>
     /// Creates a style for <paramref name="targetType"/>; throws <see cref="ArgumentException"/> when the
-    /// type does not derive from <see cref="Control"/>.
+    /// type does not derive from <see cref="FrameworkElement"/>.
     /// </summary>
     public Style(Type targetType)
     {
         ArgumentNullException.ThrowIfNull(targetType);
-        if (!typeof(Control).IsAssignableFrom(targetType))
+        if (!typeof(FrameworkElement).IsAssignableFrom(targetType))
         {
             throw new ArgumentException(
-                $"Style target type '{targetType.FullName}' must derive from Control.",
+                $"Style target type '{targetType.FullName}' must derive from FrameworkElement.",
                 nameof(targetType));
         }
 
@@ -255,7 +259,8 @@ public sealed class Style
                 VisualStateFlags.Selected |
                 VisualStateFlags.ReadOnly |
                 VisualStateFlags.Invalid |
-                VisualStateFlags.FocusVisible;
+                VisualStateFlags.FocusVisible |
+                VisualStateFlags.OnBackdrop;
 
             for (int i = 0; i < triggers.Length; i++)
             {
@@ -366,7 +371,8 @@ public sealed class Style
     {
         for (int i = 0; i < setters.Count; i++)
         {
-            if (Array.IndexOf(conditionPropertyIds, setters[i].Property.Id) >= 0)
+            if (setters[i] is not Setter { TargetName: not null } &&
+                Array.IndexOf(conditionPropertyIds, setters[i].Property.Id) >= 0)
             {
                 throw new InvalidOperationException(
                     $"The style targeting '{style.TargetType.FullName}' sets " +
@@ -398,7 +404,11 @@ public sealed class Style
             var setter = setters[i] ?? throw new InvalidOperationException(
                 $"{location}[{i}] cannot be null.");
 
-            ValidatePropertyOwner(setter.Property, $"{location}[{i}]");
+            // A named template element is of a type known only once a template is applied.
+            if (setter is not Setter { TargetName: not null })
+            {
+                ValidatePropertyOwner(setter.Property, $"{location}[{i}]");
+            }
 
             if (setter.Property.IsReadOnly)
             {
@@ -420,7 +430,8 @@ public sealed class Style
 
     private void ValidatePropertyOwner(MewProperty property, string location)
     {
-        if (!property.OwnerType.IsAssignableFrom(TargetType))
+        // An inherited property is meaningful on any element: the value flows to the descendants that read it.
+        if (!property.Inherits && !property.OwnerType.IsAssignableFrom(TargetType))
         {
             throw new InvalidOperationException(
                 $"{location} uses property '{property.OwnerType.FullName}.{property.Name}', which cannot " +

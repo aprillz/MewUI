@@ -183,5 +183,9 @@ public enum VisualStateFlags : uint
     /// </summary>
     FocusVisible = 1 << 10,
 
-    // Bits 11-31: reserved for future framework extension
+    // Tier 6 - surface
+    /// <summary>The control is in a popup whose content shows a system material, which the control's background tints.</summary>
+    OnBackdrop = 1 << 11,
+
+    // Bits 12-31: reserved for future framework extension
 }

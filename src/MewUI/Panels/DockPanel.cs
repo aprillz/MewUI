@@ -22,12 +22,11 @@ public enum Dock
 /// </summary>
 public sealed class DockPanel : Panel
 {
-    private sealed class DockData
-    {
-        public Dock Dock;
-    }
-
-    private static readonly ConditionalWeakTable<Element, DockData> DockMap = new();
+    /// <summary>The edge of a dock panel an element docks to; the default is <see cref="Dock.Left"/>.</summary>
+    public static readonly MewProperty<Dock> DockProperty =
+        MewProperty<Dock>.Register<Element>("Dock", Dock.Left, MewPropertyOptions.None,
+            // The dock side determines the measurement axis, so a change invalidates measure, not just arrange.
+            static (element, _, _) => element.InvalidateMeasure());
 
     /// <summary>
     /// Sets the dock position for an element.
@@ -38,16 +37,7 @@ public sealed class DockPanel : Panel
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        var data = DockMap.GetOrCreateValue(element);
-        if (data.Dock == dock)
-        {
-            return;
-        }
-
-        data.Dock = dock;
-        // Dock side determines the measurement axis (see ArrangeContent/MeasureContent below),
-        // so a dock change must invalidate measure, not just arrange.
-        element.InvalidateMeasure();
+        element.SetValue(DockProperty, dock);
     }
 
     /// <summary>
@@ -59,7 +49,7 @@ public sealed class DockPanel : Panel
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        return DockMap.TryGetValue(element, out var data) ? data.Dock : Dock.Left;
+        return element.HasPropertyStore ? element.GetValue(DockProperty) : Dock.Left;
     }
 
     /// <summary>Whether the last child fills the remaining space instead of docking; the default is true.</summary>
