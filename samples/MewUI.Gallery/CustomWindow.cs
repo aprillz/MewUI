@@ -21,6 +21,8 @@ public class CustomWindow : Window
     private const double ShadowExtent = 12;
     private const double ShadowOffset = 2;
     private readonly ShadowDecorator _shadow;
+    // Shows the theme's preferred popup material in the chrome's own rounded box, inside the shadow.
+    private readonly SystemBackdropElement _material;
     private readonly Border _contentArea;
     private readonly Border _chromeBorder;
     private readonly Border _titleBar;
@@ -211,7 +213,6 @@ public class CustomWindow : Window
                 _contentArea
             )
         };
-        _chromeBorder.WithTheme((t, b) => b.Background = t.Palette.WindowBackground);
         _chromeBorder.SetBinding(Border.BorderBrushProperty, this, BorderBrushProperty);
 
         // WindowState -> glyph + chrome update
@@ -221,12 +222,18 @@ public class CustomWindow : Window
             UpdateChromeButtonVisibility();
         };
 
+        _material = new SystemBackdropElement
+        {
+            CornerRadius = new CornerRadius(ChromeCornerRadius),
+            Child = _chromeBorder,
+        };
+
         _shadow = new ShadowDecorator
         {
             BlurRadius = ShadowExtent,
             OffsetY = ShadowOffset,
             CornerRadius = ChromeCornerRadius,
-            Child = _chromeBorder,
+            Child = _material,
         };
         _shadow.WithTheme((t, s) =>
             s.ShadowColor = Color.FromArgb((byte)(t.IsDark ? 100 : 48), 0, 0, 0));
@@ -239,7 +246,11 @@ public class CustomWindow : Window
         // React to IsActive, WindowState, and Theme changes
         Activated += UpdateChromeAppearance;
         Deactivated += UpdateChromeAppearance;
-        this.WithTheme((_, _) => UpdateChromeAppearance());
+        this.WithTheme((theme, _) =>
+        {
+            FollowPopupMaterial(theme);
+            UpdateChromeAppearance();
+        });
     }
 
     /// <summary>Left area of the title bar (e.g. MenuBar).</summary>
@@ -271,6 +282,25 @@ public class CustomWindow : Window
         UpdateChromeAppearance();
     }
 
+    /// <summary>Shows the theme's preferred popup material in the chrome, as the Gallery's popups do.</summary>
+    private void FollowPopupMaterial(Theme theme)
+    {
+        var material = theme.Metrics.PreferredPopupBackdrop;
+        var background = theme.Palette.WindowBackground;
+        _material.SystemBackdrop = material;
+        if (material != SystemBackdrop.None)
+        {
+            _chromeBorder.Background = background.WithAlpha(96);
+            // Where the platform shows no material the chrome stays as solid as without one.
+            _material.BackdropFallbackBrush = background;
+        }
+        else
+        {
+            _chromeBorder.Background = background;
+            _material.BackdropFallbackBrush = null;
+        }
+    }
+
     private void UpdateChromeButtonVisibility()
     {
         // CustomWindow is fully borderless and always draws its own title bar, so it must stay visible. The
@@ -291,6 +321,7 @@ public class CustomWindow : Window
 
         _chromeBorder.CornerRadius = maximized ? 0 : ChromeCornerRadius;
         _chromeBorder.BorderThickness = maximized ? 0 : 1;
+        _material.CornerRadius = new CornerRadius(maximized ? 0 : ChromeCornerRadius);
         _shadow.BlurRadius = maximized ? 0 : ShadowExtent;
         _shadow.OffsetY = maximized ? 0 : ShadowOffset;
         _shadow.CornerRadius = maximized ? 0 : ChromeCornerRadius;

@@ -16,8 +16,94 @@ partial class GalleryView
             Card(
                 "Scoped StyleSheet type rule",
                 TypeRuleDemo()
+            ),
+
+            Card(
+                "TextBlock type rule and its boundary",
+                TextBlockRuleBoundaryDemo()
+            ),
+
+            Card(
+                "Property condition trigger",
+                PropertyConditionDemo()
+            ),
+
+            Card(
+                "Part types and control-defined states",
+                PartTypeRuleDemo()
             )
         );
+    }
+
+    private static FrameworkElement TextBlockRuleBoundaryDemo()
+    {
+        // A TextBlock rule reaches the text blocks written here, but not the text a control created
+        // (button captions, list items), whose TemplatedParent stops the lookup.
+        var sheet = new StyleSheet();
+        sheet.Define<TextBlock>(new Style(typeof(TextBlock))
+        {
+            Setters =
+            [
+                Setter.Create(TextElement.ForegroundProperty, t => t.Palette.Accent),
+                Setter.Create(TextElement.FontWeightProperty, FontWeight.SemiBold),
+            ],
+        });
+
+        return new StackPanel()
+            .Vertical()
+            .Spacing(8)
+            .StyleSheet(sheet)
+            .Children(
+                new TextBlock().Text("Written by the app: the rule applies."),
+                new Button().Content("Button caption: unchanged").HorizontalAlignment(HorizontalAlignment.Left),
+                new ListBox().Items("List item: unchanged", "Another item").Height(64).Width(220));
+    }
+
+    private static FrameworkElement PropertyConditionDemo()
+    {
+        // The trigger compares a property value rather than a state flag, so the look follows the orientation.
+        var sheet = new StyleSheet();
+        sheet.Define<Slider>(Style.DeriveFromDefault<Slider>(
+            triggers:
+            [
+                new StateTrigger
+                {
+                    Conditions = [PropertyCondition.When(Slider.OrientationProperty, Orientation.Vertical)],
+                    Setters = [Setter.Create(Slider.FillProperty, t => t.Palette.Error)],
+                },
+            ]));
+
+        return new StackPanel()
+            .Horizontal()
+            .Spacing(16)
+            .StyleSheet(sheet)
+            .Children(
+                new Slider().Range(0, 100).Value(40).Width(160).CenterVertical(),
+                new Slider().Range(0, 100).Value(60).Orientation(Orientation.Vertical).Height(100));
+    }
+
+    private static FrameworkElement PartTypeRuleDemo()
+    {
+        // CalendarCell is a public part type with its own states; the rule marks today in the error color.
+        var sheet = new StyleSheet();
+        sheet.Define<CalendarCell>(Style.DeriveFromDefault<CalendarCell>(
+            triggers:
+            [
+                new StateTrigger
+                {
+                    MatchCustom = (uint)CalendarCellStates.Today,
+                    Setters = [Setter.Create(Control.BorderBrushProperty, t => t.Palette.Error)],
+                },
+                new StateTrigger
+                {
+                    MatchCustom = (uint)CalendarCellStates.DayOfWeek,
+                    Setters = [Setter.Create(TextElement.ForegroundProperty, t => t.Palette.Accent)],
+                },
+            ]));
+
+        return new Border()
+            .StyleSheet(sheet)
+            .Child(new Calendar());
     }
 
     private FrameworkElement NamedStyleUnsetDemo()

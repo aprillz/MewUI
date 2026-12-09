@@ -200,13 +200,35 @@ partial class GalleryView
             .SubMenu("Transform", new ContextMenu()
                 .Item("Uppercase")
                 .Item("Lowercase"));
+        var comboBox = new ComboBox()
+            .Items("Alpha", "Beta", "Gamma", "Delta")
+            .SelectedIndex(0)
+            .PopupSystemBackdrop(SystemBackdrop.Acrylic)
+            .Width(120);
+        var datePicker = new DatePicker()
+            .PopupSystemBackdrop(SystemBackdrop.Acrylic)
+            .Width(140);
+        var colorPicker = new ColorPicker()
+            .PopupSystemBackdrop(SystemBackdrop.Acrylic);
+        var toolTip = new ToolTip()
+            .SystemBackdrop(SystemBackdrop.Acrylic)
+            .Content(new TextBlock().Text("A tooltip on the same material"));
+
+        void SetMaterial(SystemBackdrop material)
+        {
+            menu.SystemBackdrop = material;
+            comboBox.PopupSystemBackdrop = material;
+            datePicker.PopupSystemBackdrop = material;
+            colorPicker.PopupSystemBackdrop = material;
+            toolTip.SystemBackdrop = material;
+        }
 
         Button MaterialButton(SystemBackdrop material)
             => new Button()
                 .Content(material.ToString())
-                .OnClick(() => menu.SystemBackdrop = material);
+                .OnClick(() => SetMaterial(material));
 
-        // The bar keeps moving under an open menu, so the material is seen following what is behind it.
+        // The bar keeps moving under an open popup, so the material is seen following what is behind it.
         var stage = new Border()
             .Width(STAGE_WIDTH)
             .Height(160)
@@ -216,10 +238,15 @@ partial class GalleryView
             .Child(new Grid().Children(
                 new VividStage(),
                 new ProgressBar().IsIndeterminate(true).Width(260).Center(),
-                new TextBlock().Text("Right-click here").Bold().Foreground(Color.White).CenterHorizontal().Top().Margin(0, 12, 0, 0)));
+                new TextBlock().Text("Right-click here, or rest the pointer for a tooltip").Bold().Foreground(Color.White)
+                    .ToolTip(toolTip).CenterHorizontal().Top().Margin(0, 12, 0, 0),
+                new StackPanel().Horizontal().Spacing(6).CenterHorizontal().Bottom().Margin(0, 0, 0, 12).Children(
+                    comboBox,
+                    datePicker,
+                    colorPicker)));
 
         return Card(
-            "System backdrop: context menu",
+            "System backdrop: popups",
             new StackPanel().Vertical().Spacing(8).Children(
                 stage,
                 new StackPanel().Horizontal().Spacing(6).Children(
