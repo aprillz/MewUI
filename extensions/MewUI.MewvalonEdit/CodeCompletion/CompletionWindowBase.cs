@@ -43,6 +43,8 @@ public class CompletionWindowBase
         // editor counts as owner-related and is left to the caret tracking below, which is what
         // moves the caret first and only then decides the window no longer applies.
         _popup = new Popup { Content = Root };
+        _popup.Opened += (_, _) => SyncPlacement();
+        _popup.PlacementUpdated += (_, _) => SyncPlacement();
     }
 
     /// <summary>The text area the window belongs to.</summary>
@@ -233,10 +235,20 @@ public class CompletionWindowBase
 
     private void Place()
     {
-        var anchor = AnchorRect();
-        var placed = _popup.IsOpen ? _popup.MoveTo(anchor) : _popup.ShowAt(Editor, anchor);
+        _anchor = AnchorRect();
+        _popup.PlacementTarget = Editor;
+        _popup.PlacementRect = _anchor;
+        _popup.IsOpen = true;
+    }
+
+    private Rect _anchor;
+
+    // The popup places itself again when the list grows or shrinks, so the window follows its events.
+    private void SyncPlacement()
+    {
+        var placed = _popup.PlacedBounds;
         PlacedBounds = placed;
-        IsUp = placed.Height > 0 && placed.Y < anchor.Y;
+        IsUp = placed.Height > 0 && placed.Y < _anchor.Y;
         OnPlaced();
     }
 

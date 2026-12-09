@@ -68,7 +68,7 @@ public sealed class CompletionWindowPlacementTests
     {
         if (!OperatingSystem.IsWindows()) { Assert.Inconclusive("The GDI backend is Windows-only."); return; }
 
-        var (editor, _) = CreateEditorInWindow("");
+        var (editor, window) = CreateEditorInWindow("");
         var completion = OpenWindow(editor);
 
         double whole = completion.PlacedBounds.Height;
@@ -76,6 +76,8 @@ public sealed class CompletionWindowPlacementTests
             $"the window collapsed to a fraction of a row: {completion.PlacedBounds}");
 
         editor.TextArea.PerformTextInput("De");
+        // The popup places itself again in the owner window's layout pass, once the list has asked for a new measure.
+        window.PerformLayout();
 
         Assert.IsLessThan(WORDS.Length, completion.CompletionList.VisibleItems.Count,
             "the query did not narrow the list");
