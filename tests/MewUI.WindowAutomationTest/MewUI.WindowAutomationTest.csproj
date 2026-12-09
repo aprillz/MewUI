@@ -32,6 +32,8 @@
   <ItemGroup>
     <!-- Serves the automation tree, which UiaProviderTests reads through UI Automation. -->
     <RuntimeHostConfigurationOption Include="Aprillz.MewUI.Automation.Enabled" Value="true" />
+    <!-- TouchInjectionTests injects touch into the gesture layer. -->
+    <RuntimeHostConfigurationOption Include="Aprillz.MewUI.Touch.Enabled" Value="true" />
   </ItemGroup>
 
   <ItemGroup>
