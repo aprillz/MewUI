@@ -21,3 +21,4 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Aprillz.MewUI.Headless")]
 [assembly: InternalsVisibleTo("Aprillz.MewUI.Benchmarks")]
 [assembly: InternalsVisibleTo("Aprillz.MewUI.MewvalonEdit.Test")]
+[assembly: InternalsVisibleTo("Aprillz.MewUI.MewDock.Test")]
