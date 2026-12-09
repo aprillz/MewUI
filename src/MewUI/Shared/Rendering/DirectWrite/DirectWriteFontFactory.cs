@@ -199,5 +199,8 @@ internal sealed unsafe class DirectWriteFontFactory : IDisposable
         _factory = 0;
     }
 
-    private readonly record struct PrivateCollection(FontRegistry.RegisteredFace[] Faces, nint Handle);
+    private readonly record struct PrivateCollection(FontRegistry.RegisteredFace[] Faces, nint Handle)
+    {
+        public override string ToString() => nameof(PrivateCollection);
+    }
 }

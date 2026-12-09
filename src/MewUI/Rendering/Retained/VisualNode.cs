@@ -19,6 +19,8 @@ internal readonly record struct CompositionState(
     CornerRadius BackdropCornerRadius = default,
     bool SystemBackdropHole = false)
 {
+    public override string ToString() => nameof(CompositionState);
+
     internal bool HasBackdrop => BackdropFilter != null || SystemBackdropHole;
 
     /// <summary>Whether the backdrop reads what the target holds behind the visual.</summary>

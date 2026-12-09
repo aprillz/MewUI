@@ -1033,13 +1033,19 @@ public sealed class RenderResourceCache : IRenderResourceCache, IDisposable
         IDisposable Resource,
         IRenderOperation Operation,
         long Bytes,
-        bool DisposeOperationSeparately = true);
+        bool DisposeOperationSeparately = true)
+    {
+        public override string ToString() => nameof(PendingRelease);
+    }
 
     private readonly record struct PooledScratchSurface(
         IRenderSurface Surface,
         long Bytes,
         long ReturnedAt,
-        long Sequence);
+        long Sequence)
+    {
+        public override string ToString() => nameof(PooledScratchSurface);
+    }
 }
 
 internal readonly record struct RenderResourceCacheStatistics(

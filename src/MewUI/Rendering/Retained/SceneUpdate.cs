@@ -621,11 +621,20 @@ internal sealed class SceneUpdate
         _layerRoots = null;
     }
 
-    private readonly record struct PendingVisit(VisualNode Node, UIElement? Parent, bool AttachmentChanged);
+    private readonly record struct PendingVisit(VisualNode Node, UIElement? Parent, bool AttachmentChanged)
+    {
+        public override string ToString() => nameof(PendingVisit);
+    }
 
-    private readonly record struct PendingConsumption(UIElement Element, RenderDirtyKind Kind);
+    private readonly record struct PendingConsumption(UIElement Element, RenderDirtyKind Kind)
+    {
+        public override string ToString() => nameof(PendingConsumption);
+    }
 
-    private readonly record struct PendingFrame(VisualNode Root, SceneFrame Frame);
+    private readonly record struct PendingFrame(VisualNode Root, SceneFrame Frame)
+    {
+        public override string ToString() => nameof(PendingFrame);
+    }
 
     private readonly record struct PendingBounds(
         VisualNode Node,
@@ -639,7 +648,10 @@ internal sealed class SceneUpdate
         Point FrameLocalOrigin,
         Point FrameSurfaceOrigin,
         bool PlanStaged,
-        Rect BackdropBounds);
+        Rect BackdropBounds)
+    {
+        public override string ToString() => nameof(PendingBounds);
+    }
 
     private readonly record struct PendingSlot(
         VisualNode Node,
@@ -650,13 +662,22 @@ internal sealed class SceneUpdate
         int SubtreeVersion,
         Rect Extent = default,
         Rect? Change = null,
-        bool StaysInsideTheVisual = false);
+        bool StaysInsideTheVisual = false)
+    {
+        public override string ToString() => nameof(PendingSlot);
+    }
 
-    private readonly record struct PendingExtent(VisualNode Node, int SlotIndex, Rect Extent, Rect Reach);
+    private readonly record struct PendingExtent(VisualNode Node, int SlotIndex, Rect Extent, Rect Reach)
+    {
+        public override string ToString() => nameof(PendingExtent);
+    }
 
     private readonly record struct PendingComposition(
         VisualNode Node,
         CompositionPlan Plan,
         CompositionState State,
-        bool StateBakedIntoContent);
+        bool StateBakedIntoContent)
+    {
+        public override string ToString() => nameof(PendingComposition);
+    }
 }

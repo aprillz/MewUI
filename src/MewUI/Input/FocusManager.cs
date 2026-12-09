@@ -549,7 +549,10 @@ public sealed class FocusManager
         }
     }
 
-    private readonly record struct TabOrderEntry(double Key, int Sequence, UIElement? Element, List<UIElement>? Block);
+    private readonly record struct TabOrderEntry(double Key, int Sequence, UIElement? Element, List<UIElement>? Block)
+    {
+        public override string ToString() => nameof(TabOrderEntry);
+    }
 
     private static double TabSortKey(UIElement element)
     {

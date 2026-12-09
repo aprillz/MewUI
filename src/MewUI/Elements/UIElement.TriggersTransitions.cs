@@ -294,7 +294,10 @@ public abstract partial class UIElement
             (_nextTriggerValues, _appliedTriggerValues);
     }
 
-    private readonly record struct ResolvedElementTriggerValue(MewProperty Property, object Value);
+    private readonly record struct ResolvedElementTriggerValue(MewProperty Property, object Value)
+    {
+        public override string ToString() => nameof(ResolvedElementTriggerValue);
+    }
 
     private void ClearTriggerValueAnimated(int propertyId)
     {
