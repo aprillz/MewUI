@@ -15,7 +15,7 @@ partial class GalleryView
                     new TextBlock().Text(name).FontSize(ThemeFontSize.Small),
                     content);
 
-        // ButtonGroup of icon + text segments (recycle-safe template).
+        // ButtonGroup of icon + text buttons (recycle-safe template).
         static ButtonGroup IconTextGroup(params SegmentItem[] items) =>
             new ButtonGroup()
                 .Items(items, x => x.Label)
@@ -26,7 +26,7 @@ partial class GalleryView
                         var label = new TextBlock().CenterVertical();
                         ctx.Register("icon", icon);
                         ctx.Register("label", label);
-                        return new StackPanel().Horizontal().Spacing(6).Center().Children(icon, label);
+                        return new Button { Content = new StackPanel().Horizontal().Spacing(6).Center().Children(icon, label) };
                     },
                     bind: (view, item, _, ctx) =>
                     {
@@ -34,13 +34,15 @@ partial class GalleryView
                         ctx.Get<TextBlock>("label").Text = item.Label;
                     });
 
-        // ButtonGroup of icon-only segments.
+        // ButtonGroup of icon-only buttons.
         static ButtonGroup IconGroup(params SegmentItem[] items) =>
             new ButtonGroup()
                 .Items(items, x => x.Label)
-                .ItemTemplate<SegmentItem>(
-                    build: _ => SegmentIconShape(16).Center(),
-                    bind: (view, item, _, _) => BindNamedIcon((PathShape)view, item.Icon));
+                .ItemTemplate<SegmentItem, Button>(
+                    build: _ => new Button { Content = SegmentIconShape(16).Center() },
+                    bind: (button, item) => BindNamedIcon((PathShape)button.Content!, item.Icon));
+
+        var checkedStyles = new HashSet<string> { "Italic" };
 
         // Command-owned icon: each presenter gets a fresh visual, and the icon is looked up when that
         // visual is created rather than here, so a late-arriving icon dictionary still reaches it.
@@ -228,16 +230,38 @@ partial class GalleryView
                         Row("Toggle",
                             new ButtonGroup()
                                 .Items("Bold", "Italic", "Underline")
-                                .PrepareContainer<string>((seg, name, _) =>
-                                {
-                                    seg.IsCheckable = true;
-                                    if (name == "Italic") seg.IsChecked = true;
-                                })
+                                .ItemTemplate<string, ToggleButton>(
+                                    build: _ =>
+                                    {
+                                        // A button is bound again when the theme changes, so what the user toggled is kept by name.
+                                        var toggle = new ToggleButton();
+                                        toggle.CheckedChanged += isChecked =>
+                                        {
+                                            if (toggle.Content is TextBlock label)
+                                            {
+                                                if (isChecked)
+                                                {
+                                                    checkedStyles.Add(label.Text);
+                                                }
+                                                else
+                                                {
+                                                    checkedStyles.Remove(label.Text);
+                                                }
+                                            }
+                                        };
+                                        toggle.Content = new TextBlock();
+                                        return toggle;
+                                    },
+                                    bind: (toggle, name) =>
+                                    {
+                                        ((TextBlock)toggle.Content!).Text = name;
+                                        toggle.IsChecked = checkedStyles.Contains(name);
+                                    })
                                 .Left()),
 
                         Row("Uniform",
                             new ButtonGroup()
-                                .Sizing(SegmentSizing.Uniform)
+                                .ItemsLayout(new PanelLayout { Template = new ItemsPanelTemplate(static () => new UniformGrid { Rows = 1 }) })
                                 .Items("Left", "Center", "Right")
                                 .Left()),
 

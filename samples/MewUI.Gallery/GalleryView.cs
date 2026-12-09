@@ -259,6 +259,7 @@ partial class GalleryView : UserControl
             Page("Data Binding", DataBindingPage, "link_regular"),
             Page("Drag & Drop", DragDropPage, "drag_regular"),
             Page("Styling", StylingPage, "color_regular"),
+            Page("Templates", TemplatesPage, "layer_regular"),
             Page("DevTools", DevToolsPage, "bug_regular")
         ];
     }

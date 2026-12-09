@@ -334,7 +334,6 @@ partial class GalleryView
 
         GridView ComplexCellsGrid() => new GridView()
             .ItemsLayout(new RowsLayout { ItemHeight = 44 })
-            .ZebraStriping()
             .Columns(
                 new GridViewColumn<TemplateComplexPersonRow>()
                     .Header("")
@@ -462,7 +461,6 @@ partial class GalleryView
                     new GridView()
                         .ItemsLayout(new RowsLayout())
                         .ItemsSource(notes)
-                        .ZebraStriping()
                         .Columns(
                             new GridViewColumn<VariableHeightGridRow>()
                                 .Header("#")

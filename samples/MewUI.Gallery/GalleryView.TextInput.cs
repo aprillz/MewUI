@@ -171,20 +171,16 @@ partial class GalleryView
 
         var findNavigation = new ButtonGroup()
             .Items([previousMatch, nextMatch], command => command.Text ?? string.Empty)
-            .ItemTemplate<Command>(
-                build: _ => new GlyphElement(),
-                bind: (view, _, index, _) =>
-                    ((GlyphElement)view).Kind = index == 0
-                        ? GlyphKind.ChevronUp
-                        : GlyphKind.ChevronDown)
-            .ItemPadding(Thickness.Zero)
-            .PrepareContainer<Command>((segment, command, _) =>
-            {
-                segment.Command = command;
-                segment.ToolTip(command.Text);
-                segment.WithTheme((theme, current) =>
-                    current.MinWidth(theme.Metrics.BaseControlHeight));
-            });
+            .ItemTemplate<Command, Button>(
+                build: _ => new Button { Content = new GlyphElement() }
+                    .WithTheme((theme, current) => current.MinWidth(theme.Metrics.BaseControlHeight)),
+                bind: (button, command, index, _) =>
+                {
+                    ((GlyphElement)button.Content!).Kind = index == 0 ? GlyphKind.ChevronUp : GlyphKind.ChevronDown;
+                    button.Command = command;
+                    button.ToolTip(command.Text);
+                })
+            .ItemPadding(Thickness.Zero);
         findNavigation.Commands.Register(
             previousMatch,
             () => MoveCurrent(-1),

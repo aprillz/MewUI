@@ -179,9 +179,12 @@ partial class GalleryView
                                 new TextBlock().Text("Disabled segment (bound)").FontSize(ThemeFontSize.Small),
                                 new SegmentedControl()
                                     .Items("All", "Active", "Done")
-                                    .PrepareContainer<string>((c, item, _) =>
+                                    .PrepareContainer<string>((container, item, _, _) =>
                                     {
-                                        if (item == "Done") c.BindIsEnabled(doneEnabled);
+                                        if (item == "Done")
+                                        {
+                                            container.BindIsEnabled(doneEnabled);
+                                        }
                                     })
                                     .SelectedIndex(0),
                                 new CheckBox().Content("Enable ‘Done’").BindIsChecked(doneEnabled)),

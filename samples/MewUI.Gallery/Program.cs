@@ -222,8 +222,34 @@ FrameworkElement SettingsControls() => new StackPanel()
                 new CheckBox()
                     .Content("TopMost")
                     .BindIsChecked(topMost)
-                    .CenterVertical()))
+                    .CenterVertical())),
+
+        new StackPanel().Vertical().Spacing(8).Children(
+            new TextBlock().WithTheme((t, c) => c.Foreground(t.Palette.Accent)).Text("Popup backdrop").Bold(),
+            PopupBackdropPicker(),
+            new TextBlock()
+                .FontSize(ThemeFontSize.Small)
+                .WithTheme((t, c) => c.Foreground(t.Palette.DisabledText))
+                .Text("Menus, drop-downs, the overlaid navigation pane and the custom chrome window. Inside the window Mica shows as acrylic."))
     );
+
+// The theme's preferred material is the default of every popup that no control or window sets one for.
+FrameworkElement PopupBackdropPicker() => new StackPanel()
+    .Horizontal()
+    .CenterVertical()
+    .Spacing(8)
+    .Children(new[] { SystemBackdrop.None, SystemBackdrop.Blur, SystemBackdrop.Acrylic, SystemBackdrop.Mica }
+        .Select(material => (Element)new RadioButton()
+            .Content(material.ToString())
+            .CenterVertical()
+            .IsChecked(Application.Current.Theme.Metrics.PreferredPopupBackdrop == material)
+            // Stripes read as noise over a material, so the lists drop them while one is set.
+            .OnChecked(() => Application.Current.SetMetrics(Application.Current.Theme.Metrics with
+            {
+                PreferredPopupBackdrop = material,
+                ZebraStriping = material == SystemBackdrop.None,
+            })))
+        .ToArray());
 
 FrameworkElement ThemeModePicker() => new StackPanel()
     .Horizontal()
