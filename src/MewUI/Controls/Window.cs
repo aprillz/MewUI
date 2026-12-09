@@ -1038,7 +1038,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
     private void OnAllowsTransparencyChanged()
     {
         _backend?.SetAllowsTransparency(AllowsTransparency);
-        if (SystemBackdrop != SystemBackdrop.None)
+        if (AsksForSystemBackdrop)
         {
             PushSystemBackdrop();
         }
@@ -2514,6 +2514,11 @@ public partial class Window : ContentControl, ILayoutRoundingHost
             OverlayLayer.Layout(clientSize);
         }
 
+        if (_backdropElements.Count > 0)
+        {
+            RefreshElementBackdrop();
+        }
+
         if (converged && _updateGeneration == cleanGeneration)
         {
             _layoutCompletedGeneration = _updateGeneration;
@@ -2882,7 +2887,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
             _backend.SetCanClose(false);
         if (PlatformOptions != null)
             _backend.SetPlatformOptions(PlatformOptions);
-        if (SystemBackdrop != SystemBackdrop.None)
+        if (AsksForSystemBackdrop)
             PushSystemBackdrop();
         if (AllowDrop)
             _backend.SetAllowDrop(true);

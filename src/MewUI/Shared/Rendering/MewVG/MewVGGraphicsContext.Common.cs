@@ -6,13 +6,13 @@ using Aprillz.MewVG;
 namespace Aprillz.MewUI.Rendering.MewVG;
 
 #if MEWUI_MEWVG_MACOS
-internal sealed partial class MewVGMacOSGraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, ITargetSnapshotContext
+internal sealed partial class MewVGMacOSGraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, ITargetSnapshotContext, ITransparentShapeEraseContext
 #elif MEWUI_MEWVG_X11
-internal sealed partial class MewVGX11GraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, ISurfaceCopyContext, ITargetSnapshotContext
+internal sealed partial class MewVGX11GraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, ISurfaceCopyContext, ITargetSnapshotContext, ITransparentShapeEraseContext
 #elif MEWUI_MEWVG_FRAMEBUFFER
-internal sealed partial class MewVGFramebufferGraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, ISurfaceCopyContext, ITargetSnapshotContext
+internal sealed partial class MewVGFramebufferGraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, ISurfaceCopyContext, ITargetSnapshotContext, ITransparentShapeEraseContext
 #else
-internal sealed partial class MewVGWin32GraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, ISurfaceCopyContext, ITargetSnapshotContext
+internal sealed partial class MewVGWin32GraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, ISurfaceCopyContext, ITargetSnapshotContext, ITransparentShapeEraseContext
 #endif
 {
 #if MEWUI_MEWVG_MACOS
@@ -417,6 +417,34 @@ internal sealed partial class MewVGWin32GraphicsContext : GraphicsContextBase, I
         _vg.Restore();
     }
 #endif
+
+    bool ITransparentShapeEraseContext.TryEraseShape(Rect box, CornerRadius corners)
+    {
+        if (box.Width <= 0 || box.Height <= 0)
+        {
+            return false;
+        }
+
+        // Destination-out takes the shape's coverage, clip included, out of what is there, edges antialiased.
+        _vg.Save();
+        _vg.GlobalAlpha(1f);
+        _vg.ShapeAntiAlias(true);
+        _vg.GlobalCompositeOperation(MewVGCompositeOperation.DestinationOut);
+        _vg.BeginPath();
+        _vg.RoundedRectVarying(
+            (float)box.X,
+            (float)box.Y,
+            (float)box.Width,
+            (float)box.Height,
+            (float)corners.TopLeft,
+            (float)corners.TopRight,
+            (float)corners.BottomRight,
+            (float)corners.BottomLeft);
+        _vg.FillColor(new MewVGColor(0, 0, 0, 1));
+        _vg.Fill();
+        _vg.Restore();
+        return true;
+    }
 
     void ITransparentDirtyRectContext.ClearRectangleToTransparent(Rect rect)
         => ClearRectangleCore(rect, new MewVGColor(0, 0, 0, 0));

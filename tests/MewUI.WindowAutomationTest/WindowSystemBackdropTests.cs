@@ -26,6 +26,9 @@ public sealed class WindowSystemBackdropTests
     private const int MENU_INSET_DIP = 14;
     private static readonly Color BlockColor = Color.FromRgb(230, 40, 40);
     private static readonly Color FallbackColor = Color.FromRgb(30, 200, 70);
+    private static readonly Color FrameColor = Color.FromRgb(40, 50, 210);
+    private const int ELEMENT_WIDTH_DIP = 180;
+    private const int ELEMENT_HEIGHT_DIP = 100;
 
     [TestMethod]
     public Task Blur_BlursWhatIsBehindTheWindow() => RunAsync(async (window, measure) =>
@@ -160,6 +163,50 @@ public sealed class WindowSystemBackdropTests
             }
         });
     }
+
+    [TestMethod]
+    public Task AnElement_ShowsTheMaterialInItsBoxOnly() => RunAsync(async (window, measure) =>
+    {
+        double sharp = await measure();
+        AssertStripesSeen(window, sharp);
+
+        // An opaque frame fills the window; the element in its middle shows the material through it.
+        window.Content = new Border
+        {
+            Background = FrameColor,
+            Child = new SystemBackdropElement
+            {
+                Width = ELEMENT_WIDTH_DIP,
+                Height = ELEMENT_HEIGHT_DIP,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                SystemBackdrop = SystemBackdrop.Blur,
+                CornerRadius = new CornerRadius(8),
+                BackdropFallbackBrush = FallbackColor,
+            },
+        };
+        await Task.Delay(800);
+        if (ReportsNoMaterial(window))
+        {
+            AssertShowsFallback(window, WINDOW_DIP / 2.0, WINDOW_DIP / 4.0, WINDOW_DIP / 2.0);
+            return;
+        }
+
+        Assert.AreEqual(SystemBackdrop.None, window.SystemBackdrop);
+        Assert.AreEqual(SystemBackdrop.Blur, window.ActualSystemBackdrop, "the window did not get the element's material");
+        double inside = await measure();
+        Assert.IsLessThan(sharp * 0.3, inside, $"{window.GraphicsFactory.Backend}: the stripes read {inside:F1} in the element's box against {sharp:F1} without it");
+
+        // Above the box the frame stays the window's own opaque fill.
+        var (row, width) = CaptureRow(window, (WINDOW_DIP - ELEMENT_HEIGHT_DIP) / 4.0, WINDOW_DIP / 4.0, WINDOW_DIP / 2.0);
+        for (int column = 0; column < width; column++)
+        {
+            int offset = column * 4;
+            byte blue = row[offset], green = row[offset + 1], red = row[offset + 2];
+            Assert.IsTrue(blue > 170 && red < 90 && green < 90,
+                $"{window.GraphicsFactory.Backend}: the frame above the box read ({red}, {green}, {blue}) at column {column}");
+        }
+    });
 
     [TestMethod]
     public Task AnOpaqueWindow_GetsNoMaterial() => RunAsync(async (window, _) =>

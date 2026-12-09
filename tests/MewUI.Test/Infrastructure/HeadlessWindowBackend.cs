@@ -1,4 +1,5 @@
 using Aprillz.MewUI;
+using Aprillz.MewUI.Controls;
 using Aprillz.MewUI.Input;
 using Aprillz.MewUI.Platform;
 
@@ -8,7 +9,7 @@ namespace MewUI.Test.Infrastructure;
 /// No-op window backend reporting a fake native handle, so Window.PerformLayout and the
 /// popup pipeline (which gate on Handle != 0) run headless in unit tests.
 /// </summary>
-internal sealed class HeadlessWindowBackend : IWindowBackend
+internal sealed class HeadlessWindowBackend : IWindowBackend, IWindowSystemBackdropBackend
 {
     public nint Handle => 1;
 
@@ -65,4 +66,20 @@ internal sealed class HeadlessWindowBackend : IWindowBackend
     public void CancelImeComposition() { }
 
     public void Dispose() { }
+
+    /// <summary>The material the window last asked for.</summary>
+    public SystemBackdrop RequestedMaterial { get; private set; }
+
+    /// <summary>The area the window last asked the material for; null for the whole window.</summary>
+    public SystemBackdropArea? RequestedArea { get; private set; }
+
+    /// <summary>The window told that the material it asks for shows; with none set, no material shows.</summary>
+    public Window? ShowsMaterialFor { get; set; }
+
+    public void SetSystemBackdrop(SystemBackdrop material, SystemBackdropArea? area)
+    {
+        RequestedMaterial = material;
+        RequestedArea = area;
+        ShowsMaterialFor?.SetActualSystemBackdrop(material);
+    }
 }

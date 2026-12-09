@@ -102,6 +102,12 @@ public abstract partial class Control : TextElement
     /// </summary>
     internal virtual bool FillsBoundsOpaquely => Background.A == 255;
 
+    /// <summary>
+    /// Whether drawing this control opens an opaque backdrop scope. Not over an element that clears its box for the
+    /// window's material: a backend may hold the scope in a layer, where the cleared pixels would clear nothing.
+    /// </summary>
+    internal bool OpensOpaqueBackdropScope => FillsBoundsOpaquely && !HasSystemBackdropHoleBelow();
+
     internal override CornerRadius BackdropCornerRadius => new(CornerRadius);
 
     /// <summary>

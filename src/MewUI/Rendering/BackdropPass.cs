@@ -1,5 +1,6 @@
 using System.Numerics;
 
+using Aprillz.MewUI.Controls;
 using Aprillz.MewUI.Rendering.Filters;
 using Aprillz.MewUI.Rendering.Retained;
 
@@ -80,22 +81,24 @@ internal static class BackdropPass
     private static IGraphicsFactory? _executorFactory;
 
     /// <summary>
-    /// Reads and filters the backdrop of a visual whose layout box is <paramref name="box"/> in the context's
-    /// current coordinates. <paramref name="node"/> is the visual's scene node, whose input it may keep, or
-    /// null for a visual drawn directly; <paramref name="dirtyRect"/> is the surface area the frame repaints,
-    /// null for a whole frame.
+    /// Reads and filters the backdrop of <paramref name="owner"/>, whose layout box is <paramref name="box"/> in
+    /// the context's current coordinates. <paramref name="node"/> is the visual's scene node, whose input it may
+    /// keep, or null for a visual drawn directly; <paramref name="dirtyRect"/> is the surface area the frame
+    /// repaints, null for a whole frame. A system backdrop hole reads nothing: it is cleared where the window's
+    /// material shows, and filled with the fallback brush where it does not.
     /// </summary>
     internal static Prepared Prepare(
         IGraphicsContext context,
         IGraphicsFactory? factory,
         in CompositionState state,
+        UIElement owner,
         Rect box,
         VisualNode? node,
         Rect? dirtyRect,
         RenderSceneStatistics? statistics)
     {
         var filter = state.BackdropFilter;
-        if (filter == null || box.Width <= 0 || box.Height <= 0)
+        if ((filter == null && !state.SystemBackdropHole) || box.Width <= 0 || box.Height <= 0)
         {
             return default;
         }
@@ -106,6 +109,16 @@ internal static class BackdropPass
         {
             // The frame repaints nothing of the box, so what the target holds there still stands.
             return default;
+        }
+
+        if (filter == null)
+        {
+            if (owner is SystemBackdropElement element && element.ShowsMaterialThrough())
+            {
+                return prepared with { IsHole = true };
+            }
+
+            return state.BackdropFallback == null ? default : prepared with { IsFallback = true };
         }
 
         if (factory == null || context is not ITargetSnapshotContext snapshot || context is not GraphicsContextBase contextBase)
@@ -285,6 +298,21 @@ internal static class BackdropPass
             return;
         }
 
+        if (prepared.IsHole)
+        {
+            // Erased only straight onto the window: in a group or a layer the cleared pixels would clear nothing.
+            if (erase && context is ITransparentShapeEraseContext eraser &&
+                eraser.TryEraseShape(prepared.Box, prepared.State.BackdropCornerRadius))
+            {
+                return;
+            }
+
+            if (prepared.State.BackdropFallback == null)
+            {
+                return;
+            }
+        }
+
         context.Save();
         try
         {
@@ -429,6 +457,9 @@ internal static class BackdropPass
 
         internal bool IsFallback { get; init; }
 
-        internal bool HasDrawing => Image != null || IsFallback;
+        /// <summary>Whether the box is cleared for the window's material; the fallback brush fills it where it cannot be.</summary>
+        internal bool IsHole { get; init; }
+
+        internal bool HasDrawing => Image != null || IsFallback || IsHole;
     }
 }
