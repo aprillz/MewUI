@@ -607,9 +607,9 @@ internal sealed unsafe class Win32DropDataObject : PlatformDataObject
         var uris = new List<string>();
         foreach (var path in ReadFiles() ?? [])
         {
-            if (Uri.TryCreate(path, UriKind.Absolute, out var uri))
+            if (FileUri.FromPath(path) is string uri)
             {
-                uris.Add(uri.AbsoluteUri);
+                uris.Add(uri);
             }
         }
 
