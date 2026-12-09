@@ -14,6 +14,8 @@
     <RuntimeHostConfigurationOption Include="Aprillz.MewUI.Automation.Enabled" Value="true" />
     <!-- The touch gesture tests need the gesture layer; a product app turns it on with MewUITouch. -->
     <RuntimeHostConfigurationOption Include="Aprillz.MewUI.Touch.Enabled" Value="true" />
+    <!-- The dirty region overlay tests need the overlay, which only a build with the developer tools has. -->
+    <RuntimeHostConfigurationOption Include="Aprillz.MewUI.DevTools.Enabled" Value="true" />
   </ItemGroup>
 
   <ItemGroup>

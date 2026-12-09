@@ -155,13 +155,15 @@ public partial class Window
     /// Shows what the newest painting frame did: the areas it painted again are tinted, in a colour that
     /// changes from frame to frame, and one line says how many visuals it looked into, recorded again and
     /// replayed. The overlay only reads what a frame did. It asks for no frame, and it draws over the
-    /// frame on its way to the screen, never into the surface that keeps the frame.
+    /// frame on its way to the screen, never into the surface that keeps the frame. Only a build with the
+    /// developer tools shows it.
     /// </summary>
-    internal bool DirtyRegionOverlayEnabled => _dirtyRegionOverlayEnabled || (_hostedPortalRoot != null && Owner?.DirtyRegionOverlayEnabled == true);
+    internal bool DirtyRegionOverlayEnabled =>
+        DevToolsGate.IsSupported &&
+        (_dirtyRegionOverlayEnabled || (_hostedPortalRoot != null && Owner?.DirtyRegionOverlayEnabled == true));
 
     private void RegisterRetainedDiagnostics()
     {
-        // The overlay draws with ordinary commands, so a release build can show it too.
         InputMap.Map(
             new KeyGesture(Key.D, ModifierKeys.Primary | ModifierKeys.Shift),
             ToggleDirtyRegionOverlay);
@@ -190,6 +192,11 @@ public partial class Window
     /// </summary>
     private bool TryRenderFrameWithOverlay(IRenderSurface surface, Size clientSize)
     {
+        if (!DevToolsGate.IsSupported)
+        {
+            return false;
+        }
+
         bool enabled = DirtyRegionOverlayEnabled && !_drawingReferenceFrame;
         if (enabled != _overlayWasEnabled)
         {
@@ -295,13 +302,6 @@ public partial class Window
             _frameVisited = Math.Max(0, statistics.CapturedNodeCount - _visitedAtFrameStart);
             _frameRecorded = Math.Max(0, statistics.ContentRecordCount - _recordedAtFrameStart);
             _frameReplayed = Math.Max(0, statistics.ContentReplayCount - _replayedAtFrameStart);
-        }
-
-        // The counts are text, and a window that draws text carries the text engine whether or not the
-        // application shows any. Only a build with the developer tools pays for that; others get the tint.
-        if (!DevToolsGate.IsSupported)
-        {
-            return;
         }
 
         Span<char> buffer = stackalloc char[64];

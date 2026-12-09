@@ -547,8 +547,12 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         AdornerLayer = new AdornerLayer(this);
         OverlayLayer = new OverlayLayer(this);
         _popupManager = new PopupManager(this);
-        InitializeBitmapCacheDiagnostics();
-        RegisterRetainedDiagnostics();
+        // The overlay shortcuts are developer tools; without them a trimmed app drops the overlay code.
+        if (DevToolsGate.IsSupported)
+        {
+            InitializeBitmapCacheDiagnostics();
+            RegisterRetainedDiagnostics();
+        }
 
         // The tree window targets another window; giving it its own DevTools would nest them.
         if (DevToolsGate.IsSupported && this is not DebugVisualTreeWindow)
