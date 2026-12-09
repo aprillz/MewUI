@@ -10,7 +10,8 @@ namespace Aprillz.MewUI.Platform.Win32;
 public sealed class Win32Dispatcher : SynchronizationContext, IDispatcher, IDispatcherCore
 {
     private readonly DispatcherQueue _queue = new();
-    private readonly Dictionary<nuint, Action> _timerCallbacks = new();
+    // Keyed by the int counter the ids come from: a dictionary over nuint keys would be compiled for this one use.
+    private readonly Dictionary<int, Action> _timerCallbacks = new();
     private readonly nint _hwnd;
     private readonly int _mainThreadId;
     private int _nextTimerId;
@@ -112,13 +113,14 @@ public sealed class Win32Dispatcher : SynchronizationContext, IDispatcher, IDisp
         // Clamp to Win32 timer resolution (milliseconds).
         uint ms = dueTime == TimeSpan.Zero ? 1u : (uint)Math.Max(1, Math.Min(dueTime.TotalMilliseconds, uint.MaxValue));
 
-        nuint id = (nuint)unchecked(++_nextTimerId);
-        _timerCallbacks[id] = action;
+        int key = unchecked(++_nextTimerId);
+        nuint id = (nuint)key;
+        _timerCallbacks[key] = action;
 
         // WM_TIMER will keep firing until killed.
         if (User32.SetTimer(_hwnd, id, ms, 0) == 0)
         {
-            _timerCallbacks.Remove(id);
+            _timerCallbacks.Remove(key);
             throw new InvalidOperationException("SetTimer failed.");
         }
 
@@ -127,13 +129,14 @@ public sealed class Win32Dispatcher : SynchronizationContext, IDispatcher, IDisp
 
     internal bool ProcessTimer(nuint timerId)
     {
-        if (!_timerCallbacks.TryGetValue(timerId, out var callback))
+        int key = unchecked((int)timerId);
+        if (!_timerCallbacks.TryGetValue(key, out var callback))
         {
             return false;
         }
 
         // Kill first (WM_TIMER repeats).
-        _timerCallbacks.Remove(timerId);
+        _timerCallbacks.Remove(key);
         User32.KillTimer(_hwnd, timerId);
 
         callback();
@@ -153,7 +156,7 @@ public sealed class Win32Dispatcher : SynchronizationContext, IDispatcher, IDisp
             return;
         }
 
-        if (_timerCallbacks.Remove(timerId))
+        if (_timerCallbacks.Remove(unchecked((int)timerId)))
         {
             User32.KillTimer(_hwnd, timerId);
         }
