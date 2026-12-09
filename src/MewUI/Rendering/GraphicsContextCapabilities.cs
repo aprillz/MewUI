@@ -120,3 +120,17 @@ internal static class OpaqueBackdropScope
         }
     }
 }
+
+/// <summary>
+/// A context that can clear a shape of its target to fully transparent, alpha included, with antialiased
+/// edges, so that a platform material behind the window shows through it. The shape is in the current
+/// coordinates and stays inside the current clip.
+/// </summary>
+internal interface ITransparentShapeEraseContext
+{
+    /// <summary>
+    /// Clears <paramref name="box"/>, cut to <paramref name="corners"/>, and returns true; returns false, drawing
+    /// nothing, when the drawing would not reach the target as cleared pixels, such as inside a layer.
+    /// </summary>
+    bool TryEraseShape(Rect box, CornerRadius corners);
+}

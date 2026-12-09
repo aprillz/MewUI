@@ -92,7 +92,11 @@ public sealed partial class Border : Control, IVisualTreeHost, ILogicalTreeHost
         }
     }
 
-    internal override CornerRadius BackdropCornerRadius => EffectiveCornerRadius;
+    // A clear square border fills nothing of its own, so the box under a material is its child's.
+    internal override CornerRadius BackdropCornerRadius
+        => EffectiveCornerRadius == default && Background.A == 0 && Child is UIElement child
+            ? child.BackdropCornerRadius
+            : EffectiveCornerRadius;
 
     private CornerRadius EffectiveCornerRadius
     {

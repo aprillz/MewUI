@@ -303,7 +303,7 @@ internal sealed class RenderScene : IDisposable
         return Math.Max(0, reach) + BACKDROP_REACH_MARGIN;
     }
 
-    /// <summary>Lists the backdrops under <paramref name="node"/> in paint order and returns whether it or anything under it has one.</summary>
+    /// <summary>Lists the backdrops under <paramref name="node"/> that read the target, in paint order, and returns whether it or anything under it has one.</summary>
     private bool CollectBackdrops(VisualNode node, bool insideGroup)
     {
         node.HasBackdropBelow = false;
@@ -313,7 +313,7 @@ internal sealed class RenderScene : IDisposable
         }
 
         var box = node.ShiftedBackdropBounds;
-        if (node.State.HasBackdrop && box.Width > 0 && box.Height > 0)
+        if (node.State.ReadsBackdrop && box.Width > 0 && box.Height > 0)
         {
             // A visual inside a faded group reads the group's own target, which is made again every frame, and a
             // visual drawn through its own render path reads its box whole there: neither keeps what it read.
@@ -321,7 +321,7 @@ internal sealed class RenderScene : IDisposable
             _backdropsInPaintOrder.Add(node);
         }
 
-        bool hasOwn = node.State.HasBackdrop;
+        bool hasOwn = node.State.ReadsBackdrop;
         if (node.StateBakedIntoContent)
         {
             // Its own render path draws everything under it, into a target of its own where a cache is.

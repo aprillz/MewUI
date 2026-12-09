@@ -6,7 +6,9 @@ namespace Aprillz.MewUI.Rendering.Retained;
 /// <summary>
 /// Composition state of one visual: what applies to the whole visual rather than to a single
 /// drawing command. A backdrop filter fills the visual's layout box, cut to its corners, with what
-/// the surface holds behind it; the fallback brush stands in where that cannot be read.
+/// the surface holds behind it; the fallback brush stands in where that cannot be read. A system
+/// backdrop hole clears the box instead, so the window's platform material shows there, and the
+/// fallback brush stands in where it cannot.
 /// </summary>
 internal readonly record struct CompositionState(
     bool IsVisible,
@@ -14,9 +16,13 @@ internal readonly record struct CompositionState(
     bool FillsBoundsOpaquely,
     ImageFilter? BackdropFilter = null,
     Brush? BackdropFallback = null,
-    CornerRadius BackdropCornerRadius = default)
+    CornerRadius BackdropCornerRadius = default,
+    bool SystemBackdropHole = false)
 {
-    internal bool HasBackdrop => BackdropFilter != null;
+    internal bool HasBackdrop => BackdropFilter != null || SystemBackdropHole;
+
+    /// <summary>Whether the backdrop reads what the target holds behind the visual.</summary>
+    internal bool ReadsBackdrop => BackdropFilter != null;
 }
 
 /// <summary>

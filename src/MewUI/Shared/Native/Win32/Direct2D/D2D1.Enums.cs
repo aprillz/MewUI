@@ -61,6 +61,13 @@ internal enum D2D1_INTERPOLATION_MODE : uint
     HIGH_QUALITY_CUBIC = 5,
 }
 
+/// <summary>How <c>ID2D1DeviceContext</c> blends primitives with the target.</summary>
+internal enum D2D1_PRIMITIVE_BLEND : uint
+{
+    SOURCE_OVER = 0,
+    COPY = 1,
+}
+
 /// <summary>Composite modes for <c>ID2D1DeviceContext::DrawImage</c>.</summary>
 internal enum D2D1_COMPOSITE_MODE : uint
 {

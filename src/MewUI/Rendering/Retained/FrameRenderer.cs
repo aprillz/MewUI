@@ -124,7 +124,7 @@ internal static class FrameRenderer
         // The backdrop is what stands behind the visual, so it is read before a group of the visual's own
         // opens, and drawn inside it to fade with the visual.
         var backdrop = node.State.HasBackdrop
-            ? BackdropPass.Prepare(context, scene.GroupFactory, node.State, node.Element.Bounds, node, dirtyRect, scene.Statistics)
+            ? BackdropPass.Prepare(context, scene.GroupFactory, node.State, node.Element, node.Element.Bounds, node, dirtyRect, scene.Statistics)
             : default;
         if (alphaScope)
         {
@@ -593,7 +593,7 @@ internal static class FrameRenderer
     /// <summary>Draws the backdrop of a visual whose recording carries its own opacity, faded by that opacity.</summary>
     private static void DrawBakedBackdrop(RenderScene scene, VisualNode node, IGraphicsContext context, Rect? dirtyRect)
     {
-        var backdrop = BackdropPass.Prepare(context, scene.GroupFactory, node.State, node.Element.Bounds, node, dirtyRect, scene.Statistics);
+        var backdrop = BackdropPass.Prepare(context, scene.GroupFactory, node.State, node.Element, node.Element.Bounds, node, dirtyRect, scene.Statistics);
         bool faded = node.State.Opacity < 1;
         context.Save();
         try

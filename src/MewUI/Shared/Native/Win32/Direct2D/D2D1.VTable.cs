@@ -691,6 +691,14 @@ internal static unsafe class D2D1VTable
         fn(dc, imageTarget);
     }
 
+    /// <summary>ID2D1DeviceContext::SetPrimitiveBlend (vtbl 78). Sets how later primitives blend with the target.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void SetPrimitiveBlend(ID2D1DeviceContext* dc, D2D1_PRIMITIVE_BLEND blend)
+    {
+        var fn = (delegate* unmanaged[Stdcall]<ID2D1DeviceContext*, D2D1_PRIMITIVE_BLEND, void>)(dc->lpVtbl[78]);
+        fn(dc, blend);
+    }
+
     /// <summary>ID2D1DeviceContext::GetTarget (vtbl 75). Used to save/restore the previous
     /// target around an effects pass.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -12,7 +12,7 @@ using static Aprillz.MewUI.Rendering.GradientBrushHelper;
 
 namespace Aprillz.MewUI.Rendering.Direct2D;
 
-internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, IGroupOpacityContext, IBoundedOpaqueBackdropContext, ITargetSnapshotContext, ITargetReadScopeContext
+internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, IGroupOpacityContext, IBoundedOpaqueBackdropContext, ITargetSnapshotContext, ITargetReadScopeContext, ITransparentShapeEraseContext
 {
     private const int D2DERR_RECREATE_TARGET = unchecked((int)0x8899000C);
     private const int D2DERR_WRONG_RESOURCE_DOMAIN = unchecked((int)0x88990015);
@@ -666,9 +666,9 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
             var entry = _clipsClosedForRead[index];
             D2D1VTable.SetTransform((ID2D1RenderTarget*)_renderTarget, entry.Transform);
             // What the layer held is on the target now, and a layer that starts as a copy of the target blends
-            // that copy over it once more as it closes. Only ClearType text needs the copy, and only an opaque
-            // target has ClearType, where the second blend changes nothing.
-            PushNativeClip(in entry, startsFromTarget: _clearTypeEnabled);
+            // that copy over it once more as it closes. Only ClearType text needs the copy, and it is drawn only
+            // over opaque pixels, where the second blend changes nothing.
+            PushNativeClip(in entry, startsFromTarget: DrawsClearTypeText);
             _clipStack.Push(entry);
         }
 
@@ -693,6 +693,58 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
         D2D1VTable.PushAxisAlignedClip((ID2D1RenderTarget*)_renderTarget, ToRectF(rect));
         D2D1VTable.Clear((ID2D1RenderTarget*)_renderTarget, color);
         D2D1VTable.PopAxisAlignedClip((ID2D1RenderTarget*)_renderTarget);
+    }
+
+    bool ITransparentShapeEraseContext.TryEraseShape(Rect box, CornerRadius corners)
+    {
+        // A layer blends what it holds over the target as it closes, so cleared pixels in it clear nothing.
+        if (_renderTarget == 0 || _deviceContext == 0 || HasOpenLayer() || box.Width <= 0 || box.Height <= 0)
+        {
+            return false;
+        }
+
+        nint geometry = 0;
+        bool ownsGeometry = false;
+        if (!corners.IsUniform)
+        {
+            var outline = PathGeometry.FromRoundedRect(box, corners.TopLeft, corners.TopRight, corners.BottomRight, corners.BottomLeft);
+            geometry = BuildD2DPathGeometry(outline, FillRule.NonZero, out ownsGeometry);
+            if (geometry == 0)
+            {
+                return false;
+            }
+        }
+
+        nint brush = GetSolidBrush(new Color(0, 0, 0, 0));
+        // Copy writes the transparent colour itself, and where the edge only partly covers a pixel keeps that
+        // share of what was there.
+        D2D1VTable.SetPrimitiveBlend((ID2D1DeviceContext*)_deviceContext, D2D1_PRIMITIVE_BLEND.COPY);
+        try
+        {
+            if (geometry != 0)
+            {
+                D2D1VTable.FillGeometry((ID2D1RenderTarget*)_renderTarget, geometry, brush);
+            }
+            else if (corners.TopLeft > 0)
+            {
+                var rounded = new D2D1_ROUNDED_RECT(ToRectF(box), (float)corners.TopLeft, (float)corners.TopLeft);
+                D2D1VTable.FillRoundedRectangle((ID2D1RenderTarget*)_renderTarget, rounded, brush);
+            }
+            else
+            {
+                D2D1VTable.FillRectangle((ID2D1RenderTarget*)_renderTarget, ToRectF(box), brush);
+            }
+        }
+        finally
+        {
+            D2D1VTable.SetPrimitiveBlend((ID2D1DeviceContext*)_deviceContext, D2D1_PRIMITIVE_BLEND.SOURCE_OVER);
+            if (ownsGeometry)
+            {
+                ComHelpers.Release(geometry);
+            }
+        }
+
+        return true;
     }
 
     public override void DrawPath(PathGeometry path, Color color, double thickness = 1)
@@ -1533,7 +1585,7 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
         }
 
         var entry = new ClipEntry(ClipKind.Layer, ToRectF(rect), NativeTransform(), layer, geometry);
-        PushNativeClip(in entry, startsFromTarget: true);
+        PushNativeClip(in entry, startsFromTarget: DrawsClearTypeText);
         _clipStack.Push(entry);
     }
 
@@ -1566,12 +1618,37 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
         }
 
         var entry = new ClipEntry(ClipKind.Layer, ToRectF(bounds), NativeTransform(), layer, geometry, ownsGeometry);
-        PushNativeClip(in entry, startsFromTarget: true);
+        PushNativeClip(in entry, startsFromTarget: DrawsClearTypeText);
         _clipStack.Push(entry);
     }
 
     private D2D1_MATRIX_3X2_F NativeTransform()
         => new(_transform.M11, _transform.M12, _transform.M21, _transform.M22, _transform.M31, _transform.M32);
+
+    /// <summary>
+    /// Whether text draws with ClearType now: on an opaque target, or inside an opaque backdrop scope, which backs it
+    /// with opaque pixels a second blend leaves unchanged.
+    /// </summary>
+    private bool DrawsClearTypeText
+    {
+        get
+        {
+            if (_clearTypeEnabled)
+            {
+                return true;
+            }
+
+            foreach (nint layer in _opaqueBackdropLayers)
+            {
+                if (layer != 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
 
     /// <summary>
     /// Pushes <paramref name="entry"/> on the target under the current native transform. A layer that

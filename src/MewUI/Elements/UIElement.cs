@@ -370,10 +370,15 @@ public abstract partial class UIElement : Element
     internal virtual CornerRadius BackdropCornerRadius => default;
 
     /// <summary>The filter the backdrop is drawn through now, which a control may derive from more than <see cref="BackdropFilter"/>.</summary>
-    internal virtual Rendering.Filters.ImageFilter? EffectiveBackdropFilter => BackdropFilter;
+    internal virtual Rendering.Filters.ImageFilter? EffectiveBackdropFilter
+        => BackdropFilter ?? (Parent is PopupChrome chrome ? chrome.OverlayFilter : null);
+
+    /// <summary>Whether the element clears its box so that the window's platform material shows there.</summary>
+    internal virtual bool PunchesSystemBackdrop => false;
 
     /// <summary>Whether this element can have a backdrop at all, whatever host it is in at the moment.</summary>
-    internal virtual bool MayDrawBackdrop => BackdropFilter != null;
+    internal virtual bool MayDrawBackdrop
+        => BackdropFilter != null || Parent is PopupChrome { Material: not SystemBackdrop.None };
 
     /// <summary>
     /// Gets or sets whether the element participates in hit testing.
@@ -578,7 +583,7 @@ public abstract partial class UIElement : Element
             // The backdrop is what stands behind the element: read before the element's own group opens,
             // drawn inside it to fade with the element, and kept out of a cached bitmap. A recording pass
             // reads no target; the scene draws the backdrop of what it records when it replays it.
-            var backdrop = EffectiveBackdropFilter != null && context is not Rendering.Retained.RenderDataRecorder
+            var backdrop = (EffectiveBackdropFilter != null || PunchesSystemBackdrop) && context is not Rendering.Retained.RenderDataRecorder
                 ? PrepareBackdrop(context)
                 : default;
 
@@ -635,9 +640,10 @@ public abstract partial class UIElement : Element
             false,
             EffectiveBackdropFilter,
             BackdropFallbackBrush,
-            BackdropCornerRadius);
+            BackdropCornerRadius,
+            SystemBackdropHole: EffectiveBackdropFilter == null && PunchesSystemBackdrop);
         var factory = (FindVisualRoot() as Window)?.GraphicsFactory ?? Application.DefaultGraphicsFactory;
-        return BackdropPass.Prepare(context, factory, state, Bounds, node: null, dirtyRect: null, statistics: null);
+        return BackdropPass.Prepare(context, factory, state, this, Bounds, node: null, dirtyRect: null, statistics: null);
     }
 
     private OpacityGroup BeginOpacityGroup(IGraphicsContext context, double opacity)
@@ -658,7 +664,7 @@ public abstract partial class UIElement : Element
     private static int _backdropElementCount;
     private bool _countedAsBackdrop;
 
-    private protected void NoteBackdropChanged()
+    internal void NoteBackdropChanged()
     {
         bool hasBackdrop = MayDrawBackdrop;
         if (hasBackdrop != _countedAsBackdrop)
@@ -666,6 +672,30 @@ public abstract partial class UIElement : Element
             _countedAsBackdrop = hasBackdrop;
             _backdropElementCount += hasBackdrop ? 1 : -1;
         }
+    }
+
+    // Elements that clear their box for the window's material; while there are none, an opaque control does not look under itself for one.
+    private static int _systemBackdropHoleCount;
+
+    internal static void NoteSystemBackdropHole(bool added) => _systemBackdropHoleCount += added ? 1 : -1;
+
+    /// <summary>Whether an element under this one clears its box for the window's material.</summary>
+    internal bool HasSystemBackdropHoleBelow() => _systemBackdropHoleCount > 0 && AnyHoleUnder(this);
+
+    private static bool AnyHoleUnder(Element element)
+    {
+        if (element is not IVisualTreeHost host)
+        {
+            return false;
+        }
+
+        bool found = false;
+        host.VisitChildren(child =>
+        {
+            found = child is UIElement { IsVisible: true } visual && (visual.PunchesSystemBackdrop || AnyHoleUnder(visual));
+            return !found;
+        });
+        return found;
     }
 
     /// <summary>Whether a visual under this one has a backdrop, which reads the group this one draws into.</summary>
@@ -699,7 +729,7 @@ public abstract partial class UIElement : Element
         // pixels the backend knows, which is what subpixel antialiasing needs on a surface that
         // carries per-pixel alpha (a popup). The scope has to start before OnRender: controls
         // such as ContextMenu and ListBox draw their own text there rather than in a child.
-        if (this is Control control && control.FillsBoundsOpaquely)
+        if (this is Control control && control.OpensOpaqueBackdropScope)
         {
             OpaqueBackdropScope.Begin(context, Bounds);
             try

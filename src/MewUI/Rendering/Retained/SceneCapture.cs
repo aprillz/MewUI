@@ -365,13 +365,16 @@ internal sealed class SceneCapture
     private static CompositionState StateOf(UIElement element, bool isVisible, double opacity)
     {
         var filter = element.EffectiveBackdropFilter;
+        bool hole = filter == null && element.PunchesSystemBackdrop;
+        bool hasBackdrop = filter != null || hole;
         return new CompositionState(
             isVisible,
             opacity,
-            element is Control control && control.FillsBoundsOpaquely,
+            element is Control control && control.OpensOpaqueBackdropScope,
             filter,
-            filter == null ? null : element.BackdropFallbackBrush,
-            filter == null ? default : element.BackdropCornerRadius);
+            hasBackdrop ? element.BackdropFallbackBrush : null,
+            hasBackdrop ? element.BackdropCornerRadius : default,
+            hole);
     }
 
     /// <summary>
