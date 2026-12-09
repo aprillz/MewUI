@@ -127,9 +127,13 @@ internal sealed class ToastPresenter : Control, IVisualTreeHost
                 {
                     int strength = Theme.IsDark ? 128 : 64;
                     double cornerRadius = Content is Control surface ? surface.CornerRadius : 0;
-                    context.DrawBoxShadow(
+                    OuterBoxShadow.Draw(
+                        context,
+                        cb,
+                        cornerRadius,
                         new Rect(cb.X, cb.Y + SHADOW_OFFSET_Y, cb.Width, cb.Height - SHADOW_OFFSET_Y),
-                        cornerRadius, SHADOW_BLUR_RADIUS,
+                        cornerRadius,
+                        SHADOW_BLUR_RADIUS,
                         Color.FromArgb((byte)strength, 0, 0, 0));
                 }
             }
