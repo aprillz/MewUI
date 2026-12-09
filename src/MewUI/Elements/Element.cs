@@ -1204,8 +1204,10 @@ public abstract partial class Element : MewObject
     /// </summary>
     protected virtual Rect GetArrangedBounds(Rect finalRect) => finalRect;
 
-    /// <inheritdoc/>
-    protected override T ResolveInheritedValue<T>(MewProperty<T> property)
+    /// <summary>
+    /// Resolves an inherited property value by walking the parent chain and caches it.
+    /// </summary>
+    internal T ResolveInheritedValue<T>(MewProperty<T> property)
     {
         EnsureInheritedEpoch();
 
