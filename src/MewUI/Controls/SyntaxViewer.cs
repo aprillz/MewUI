@@ -5,7 +5,8 @@ using Aprillz.MewUI.Text;
 namespace Aprillz.MewUI.Controls;
 
 /// <summary>Read-only, virtualized text surface for syntax and diagnostic extensions.</summary>
-public sealed partial class SyntaxViewer : Control, IVisualTreeHost, ITextViewHost, ITextViewLayerDrawing
+[TemplatePart(PART_CONTENT_HOST, typeof(Border), IsRequired = true)]
+public sealed partial class SyntaxViewer : Control, ITextContentAreaOwner, IVisualTreeHost, ITextViewHost, ITextViewLayerDrawing
 {
     static SyntaxViewer() { }
 
@@ -35,6 +36,13 @@ public sealed partial class SyntaxViewer : Control, IVisualTreeHost, ITextViewHo
         MewProperty<Color>.Register<SyntaxViewer>(nameof(SelectionBackground), default,
             MewPropertyOptions.AffectsRender);
 
+    /// <summary>Name of the required template part that hosts the text and scroll bars.</summary>
+    public const string PART_CONTENT_HOST = "PART_ContentHost";
+
+    private TextContentArea? _textArea;
+
+    internal override Element? TemplateLayoutArea => _textArea;
+    private Border? _contentHost;
     private StringTextDocument _document = new(string.Empty);
     private TextViewLayout? _view;
     private IGraphicsFactory? _viewFactory;
@@ -179,7 +187,66 @@ public sealed partial class SyntaxViewer : Control, IVisualTreeHost, ITextViewHo
         RebuildView();
     }
 
+    protected override void OnApplyTemplate()
+    {
+        base.OnApplyTemplate();
+
+        _contentHost = GetRequiredTemplateChild<Border>(PART_CONTENT_HOST);
+        _textArea = new TextContentArea(this);
+        MoveTextChildrenTo(_textArea);
+        _contentHost.Child = _textArea;
+    }
+
+    protected override void OnTemplateDetached()
+    {
+        base.OnTemplateDetached();
+        if (_contentHost == null || _textArea == null)
+        {
+            return;
+        }
+
+        MoveTextChildrenTo(null);
+        if (ReferenceEquals(_contentHost.Child, _textArea))
+        {
+            _contentHost.Child = null;
+        }
+
+        _textArea = null;
+        _contentHost = null;
+        MoveTextChildrenTo(this);
+        InvalidateMeasure();
+    }
+
+    private void MoveTextChildrenTo(Element? parent)
+    {
+        foreach (var visual in _layerVisuals)
+        {
+            visual.Parent = parent;
+        }
+
+        _verticalScrollBar.Parent = parent;
+        _horizontalScrollBar.Parent = parent;
+    }
+
+    // The box the scroll bars lie along: the control, or the content host's area under a template.
+    private Rect ScrollBarFrame => _textArea != null ? _textArea.Bounds : Bounds;
+
     protected override Size MeasureContent(Size availableSize)
+        => IsTemplateApplied ? base.MeasureContent(availableSize) : MeasureText(availableSize);
+
+    Size ITextContentAreaOwner.MeasureTextArea(Size availableSize) => MeasureText(availableSize);
+
+    void ITextContentAreaOwner.ArrangeTextArea(Rect bounds) => ArrangeText();
+
+    void ITextContentAreaOwner.RenderTextArea(IGraphicsContext context) => _contentBounds = GetContentBounds();
+
+    UIElement? ITextContentAreaOwner.HitTestTextArea(Point point) => HitTestText(point);
+
+    bool ITextContentAreaOwner.VisitTextAreaChildren(Func<Element, bool> visitor) => VisitTextChildren(visitor);
+
+    ChildClip? ITextContentAreaOwner.GetTextAreaChildClip(UIElement child) => GetTextChildClip(child);
+
+    private Size MeasureText(Size availableSize)
     {
         double width = double.IsPositiveInfinity(availableSize.Width) ? 320 : availableSize.Width;
         double lineHeight = Math.Max(16, FontSize * 1.4);
@@ -192,6 +259,14 @@ public sealed partial class SyntaxViewer : Control, IVisualTreeHost, ITextViewHo
     protected override void ArrangeContent(Rect bounds)
     {
         base.ArrangeContent(bounds);
+        if (!IsTemplateApplied)
+        {
+            ArrangeText();
+        }
+    }
+
+    private void ArrangeText()
+    {
         _contentBounds = GetContentBounds();
         UpdateViewport();
         ArrangeScrollBars();
@@ -208,6 +283,12 @@ public sealed partial class SyntaxViewer : Control, IVisualTreeHost, ITextViewHo
 
     protected override void OnRender(IGraphicsContext context)
     {
+        // A template owns the chrome.
+        if (IsTemplateApplied)
+        {
+            return;
+        }
+
         DrawBackgroundAndBorder(
             context,
             GetSnappedBorderBounds(Bounds),
@@ -232,14 +313,28 @@ public sealed partial class SyntaxViewer : Control, IVisualTreeHost, ITextViewHo
 
     /// <summary>The layer visuals draw under the text clip; the scroll bars lie over the frame unclipped.</summary>
     protected override ChildClip? GetChildClip(UIElement child)
+        => IsTemplateApplied ? base.GetChildClip(child) : GetTextChildClip(child);
+
+    private ChildClip? GetTextChildClip(UIElement child)
         => child is TextViewLayerVisual ? new ChildClip(GetTextClip()) : null;
 
     protected override UIElement? OnHitTest(Point point)
     {
+        if (IsTemplateApplied)
+        {
+            return base.OnHitTest(point);
+        }
+
         if (!IsVisible || !IsHitTestVisible || !IsEffectivelyEnabled)
         {
             return null;
         }
+
+        return HitTestText(point);
+    }
+
+    private UIElement? HitTestText(Point point)
+    {
         if (_verticalScrollBar.IsVisible && _verticalScrollBar.Bounds.Contains(point))
         {
             return _verticalScrollBar;
@@ -248,7 +343,7 @@ public sealed partial class SyntaxViewer : Control, IVisualTreeHost, ITextViewHo
         {
             return _horizontalScrollBar;
         }
-        return Bounds.Contains(point) ? this : null;
+        return ScrollBarFrame.Contains(point) ? this : null;
     }
 
     private void EnsureView()
@@ -468,7 +563,8 @@ public sealed partial class SyntaxViewer : Control, IVisualTreeHost, ITextViewHo
         UpdateScrollBarRanges();
         if (vertical)
         {
-            _verticalScrollBar.Arrange(new Rect(Bounds.Right - thickness, Bounds.Y, thickness, Bounds.Height));
+            var frame = ScrollBarFrame;
+            _verticalScrollBar.Arrange(new Rect(frame.Right - thickness, frame.Y, thickness, frame.Height));
         }
         else
         {
@@ -477,7 +573,8 @@ public sealed partial class SyntaxViewer : Control, IVisualTreeHost, ITextViewHo
 
         if (horizontal)
         {
-            _horizontalScrollBar.Arrange(new Rect(Bounds.X, Bounds.Bottom - thickness, Bounds.Width, thickness));
+            var frame = ScrollBarFrame;
+            _horizontalScrollBar.Arrange(new Rect(frame.X, frame.Bottom - thickness, frame.Width, thickness));
         }
         else
         {
@@ -583,10 +680,10 @@ public sealed partial class SyntaxViewer : Control, IVisualTreeHost, ITextViewHo
 
     private Rect GetContentBounds()
     {
-        double border = GetBorderVisualInset();
-        return LayoutRounding.SnapViewportRectToPixels(
-            GetSnappedBorderBounds(Bounds).Deflate(new Thickness(border)).Deflate(Padding),
-            GetDpi() / 96.0);
+        var frame = _textArea != null
+            ? _textArea.Bounds
+            : GetSnappedBorderBounds(Bounds).Deflate(new Thickness(GetBorderVisualInset()));
+        return LayoutRounding.SnapViewportRectToPixels(frame.Deflate(Padding), GetDpi() / 96.0);
     }
 
     private Point GetLineOrigin(TextLineLayout line)
@@ -858,5 +955,8 @@ public sealed partial class SyntaxViewer : Control, IVisualTreeHost, ITextViewHo
     }
 
     bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor)
+        => TemplateVisualRoot is Element root ? visitor(root) : VisitTextChildren(visitor);
+
+    private bool VisitTextChildren(Func<Element, bool> visitor)
         => TextViewLayerVisuals.Visit(_layerVisuals, visitor) && visitor(_verticalScrollBar) && visitor(_horizontalScrollBar);
 }

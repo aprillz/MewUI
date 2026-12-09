@@ -39,7 +39,9 @@ public partial class Label : Control, IVisualTreeHost
 
     public Label()
     {
-        _accessText = new() { Parent = this };
+        _accessText = new();
+        RecordTemplatedParent(_accessText, this);
+        _accessText.Parent = this;
     }
 
     /// <summary>
@@ -118,7 +120,7 @@ public partial class Label : Control, IVisualTreeHost
 
     protected override Size MeasureContent(Size availableSize)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return base.MeasureContent(availableSize);
         }
@@ -139,7 +141,7 @@ public partial class Label : Control, IVisualTreeHost
     {
         base.ArrangeContent(bounds);
 
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return;
         }

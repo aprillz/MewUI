@@ -83,7 +83,9 @@ public static class ControlExtensions
     /// <returns>The element for chaining.</returns>
     public static T ToolTip<T>(this T element, string? text) where T : FrameworkElement
     {
-        element.ToolTip = string.IsNullOrEmpty(text) ? null : new TextBlock { Text = text };
+        element.ToolTip = string.IsNullOrEmpty(text)
+            ? null
+            : FrameworkElement.Owned(new TextBlock { Text = text }, element);
         return element;
     }
 
@@ -267,12 +269,12 @@ public static class ControlExtensions
         {
             var at = new AccessText().SemiBold();
             at.RawText = text ?? string.Empty;
-            control.Header = at;
+            control.Header = FrameworkElement.Owned(at, control);
         }
         else
         {
-            control.Header = new TextBlock().SemiBold()
-                .Text(text ?? string.Empty);
+            control.Header = FrameworkElement.Owned(new TextBlock().SemiBold()
+                .Text(text ?? string.Empty), control);
         }
         return control;
     }
@@ -539,18 +541,18 @@ public static class ControlExtensions
                 VerticalTextAlignment = MewUI.TextAlignment.Center,
             };
             at.RawText = text;
-            button.Content = at;
+            button.Content = FrameworkElement.Owned(at, button);
         }
         else
         {
-            button.Content = new TextBlock
+            button.Content = FrameworkElement.Owned(new TextBlock
             {
                 Text = text,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 TextAlignment = MewUI.TextAlignment.Center,
                 VerticalTextAlignment = MewUI.TextAlignment.Center,
-            };
+            }, button);
         }
         return button;
     }
@@ -574,7 +576,7 @@ public static class ControlExtensions
                 VerticalTextAlignment = MewUI.TextAlignment.Center,
             };
             at.SetBinding(AccessText.RawTextProperty, source, BindingMode.OneWay);
-            button.Content = at;
+            button.Content = FrameworkElement.Owned(at, button);
         }
         else
         {
@@ -586,7 +588,7 @@ public static class ControlExtensions
                 VerticalTextAlignment = MewUI.TextAlignment.Center,
             };
             tb.SetBinding(TextBlock.TextProperty, source, BindingMode.OneWay);
-            button.Content = tb;
+            button.Content = FrameworkElement.Owned(tb, button);
         }
         return button;
     }
@@ -612,7 +614,7 @@ public static class ControlExtensions
                 VerticalTextAlignment = MewUI.TextAlignment.Center,
             };
             at.SetBinding(AccessText.RawTextProperty, source, v => convert(v) ?? string.Empty);
-            button.Content = at;
+            button.Content = FrameworkElement.Owned(at, button);
         }
         else
         {
@@ -624,7 +626,7 @@ public static class ControlExtensions
                 VerticalTextAlignment = MewUI.TextAlignment.Center,
             };
             tb.SetBinding(TextBlock.TextProperty, source, v => convert(v) ?? string.Empty);
-            button.Content = tb;
+            button.Content = FrameworkElement.Owned(tb, button);
         }
         return button;
     }
@@ -866,11 +868,11 @@ public static class ControlExtensions
         {
             var at = new AccessText();
             at.RawText = text;
-            control.Content = at;
+            control.Content = FrameworkElement.Owned(at, control);
         }
         else
         {
-            control.Content = new TextBlock { Text = text };
+            control.Content = FrameworkElement.Owned(new TextBlock { Text = text }, control);
         }
         return control;
     }
@@ -890,13 +892,13 @@ public static class ControlExtensions
         {
             var at = new AccessText();
             at.SetBinding(AccessText.RawTextProperty, source, BindingMode.OneWay);
-            control.Content = at;
+            control.Content = FrameworkElement.Owned(at, control);
         }
         else
         {
             var tb = new TextBlock();
             tb.SetBinding(TextBlock.TextProperty, source, BindingMode.OneWay);
-            control.Content = tb;
+            control.Content = FrameworkElement.Owned(tb, control);
         }
         return control;
     }
@@ -918,13 +920,13 @@ public static class ControlExtensions
         {
             var at = new AccessText();
             at.SetBinding(AccessText.RawTextProperty, source, v => convert(v) ?? string.Empty);
-            control.Content = at;
+            control.Content = FrameworkElement.Owned(at, control);
         }
         else
         {
             var tb = new TextBlock();
             tb.SetBinding(TextBlock.TextProperty, source, v => convert(v) ?? string.Empty);
-            control.Content = tb;
+            control.Content = FrameworkElement.Owned(tb, control);
         }
         return control;
     }
@@ -947,11 +949,11 @@ public static class ControlExtensions
         {
             var at = new AccessText();
             at.RawText = text;
-            checkBox.Content = at;
+            checkBox.Content = FrameworkElement.Owned(at, checkBox);
         }
         else
         {
-            checkBox.Content = new TextBlock { Text = text };
+            checkBox.Content = FrameworkElement.Owned(new TextBlock { Text = text }, checkBox);
         }
         return checkBox;
     }
@@ -970,13 +972,13 @@ public static class ControlExtensions
         {
             var at = new AccessText();
             at.SetBinding(AccessText.RawTextProperty, source, BindingMode.OneWay);
-            checkBox.Content = at;
+            checkBox.Content = FrameworkElement.Owned(at, checkBox);
         }
         else
         {
             var tb = new TextBlock();
             tb.SetBinding(TextBlock.TextProperty, source, BindingMode.OneWay);
-            checkBox.Content = tb;
+            checkBox.Content = FrameworkElement.Owned(tb, checkBox);
         }
         return checkBox;
     }
@@ -997,13 +999,13 @@ public static class ControlExtensions
         {
             var at = new AccessText();
             at.SetBinding(AccessText.RawTextProperty, source, v => convert(v) ?? string.Empty);
-            checkBox.Content = at;
+            checkBox.Content = FrameworkElement.Owned(at, checkBox);
         }
         else
         {
             var tb = new TextBlock();
             tb.SetBinding(TextBlock.TextProperty, source, v => convert(v) ?? string.Empty);
-            checkBox.Content = tb;
+            checkBox.Content = FrameworkElement.Owned(tb, checkBox);
         }
         return checkBox;
     }
@@ -1257,18 +1259,18 @@ public static class ControlExtensions
                 VerticalTextAlignment = MewUI.TextAlignment.Center,
             };
             at.RawText = text;
-            toggleButton.Content = at;
+            toggleButton.Content = FrameworkElement.Owned(at, toggleButton);
         }
         else
         {
-            toggleButton.Content = new TextBlock
+            toggleButton.Content = FrameworkElement.Owned(new TextBlock
             {
                 Text = text,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 TextAlignment = MewUI.TextAlignment.Center,
                 VerticalTextAlignment = MewUI.TextAlignment.Center,
-            };
+            }, toggleButton);
         }
         return toggleButton;
     }
@@ -1293,7 +1295,7 @@ public static class ControlExtensions
                 VerticalTextAlignment = MewUI.TextAlignment.Center,
             };
             at.SetBinding(AccessText.RawTextProperty, source, BindingMode.OneWay);
-            toggleButton.Content = at;
+            toggleButton.Content = FrameworkElement.Owned(at, toggleButton);
         }
         else
         {
@@ -1305,7 +1307,7 @@ public static class ControlExtensions
                 VerticalTextAlignment = MewUI.TextAlignment.Center,
             };
             tb.SetBinding(TextBlock.TextProperty, source, BindingMode.OneWay);
-            toggleButton.Content = tb;
+            toggleButton.Content = FrameworkElement.Owned(tb, toggleButton);
         }
         return toggleButton;
     }
@@ -1333,7 +1335,7 @@ public static class ControlExtensions
                 VerticalTextAlignment = MewUI.TextAlignment.Center,
             };
             at.SetBinding(AccessText.RawTextProperty, source, v => convert(v) ?? string.Empty);
-            toggleButton.Content = at;
+            toggleButton.Content = FrameworkElement.Owned(at, toggleButton);
         }
         else
         {
@@ -1345,7 +1347,7 @@ public static class ControlExtensions
                 VerticalTextAlignment = MewUI.TextAlignment.Center,
             };
             tb.SetBinding(TextBlock.TextProperty, source, v => convert(v) ?? string.Empty);
-            toggleButton.Content = tb;
+            toggleButton.Content = FrameworkElement.Owned(tb, toggleButton);
         }
         return toggleButton;
     }
@@ -1608,12 +1610,12 @@ public static class ControlExtensions
     #region SegmentedControl
 
     /// <summary>
-    /// Sets <see cref="SegmentedBase.ItemsSource"/> to a view over the strings, one segment each.
+    /// Sets <see cref="SelectingItemsControl.ItemsSource"/> to a view over the strings, one segment each.
     /// </summary>
     /// <param name="control">Target segmented control.</param>
     /// <param name="items">Segment labels.</param>
     /// <returns>The control for chaining.</returns>
-    public static TSelf Items<TSelf>(this TSelf control, params string[] items) where TSelf : SegmentedBase
+    public static SegmentedControl Items(this SegmentedControl control, params string[] items)
     {
         ArgumentNullException.ThrowIfNull(control);
         control.ItemsSource = ItemsView.Create(items ?? Array.Empty<string>());
@@ -1621,17 +1623,16 @@ public static class ControlExtensions
     }
 
     /// <summary>
-    /// Sets <see cref="SegmentedBase.ItemsSource"/> to a view over the items, one segment each,
+    /// Sets <see cref="SelectingItemsControl.ItemsSource"/> to a view over the items, one segment each,
     /// with an optional text selector.
     /// </summary>
-    /// <typeparam name="TSelf">Control type.</typeparam>
     /// <typeparam name="T">Item type.</typeparam>
     /// <param name="control">Target segmented control.</param>
     /// <param name="items">Items collection.</param>
     /// <param name="textSelector">Optional text of an item; without one the item's <c>ToString()</c> is used.</param>
     /// <param name="keySelector">Optional key selector to stabilize selection when items change.</param>
     /// <returns>The control for chaining.</returns>
-    public static TSelf Items<TSelf, T>(this TSelf control, IReadOnlyList<T> items, Func<T, string>? textSelector = null, Func<T, object?>? keySelector = null) where TSelf : SegmentedBase
+    public static SegmentedControl Items<T>(this SegmentedControl control, IReadOnlyList<T> items, Func<T, string>? textSelector = null, Func<T, object?>? keySelector = null)
     {
         ArgumentNullException.ThrowIfNull(control);
         control.ItemsSource = items == null ? ItemsView.EmptySelectable : ItemsView.Create(items, textSelector, keySelector);
@@ -1644,7 +1645,7 @@ public static class ControlExtensions
     /// <param name="control">Target segmented control.</param>
     /// <param name="itemsSource">Items source.</param>
     /// <returns>The control for chaining.</returns>
-    public static TSelf ItemsSource<TSelf>(this TSelf control, ISelectableItemsView itemsSource) where TSelf : SegmentedBase
+    public static SegmentedControl ItemsSource(this SegmentedControl control, ISelectableItemsView itemsSource)
     {
         ArgumentNullException.ThrowIfNull(control);
         control.ItemsSource = itemsSource ?? ItemsView.EmptySelectable;
@@ -1657,7 +1658,7 @@ public static class ControlExtensions
     /// <param name="control">Target segmented control.</param>
     /// <param name="template">Segment template.</param>
     /// <returns>The control for chaining.</returns>
-    public static TSelf ItemTemplate<TSelf>(this TSelf control, IDataTemplate template) where TSelf : SegmentedBase
+    public static SegmentedControl ItemTemplate(this SegmentedControl control, IDataTemplate template)
     {
         ArgumentNullException.ThrowIfNull(control);
         ArgumentNullException.ThrowIfNull(template);
@@ -1683,59 +1684,89 @@ public static class ControlExtensions
         => ItemTemplate(control, new DelegateTemplate<TItem>(build, bind, unbind));
 
     /// <summary>
-    /// Configures each segment container after its content is bound. The callback receives the
-    /// container, the item, and its index; use it to set or bind any container property (enabled
-    /// state, tooltip, etc.). Applied on every rebuild.
+    /// Configures each segment's container after its content is bound: its enabled state, tooltip or width.
+    /// What the callback writes is put back before the container takes another item.
     /// </summary>
     /// <typeparam name="T">Item type.</typeparam>
     /// <param name="control">Target segmented control.</param>
     /// <param name="prepare">Container configuration callback.</param>
     /// <returns>The control for chaining.</returns>
-    public static SegmentedControl PrepareContainer<T>(this SegmentedControl control, Action<SegmentButton, T, int> prepare)
+    public static SegmentedControl PrepareContainer<T>(this SegmentedControl control, PrepareContainerHandler<ItemContainer, T> prepare)
     {
         ArgumentNullException.ThrowIfNull(control);
         ArgumentNullException.ThrowIfNull(prepare);
 
-        control.SetPrepareContainer((container, item, index) => prepare(container, (T)item!, index));
+        control.SetPrepareContainer((container, item, index, context) => prepare(container, (T)item!, index, context));
         return control;
     }
 
     /// <summary>
-    /// Sets the segment template for a <see cref="ButtonGroup"/> using delegate-based templating.
+    /// Sets <see cref="ItemsControl.ItemsSource"/> to a view over the strings, one button each.
+    /// </summary>
+    /// <param name="control">Target button group.</param>
+    /// <param name="items">Button labels.</param>
+    /// <returns>The control for chaining.</returns>
+    public static ButtonGroup Items(this ButtonGroup control, params string[] items)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        control.ItemsSource = ItemsView.Create(items ?? Array.Empty<string>());
+        return control;
+    }
+
+    /// <summary>
+    /// Sets <see cref="ItemsControl.ItemsSource"/> to a view over the items, one button each, with an optional
+    /// text selector.
+    /// </summary>
+    /// <typeparam name="T">Item type.</typeparam>
+    /// <param name="control">Target button group.</param>
+    /// <param name="items">Items collection.</param>
+    /// <param name="textSelector">Optional text of an item; without one the item's <c>ToString()</c> is used.</param>
+    /// <param name="keySelector">Optional key selector that keeps a button with its item when the items change.</param>
+    /// <returns>The control for chaining.</returns>
+    public static ButtonGroup Items<T>(this ButtonGroup control, IReadOnlyList<T> items, Func<T, string>? textSelector = null, Func<T, object?>? keySelector = null)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        control.ItemsSource = items == null ? ItemsView.EmptySelectable : ItemsView.Create(items, textSelector, keySelector);
+        return control;
+    }
+
+    /// <summary>
+    /// Sets the items source.
+    /// </summary>
+    /// <param name="control">Target button group.</param>
+    /// <param name="itemsSource">Items source.</param>
+    /// <returns>The control for chaining.</returns>
+    public static ButtonGroup ItemsSource(this ButtonGroup control, IItemsView itemsSource)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        control.ItemsSource = itemsSource ?? ItemsView.EmptySelectable;
+        return control;
+    }
+
+    /// <summary>
+    /// Sets the template that builds the button of each item.
+    /// </summary>
+    /// <param name="control">Target button group.</param>
+    /// <param name="template">Button template.</param>
+    /// <returns>The control for chaining.</returns>
+    public static ButtonGroup ItemTemplate(this ButtonGroup control, IDataTemplate template)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(template);
+
+        control.ItemTemplate = template;
+        return control;
+    }
+
+    /// <summary>
+    /// Sets the template that builds the button of each item, using delegate-based templating.
     /// </summary>
     public static ButtonGroup ItemTemplate<TItem>(
         this ButtonGroup control,
         Func<TemplateContext, FrameworkElement> build,
         Action<FrameworkElement, TItem, int, TemplateContext> bind,
         Action<FrameworkElement, TItem, int, TemplateContext>? unbind = null)
-    {
-        control.ItemTemplate = new DelegateTemplate<TItem>(build, bind, unbind);
-        return control;
-    }
-
-    /// <summary>
-    /// Configures each <see cref="ButtonGroup"/> segment container after its content is bound. Use it
-    /// to assign <see cref="CommandSourceControl.Command"/>, subscribe to <see cref="SegmentButton.Click"/>,
-    /// or configure <see cref="SegmentButton.IsCheckable"/> / <see cref="SegmentButton.IsChecked"/>
-    /// (independent toggle), enabled state, or tooltip.
-    /// </summary>
-    public static ButtonGroup PrepareContainer<T>(this ButtonGroup control, Action<SegmentButton, T, int> prepare)
-    {
-        ArgumentNullException.ThrowIfNull(control);
-        ArgumentNullException.ThrowIfNull(prepare);
-
-        control.SetPrepareContainer((container, item, index) => prepare(container, (T)item!, index));
-        return control;
-    }
-
-    /// <summary>Binds the semantic command invoked by a segment button.</summary>
-    public static SegmentButton BindCommand(this SegmentButton button, ObservableValue<Command?> source)
-    {
-        ArgumentNullException.ThrowIfNull(button);
-        ArgumentNullException.ThrowIfNull(source);
-        button.SetBinding(SegmentButton.CommandProperty, source, BindingMode.OneWay);
-        return button;
-    }
+        => ItemTemplate(control, new DelegateTemplate<TItem>(build, bind, unbind));
 
     /// <summary>
     /// Binds the selected index to an observable value.
@@ -2770,6 +2801,8 @@ public static class ControlExtensions
         {
             tab.Header = new TextBlock { Text = text };
         }
+
+        tab.HeaderIsText = true;
         tab.HeaderText = text;
         return tab;
     }

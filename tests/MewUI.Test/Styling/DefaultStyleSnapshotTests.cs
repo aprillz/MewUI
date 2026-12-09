@@ -95,25 +95,38 @@ public sealed class DefaultStyleSnapshotTests
             Collect(style.BasedOn, state, theme, values);
         }
 
-        Apply(style.Setters, theme, values);
+        Apply(style.Setters, theme, values, condition: string.Empty);
         foreach (var trigger in style.Triggers)
         {
             if (trigger.Matches(state))
             {
-                Apply(trigger.Setters, theme, values);
+                // A trigger that also compares a property is recorded beside the values it would replace.
+                string condition = string.Concat(trigger.Conditions.Select(static condition =>
+                    $" when {condition.Property.Name}={Describe(condition.Value)}"));
+                Apply(trigger.Setters, theme, values, condition);
             }
         }
     }
 
-    private static void Apply(IReadOnlyList<SetterBase> setters, Theme theme, SortedDictionary<string, string> values)
+    private static void Apply(
+        IReadOnlyList<SetterBase> setters,
+        Theme theme,
+        SortedDictionary<string, string> values,
+        string condition)
     {
         foreach (var declaration in setters)
         {
             // The system chooses the font and the accent, so only their presence is kept.
-            string name = declaration.Property.Name;
+            string property = declaration.Property.Name;
+            string name = property + condition;
             if (declaration is Setter setter)
             {
-                values[name] = name.StartsWith("Font", StringComparison.Ordinal)
+                if (setter.TargetName != null)
+                {
+                    name = setter.TargetName + "." + name;
+                }
+
+                values[name] = property.StartsWith("Font", StringComparison.Ordinal)
                     ? "set"
                     : Describe(setter.ResolveValue(theme));
             }

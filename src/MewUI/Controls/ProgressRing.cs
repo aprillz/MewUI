@@ -86,7 +86,7 @@ public sealed partial class ProgressRing : RangeBase
 
     protected override Size MeasureContent(Size availableSize)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return base.MeasureContent(availableSize);
         }
@@ -98,7 +98,7 @@ public sealed partial class ProgressRing : RangeBase
     protected override void OnRender(IGraphicsContext context)
     {
         // A template owns the control's entire visuals; the ring would draw over it.
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return;
         }

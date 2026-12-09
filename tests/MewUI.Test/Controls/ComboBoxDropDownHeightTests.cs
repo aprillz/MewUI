@@ -33,7 +33,7 @@ public sealed class ComboBoxDropDownHeightTests
         Application.DefaultGraphicsFactory = factory;
         try
         {
-            AssertNoScrollBar(dpi);
+            AssertNoScrollBar(dpi, popupHostChrome: false);
         }
         finally
         {
@@ -41,11 +41,48 @@ public sealed class ComboBoxDropDownHeightTests
         }
     }
 
-    private static void AssertNoScrollBar(uint dpi)
+    [TestMethod]
+    [DataRow(96u)]
+    [DataRow(120u)]
+    [DataRow(144u)]
+    public void AShortDropDown_InAPaddedPopupHost_ShowsEveryItemWithoutAScrollBar(uint dpi)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("GDI backend is Windows-only.");
+            return;
+        }
+
+        var previousFactory = Application.DefaultGraphicsFactory;
+        using var factory = new GdiGraphicsFactory();
+        Application.DefaultGraphicsFactory = factory;
+        try
+        {
+            AssertNoScrollBar(dpi, popupHostChrome: true);
+        }
+        finally
+        {
+            Application.DefaultGraphicsFactory = previousFactory;
+        }
+    }
+
+    private static void AssertNoScrollBar(uint dpi, bool popupHostChrome)
     {
         var window = HeadlessWindow.Create(400, 300);
         window.SetDpi(dpi);
         var combo = new ComboBox { Width = 160 }.Items(["Alpha", "Beta"]);
+        if (popupHostChrome)
+        {
+            combo.Template = new DelegateControlTemplate<ComboBox>(static (_, ctx) =>
+            {
+                var popupHost = new Border { BorderThickness = 1, Padding = new Thickness(6) };
+                ctx.Register(PopupOwnerBase.PART_POPUP_HOST, popupHost);
+                var popup = new Popup { Placement = PopupAnchorSide.Below, Content = popupHost };
+                ctx.Register(PopupOwnerBase.PART_POPUP, popup);
+                return new Grid().Children(new ContentPresenter(), popup);
+            });
+        }
+
         window.Content = new StackPanel().Children(combo);
         window.PerformLayout();
 

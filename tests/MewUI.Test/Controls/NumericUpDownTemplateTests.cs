@@ -137,7 +137,7 @@ public sealed class NumericUpDownTemplateTests
         nud.Template = null;
         window.PerformLayout();
 
-        Assert.IsFalse(nud.HasTemplateInstance, "an explicit local null hides the style-supplied default template too");
+        Assert.IsFalse(nud.IsTemplateApplied, "an explicit local null hides the style-supplied default template too");
         Assert.AreNotEqual(130, nud.DesiredSize.Width, "with no template at all, the control has nothing to measure");
     }
 
@@ -155,7 +155,7 @@ public sealed class NumericUpDownTemplateTests
         window.Content = nud;
         window.PerformLayout();
 
-        Assert.IsTrue(nud.HasTemplateInstance, "the default style supplies a Template setter, so every NumericUpDown builds a template instance");
+        Assert.IsTrue(nud.IsTemplateApplied, "the default style supplies a Template setter, so every NumericUpDown builds a template instance");
     }
 
     [TestMethod]
@@ -236,7 +236,8 @@ public sealed class NumericUpDownTemplateTests
         TextBox? capturedPart = null;
         var template = new DelegateControlTemplate<NumericUpDown>((owner, ctx) =>
         {
-            var textBox = new TextBox { IsVisible = false };
+            // No IsVisible on the part itself: a value set on a part wins over the binding.
+            var textBox = new TextBox();
             ctx.Register(NumericUpDown.PART_TEXT_BOX, textBox);
             ctx.Bind(textBox, TextBox.IsVisibleProperty, NumericUpDown.IsEditingProperty);
             capturedPart = textBox;
@@ -248,7 +249,7 @@ public sealed class NumericUpDownTemplateTests
         window.Content = nud;
         window.PerformLayout();
 
-        Assert.IsFalse(capturedPart!.IsVisible, "hidden until editing starts, as authored by the template");
+        Assert.IsFalse(capturedPart!.IsVisible, "hidden until editing starts");
 
         nud.BeginEdit();
 

@@ -7,12 +7,22 @@ namespace Aprillz.MewUI.Controls;
 /// A scrollable grid of rows with typed columns: column headers, resizing, sorting and row
 /// selection over an <see cref="ItemsView{T}"/>.
 /// </summary>
+[TemplatePart(PART_ITEMS_HOST, typeof(Border), IsRequired = true)]
 public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtualizedTabNavigationHost, ISelector, IIndexedSelector, IMultiSelector
 {
     static GridView() { }
 
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<GridView>(DefaultStyles.CreateGridViewStyle);
+
+    /// <summary>
+    /// The host part of a template: a <see cref="Border"/> the control puts its header row and scrolling rows into.
+    /// They are the control's own working elements, so a template without this part cannot show the grid.
+    /// </summary>
+    public const string PART_ITEMS_HOST = "PART_ItemsHost";
+
+    private GridArea? _gridArea;
+    private Border? _itemsHost;
 
     public static readonly MewProperty<bool> ZebraStripingProperty =
         MewProperty<bool>.Register<GridView>(nameof(ZebraStriping), true, MewPropertyOptions.AffectsRender,
@@ -89,7 +99,9 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
         ScrollHost.Padding = Theme.Metrics.ItemsContainerPadding;
         ScrollHost.CornerRadius = 0;
 
-        _header = new HeaderRow(this) { Parent = this };
+        _header = new HeaderRow(this);
+        RecordTemplatedParent(_header, this);
+        _header.Parent = this;
 
         _columns = new GridViewColumnCollection(this);
         _rowTemplate = CreateRowTemplate();
@@ -114,6 +126,7 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
         };
         _core.SortChanged += change =>
         {
+            _header.UpdateSortState();
             _header.InvalidateMeasure();
             _header.InvalidateVisual();
             SortChanged?.Invoke(change);
@@ -781,9 +794,19 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
         contentBounds = default;
         headerHeight = 0;
 
-        var bounds = GetSnappedBorderBounds(new Rect(0, 0, Bounds.Width, Bounds.Height));
         var dpiScale = GetDpi() / 96.0;
-        var innerBounds = bounds.Deflate(new Thickness(GetBorderVisualInset()));
+        Rect innerBounds;
+        if (_gridArea != null)
+        {
+            var area = _gridArea.Bounds;
+            innerBounds = new Rect(area.X - Bounds.X, area.Y - Bounds.Y, area.Width, area.Height);
+        }
+        else
+        {
+            var bounds = GetSnappedBorderBounds(new Rect(0, 0, Bounds.Width, Bounds.Height));
+            innerBounds = bounds.Deflate(new Thickness(GetBorderVisualInset()));
+        }
+
         var viewportBounds = innerBounds;
         // Viewport/clip rect should not shrink due to edge rounding; snap outward.
         contentBounds = LayoutRounding.SnapViewportRectToPixels(viewportBounds.Deflate(Padding), dpiScale);
@@ -865,10 +888,85 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
 
     // Drawing order: the scroll viewer is painted over the header row.
     protected override bool VisitScrollChildren(Func<Element, bool> visitor)
-        => visitor(_header) && visitor(ScrollHost);
+    {
+        if (_gridArea != null && TemplateVisualRoot is Element root)
+        {
+            return visitor(root);
+        }
+
+        return visitor(_header) && visitor(ScrollHost);
+    }
+
+    private protected override Element? TemplateItemsArea => _gridArea;
+
+    protected override void OnApplyTemplate()
+    {
+        base.OnApplyTemplate();
+
+        _itemsHost = GetRequiredTemplateChild<Border>(PART_ITEMS_HOST);
+        _header.Parent = null;
+        ScrollHost.Parent = null;
+        _gridArea = new GridArea(this);
+        _itemsHost.Child = _gridArea;
+    }
+
+    protected override void OnTemplateDetached()
+    {
+        base.OnTemplateDetached();
+        if (_itemsHost == null || _gridArea == null)
+        {
+            return;
+        }
+
+        _gridArea.Release();
+        if (ReferenceEquals(_itemsHost.Child, _gridArea))
+        {
+            _itemsHost.Child = null;
+        }
+
+        _gridArea = null;
+        _itemsHost = null;
+        _header.Parent = this;
+        ScrollHost.Parent = this;
+        InvalidateMeasure();
+    }
+
+    /// <summary>Holds the header row and the scroll viewer in the host part, laying them out as the control does without a template.</summary>
+    private sealed class GridArea : FrameworkElement, IVisualTreeHost
+    {
+        private readonly GridView _owner;
+
+        public GridArea(GridView owner)
+        {
+            _owner = owner;
+            owner._header.Parent = this;
+            owner.ScrollHost.Parent = this;
+        }
+
+        public void Release()
+        {
+            _owner._header.Parent = null;
+            _owner.ScrollHost.Parent = null;
+        }
+
+        protected override Size MeasureContent(Size availableSize) => _owner.MeasureGrid(availableSize, 0);
+
+        protected override void ArrangeContent(Rect bounds) => _owner.ArrangeGrid(bounds);
+
+        protected override ChildClip? GetChildClip(UIElement child)
+            => ChildClip.Rounded(LayoutRounding.MakeClipRect(Bounds.Deflate(_owner.Padding), GetDpi() / 96.0), 0);
+
+        bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor)
+            => visitor(_owner._header) && visitor(_owner.ScrollHost);
+    }
 
     protected override ChildClip? GetChildClip(UIElement child)
     {
+        if (_gridArea != null)
+        {
+            return base.GetChildClip(child);
+        }
+
         var bounds = GetSnappedBorderBounds(Bounds);
         double dpiScale = GetDpi() / 96.0;
         double borderInset = GetBorderVisualInset();
@@ -880,9 +978,10 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
     }
 
     protected override Size MeasureContent(Size availableSize)
+        => IsTemplateApplied ? base.MeasureContent(availableSize) : MeasureGrid(availableSize, GetBorderVisualInset());
+
+    private Size MeasureGrid(Size availableSize, double borderInset)
     {
-        var dpiScale = GetDpi() / 96.0;
-        var borderInset = GetBorderVisualInset();
         var rowsInset = ScrollHost.Padding;
 
         double widthLimit = double.IsPositiveInfinity(availableSize.Width)
@@ -946,11 +1045,18 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
 
     protected override void ArrangeContent(Rect bounds)
     {
-        var dpiScale = GetDpi() / 96.0;
-        var borderInset = GetBorderVisualInset();
+        if (IsTemplateApplied)
+        {
+            base.ArrangeContent(bounds);
+            return;
+        }
 
-        var snapped = GetSnappedBorderBounds(bounds);
-        var innerBounds = snapped.Deflate(new Thickness(borderInset));
+        ArrangeGrid(GetSnappedBorderBounds(bounds).Deflate(new Thickness(GetBorderVisualInset())));
+    }
+
+    private void ArrangeGrid(Rect innerBounds)
+    {
+        var dpiScale = GetDpi() / 96.0;
         var contentBounds = innerBounds.Deflate(Padding);
 
         double headerH = ResolveHeaderHeight();
@@ -1007,6 +1113,12 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
 
     protected override void OnRender(IGraphicsContext context)
     {
+        // A template owns the control's entire visuals.
+        if (IsTemplateApplied)
+        {
+            return;
+        }
+
         var bounds = GetSnappedBorderBounds(Bounds);
         var bg = GetValue(BackgroundProperty);
         var borderColor = GetValue(BorderBrushProperty);
@@ -1194,10 +1306,7 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
     /// <summary>Gives a row the alternating-row state and color it draws with.</summary>
     private void ConfigureRowAlternate(GridViewRow row, int index)
     {
-        var theme = Theme;
-        var background = ZebraStriping
-            ? theme.Palette.ControlBackground.Lerp(theme.Palette.ButtonFace, theme.IsDark ? 0.45 : 0.33)
-            : Color.Transparent;
+        var background = ZebraStriping ? ThemeColors.AlternateRow(Theme) : Color.Transparent;
         row.SetAlternate((index & 1) == 1, background);
     }
 
@@ -1416,10 +1525,13 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
     private sealed class HeaderRow : Panel
     {
         private const double SeparatorHitWidth = 6;
-        private const double SortIndicatorSlotWidth = 18;
+        private const double SortIndicatorSlotWidth = GridViewColumnHeader.SORT_INDICATOR_SLOT_WIDTH;
 
         private readonly GridView _owner;
-        private readonly List<TextBlock> _cells = new();
+        private readonly List<GridViewColumnHeader> _cells = new();
+
+        // Lies under the column headers and fills the row where no column is.
+        private readonly GridViewColumnHeader _filler = new();
         private double _horizontalOffset;
         private Thickness _columnInset;
 
@@ -1435,6 +1547,7 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
         {
             _owner = owner;
             IsHitTestVisible = true;
+            Add(_filler);
         }
 
         public double HorizontalOffset
@@ -1474,25 +1587,64 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
         {
             while (_cells.Count < columns.Count)
             {
-                var text = new TextBlock();
-                _cells.Add(text);
-                Add(text);
+                var cell = new GridViewColumnHeader();
+                RecordTemplatedParent(cell, _owner);
+                _cells.Add(cell);
+                Add(cell);
             }
 
             while (_cells.Count > columns.Count)
             {
-                RemoveAt(_cells.Count - 1);
+                Remove(_cells[_cells.Count - 1]);
                 _cells.RemoveAt(_cells.Count - 1);
             }
 
             for (int i = 0; i < columns.Count; i++)
             {
-                _cells[i].Text = columns[i].Header;
-                _cells[i].TextAlignment = columns[i].HeaderTextAlignment;
-                _cells[i].Margin = columns[i].IsSortable
-                    ? new Thickness(6, 0, SortIndicatorSlotWidth, 0)
-                    : new Thickness(6, 0, 6, 0);
+                var column = columns[i];
+                var cell = _cells[i];
+                cell.Column = column;
+                cell.Content = ResolveContent(cell.Content, column);
             }
+
+            UpdateSortState();
+        }
+
+        /// <summary>Tells each header whether the rows are sorted by its column.</summary>
+        public void UpdateSortState()
+        {
+            for (int i = 0; i < _cells.Count; i++)
+            {
+                _cells[i].SortDirection = _owner._core.SortColumnIndex == i
+                    ? _owner._core.SortDirection
+                    : GridViewSortDirection.None;
+            }
+        }
+
+        private Element ResolveContent(Element? current, GridViewColumn column)
+        {
+            // A sortable column keeps the sort mark's slot clear of its content.
+            var margin = column.IsSortable
+                ? new Thickness(0, 0, SortIndicatorSlotWidth - 6, 0)
+                : Thickness.Zero;
+
+            var template = column.HeaderTemplate;
+            if (template != null)
+            {
+                var presenter = current as ContentPresenter ?? new ContentPresenter();
+                presenter.Content = column.Header;
+                presenter.ContentTemplate = template;
+                presenter.Margin = margin;
+                RecordTemplatedParent(presenter, _owner);
+                return presenter;
+            }
+
+            var text = current as TextBlock ?? new TextBlock();
+            text.Text = column.Header;
+            text.TextAlignment = column.HeaderTextAlignment;
+            text.Margin = margin;
+            RecordTemplatedParent(text, _owner);
+            return text;
         }
 
         protected override Size MeasureContent(Size availableSize)
@@ -1506,6 +1658,7 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
                 _cells[i].Measure(new Size(colWidth, availableSize.Height));
             }
 
+            _filler.Measure(availableSize);
             return new Size(availableSize.Width, availableSize.Height);
         }
 
@@ -1525,6 +1678,8 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
 
         protected override void ArrangeContent(Rect bounds)
         {
+            _filler.Arrange(bounds);
+
             double x = bounds.X + ColumnOrigin;
             for (int i = 0; i < _cells.Count; i++)
             {
@@ -1544,66 +1699,39 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
             }
         }
 
-        protected override void OnRender(IGraphicsContext context)
+        protected override void OnRenderOverlay(IGraphicsContext context)
         {
-            var theme = Theme;
+            // The rule between two headers lies on their shared edge, so it is drawn over both, in the
+            // border colour of the header it ends. A header with a template draws its own.
             var bounds = GetSnappedBorderBounds(Bounds);
-            var bg = theme.Palette.ButtonFace;
-
-            context.FillRectangle(bounds, bg);
-
-            var stroke = theme.Palette.ControlBorder;
-
-            // Simple bottom separator.
-            var dpiScale = GetDpi() / 96.0;
-            var thickness = LayoutRounding.SnapThicknessToPixels(1.0 / dpiScale, dpiScale, 1);
-            var rect = LayoutRounding.SnapBoundsRectToPixels(
-                new Rect(bounds.X, bounds.Bottom - thickness, Math.Max(0, bounds.Width), thickness),
-                dpiScale);
-            context.FillRectangle(rect, Theme.Palette.ControlBorder);
-
             var columns = ColumnsArea(bounds);
             double x = columns.X - HorizontalOffset;
             double inset = Math.Min(6, Math.Max(0, (bounds.Height - 2) / 2));
-            for (int i = 0; i < _owner._core.Columns.Count; i++)
+            for (int i = 0; i < _owner._core.Columns.Count && i < _cells.Count; i++)
             {
-                double width = Math.Max(0, _owner._core.Columns[i].ActualWidth);
-                double right = x + width;
-                if (_owner._core.SortColumnIndex == i && width >= SortIndicatorSlotWidth)
-                {
-                    double centerX = right - SortIndicatorSlotWidth / 2;
-                    if (centerX >= columns.Left && centerX <= columns.Right)
-                    {
-                        Glyph.Draw(
-                            context,
-                            new Point(centerX, bounds.Y + bounds.Height / 2),
-                            3,
-                            _owner.Foreground,
-                            _owner._core.SortDirection == GridViewSortDirection.Ascending
-                                ? GlyphKind.ChevronUp
-                                : GlyphKind.ChevronDown,
-                            1);
-                    }
-                }
-
-                x = right;
+                x += Math.Max(0, _owner._core.Columns[i].ActualWidth);
                 if (x >= columns.Right - 0.5)
                 {
                     break;
                 }
 
-                if (x <= columns.Left)
+                if (x <= columns.Left || _cells[i].IsTemplateApplied)
                 {
                     continue;
                 }
 
-                context.DrawLine(new Point(x, bounds.Y + inset), new Point(x, bounds.Bottom - inset), stroke, 1, pixelSnap: true);
+                context.DrawLine(
+                    new Point(x, bounds.Y + inset),
+                    new Point(x, bounds.Bottom - inset),
+                    _cells[i].BorderBrush,
+                    1,
+                    pixelSnap: true);
             }
         }
 
         /// <summary>Cells scrolled past the rows' inset stay hidden, as the rows under them do.</summary>
         protected override ChildClip? GetChildClip(UIElement child)
-            => new ChildClip(ColumnsArea(Bounds));
+            => ReferenceEquals(child, _filler) ? null : new ChildClip(ColumnsArea(Bounds));
 
         private int HitTestColumn(double localX)
         {

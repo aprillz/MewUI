@@ -8,6 +8,11 @@ namespace Aprillz.MewUI.Controls;
 /// </summary>
 public partial class NavigationList : SelectingItemsControl
 {
+    static NavigationList() { }
+
+    private static readonly bool _defaultStyleRegistered =
+        DefaultStyles.Register<NavigationList>(DefaultStyles.CreateNavigationListStyle);
+
     private Func<object?, NavigationItemKind>? _kindSelector;
 
     public NavigationList()
@@ -129,7 +134,9 @@ public partial class NavigationList : SelectingItemsControl
     internal static string RegisterItemStyle(string name, Func<Theme, double> minHeight)
     {
         FrameworkNamedStyles.Register(name, () => ItemContainer.CreateRowStyle(
-            ItemContainer.HOVER_ACCENT_SHARE, Setter.Create(MinHeightProperty, minHeight)));
+            ItemContainer.HOVER_ACCENT_SHARE,
+            Setter.Create(MinHeightProperty, minHeight),
+            Setter.Create(CornerRadiusProperty, static theme => theme.Metrics.ControlCornerRadius)));
         return name;
     }
 

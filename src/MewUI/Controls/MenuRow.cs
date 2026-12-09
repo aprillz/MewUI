@@ -15,16 +15,17 @@ internal readonly record struct MenuRowColumns(
 /// Draws one entry of a <see cref="ContextMenu"/>, so a change of that entry records this row alone.
 /// The menu measures the columns, lays the rows out and takes all input; a row is never hit.
 /// </summary>
-internal sealed class MenuRow : Control, IVisualTreeHost
+public sealed class MenuRow : Control, IVisualTreeHost
 {
     // Removes beforefieldinit: nothing reads the field below, so trimming would otherwise drop its
     // initializer and the registration with it.
     static MenuRow() { }
 
-    // Triggers only: a style without setters keeps out the Control base style and its themed border.
+    // No border thickness: a style of its own keeps out the Control base style and its themed border.
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<MenuRow>(static () => new Style(typeof(MenuRow))
         {
+            Setters = [Setter.Create(BorderBrushProperty, theme => theme.Palette.ControlBorder)],
             Triggers =
             [
                 new StateTrigger
@@ -44,17 +45,21 @@ internal sealed class MenuRow : Control, IVisualTreeHost
     private const double CHECK_GLYPH_SIZE = 4;
     private const double CHECK_GLYPH_THICKNESS = 1.5;
 
+    // The menu that owns the row; under a template the row's parent is the menu's host area instead.
+    private readonly ContextMenu _menu;
     private MenuEntry? _entry;
     private FrameworkElement? _icon;
     private bool _isHighlighted;
     private MenuRowColumns _columns;
 
-    internal MenuRow()
+    internal MenuRow(ContextMenu menu)
     {
+        _menu = menu;
         IsHitTestVisible = false;
     }
 
-    internal MenuEntry? Entry => _entry;
+    /// <summary>Gets the menu entry this row draws, or null while the row is unused.</summary>
+    public MenuEntry? Entry => _entry;
 
     internal MenuRowColumns Columns
     {
@@ -167,18 +172,14 @@ internal sealed class MenuRow : Control, IVisualTreeHost
 
     protected override void OnRender(IGraphicsContext context)
     {
-        if (Parent is not ContextMenu menu)
-        {
-            return;
-        }
-
+        var menu = _menu;
         var row = Bounds;
         if (_entry is MenuSeparator)
         {
             double dpiScale = GetDpi() / 96.0;
             double onePx = 1.0 / dpiScale;
             double separatorY = LayoutRounding.RoundToPixel(row.Y + menu.ResolveSeparatorLineOffset(), dpiScale);
-            context.FillRectangle(new Rect(row.X + 4, separatorY, row.Width - 8, onePx), Theme.Palette.ControlBorder);
+            context.FillRectangle(new Rect(row.X + 4, separatorY, row.Width - 8, onePx), BorderBrush);
             return;
         }
 

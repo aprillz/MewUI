@@ -134,17 +134,29 @@ public partial class RadioButton : ToggleBase
     private const double BoxSize = 14;
     private const double SpacingValue = 6;
 
+    // Gap between the circle and the dot that marks it checked.
+    private const double DotInset = 4;
+
+    // Whole device pixels, each rounded on its own as layout rounds a size and a margin, so the
+    // indicator keeps one size wherever it lands and a template of the same lengths draws the same pixels.
+    private double RoundLength(double value)
+    {
+        double scale = LayoutRoundingScale;
+        return scale > 0 ? LayoutRounding.RoundToPixel(value, scale) : value;
+    }
+
     protected override Size MeasureContent(Size availableSize)
     {
         EnsureGroupRegistered();
 
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return base.MeasureContent(availableSize);
         }
 
-        double width = BoxSize + SpacingValue;
-        double height = BoxSize;
+        double boxSize = RoundLength(BoxSize);
+        double width = boxSize + RoundLength(SpacingValue);
+        double height = boxSize;
 
         var displayed = EffectiveContent;
         if (displayed != null)
@@ -162,7 +174,7 @@ public partial class RadioButton : ToggleBase
 
     protected override void ArrangeContent(Rect bounds)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             base.ArrangeContent(bounds);
             return;
@@ -176,9 +188,9 @@ public partial class RadioButton : ToggleBase
 
         var contentBounds = bounds.Deflate(Padding);
         var textBounds = new Rect(
-            contentBounds.X + BoxSize + SpacingValue,
+            contentBounds.X + RoundLength(BoxSize) + RoundLength(SpacingValue),
             contentBounds.Y,
-            Math.Max(0, contentBounds.Width - BoxSize - SpacingValue),
+            Math.Max(0, contentBounds.Width - RoundLength(BoxSize) - RoundLength(SpacingValue)),
             contentBounds.Height);
         displayed.Arrange(textBounds);
     }
@@ -195,7 +207,7 @@ public partial class RadioButton : ToggleBase
         EnsureGroupRegistered();
 
         // A template owns the control's entire visuals; the built-in indicator would double-render.
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return;
         }
@@ -204,23 +216,26 @@ public partial class RadioButton : ToggleBase
         var contentBounds = bounds.Deflate(Padding);
         var state = CurrentVisualState;
 
-        double boxY = contentBounds.Y + (contentBounds.Height - BoxSize) / 2;
-        var circleRect = new Rect(contentBounds.X, boxY, BoxSize, BoxSize);
-
-        var fill = GetValue(BackgroundProperty);
-        context.FillEllipse(circleRect, fill);
-
-        if (BorderThickness > 0)
-        {
-            var borderColor = GetValue(BorderBrushProperty);
-            context.DrawEllipse(circleRect, borderColor, Math.Max(1, BorderThickness), strokeInset: true);
-        }
+        double boxSize = RoundLength(BoxSize);
+        double boxY = contentBounds.Y + (contentBounds.Height - boxSize) / 2;
+        // On whole pixels, and through the box drawing every control shares, so the circle has the border
+        // weight of a check box beside it and a template built from borders draws the same pixels.
+        var circleRect = GetSnappedBorderBounds(new Rect(contentBounds.X, boxY, boxSize, boxSize));
+        DrawBackgroundAndBorder(
+            context,
+            circleRect,
+            GetValue(BackgroundProperty),
+            GetValue(BorderBrushProperty),
+            BorderThickness,
+            BoxSize / 2);
 
         if (IsChecked)
         {
-            var inner = circleRect.Inflate(-4, -4);
+            double dotSize = RoundLength(BoxSize - (DotInset * 2));
+            double dotOffset = (boxSize - dotSize) / 2;
+            var inner = new Rect(circleRect.X + dotOffset, circleRect.Y + dotOffset, dotSize, dotSize);
             var dot = state.IsEnabled ? Theme.Palette.Accent : Theme.Palette.DisabledAccent;
-            context.FillEllipse(inner, dot);
+            DrawBackgroundAndBorder(context, inner, dot, Color.Transparent, 0, (BoxSize / 2) - DotInset);
         }
     }
 

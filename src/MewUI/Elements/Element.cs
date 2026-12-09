@@ -599,6 +599,12 @@ public abstract partial class Element : MewObject
     protected abstract void ArrangeCore(Rect finalRect);
 
     /// <summary>
+    /// Gets the element inside the applied template that measures and arranges this element's own content;
+    /// its layout is invalidated whenever this element invalidates its own. Null without one.
+    /// </summary>
+    internal virtual Element? TemplateLayoutArea => null;
+
+    /// <summary>
     /// Invalidates the Measure pass, causing a re-measure on next layout.
     /// </summary>
     /// <remarks>
@@ -612,6 +618,16 @@ public abstract partial class Element : MewObject
     public virtual void InvalidateMeasure()
     {
         bool raisedByDescendant = TakeLayoutInvalidationHandOff();
+        MarkMeasureInvalid(raisedByDescendant);
+        if (!raisedByDescendant)
+        {
+            // Measuring this element at an unchanged constraint does not reach into its template.
+            TemplateLayoutArea?.InvalidateMeasure();
+        }
+    }
+
+    private void MarkMeasureInvalid(bool raisedByDescendant)
+    {
         if (!raisedByDescendant)
         {
             _ownLayoutInvalidated = true;
@@ -673,7 +689,18 @@ public abstract partial class Element : MewObject
     /// </remarks>
     public virtual void InvalidateArrange()
     {
-        if (!TakeLayoutInvalidationHandOff())
+        bool raisedByDescendant = TakeLayoutInvalidationHandOff();
+        MarkArrangeInvalid(raisedByDescendant);
+        if (!raisedByDescendant)
+        {
+            // Arranging this element at unchanged bounds does not reach into its template.
+            TemplateLayoutArea?.InvalidateArrange();
+        }
+    }
+
+    private void MarkArrangeInvalid(bool raisedByDescendant)
+    {
+        if (!raisedByDescendant)
         {
             _ownLayoutInvalidated = true;
 

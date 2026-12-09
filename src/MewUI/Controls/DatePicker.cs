@@ -1,4 +1,3 @@
-using Aprillz.MewUI.Rendering;
 using Aprillz.MewUI.Text;
 
 namespace Aprillz.MewUI.Controls;
@@ -13,11 +12,17 @@ public sealed partial class DatePicker : DropDownBase
     private static readonly bool _popupStyleRegistered =
         FrameworkNamedStyles.Register("datepicker-popup", BuiltInStyles.CreateDatePickerPopupStyle);
 
+    private static readonly bool _defaultStyleRegistered =
+        DefaultStyles.Register<DatePicker>(DefaultStyles.CreateDatePickerStyle);
+
     private Calendar? _calendar;
     private bool _syncingCalendar;
-    private DateTime? _cachedHeaderDate;
-    private string? _cachedHeaderFormat;
-    private string? _cachedHeaderText;
+
+    private static readonly MewPropertyKey<string> DisplayTextPropertyKey =
+        MewProperty<string>.RegisterReadOnly<DatePicker>(nameof(DisplayText), string.Empty);
+
+    /// <summary>The selected date formatted with <see cref="DateFormat"/>, or empty with no date.</summary>
+    public static readonly MewProperty<string> DisplayTextProperty = DisplayTextPropertyKey.Property;
 
     public static readonly MewProperty<DateTime?> SelectedDateProperty =
         MewProperty<DateTime?>.Register<DatePicker>(nameof(SelectedDate), null,
@@ -25,10 +30,16 @@ public sealed partial class DatePicker : DropDownBase
             static (self, oldValue, newValue) => self.OnSelectedDatePropertyChanged(oldValue, newValue));
 
     public static readonly MewProperty<string> PlaceholderProperty =
-        MewProperty<string>.Register<DatePicker>(nameof(Placeholder), string.Empty, MewPropertyOptions.AffectsRender);
+        MewProperty<string>.Register<DatePicker>(nameof(Placeholder), string.Empty, MewPropertyOptions.AffectsRender,
+            static (self, _, _) => self.UpdateDisplay());
 
     public static readonly MewProperty<string> DateFormatProperty =
-        MewProperty<string>.Register<DatePicker>(nameof(DateFormat), "yyyy-MM-dd", MewPropertyOptions.AffectsRender);
+        MewProperty<string>.Register<DatePicker>(nameof(DateFormat), "yyyy-MM-dd", MewPropertyOptions.AffectsRender,
+            static (self, _, _) =>
+            {
+                self.UpdateDisplay();
+                self.InvalidateHeaderMeasure();
+            });
 
     public static readonly MewProperty<DayOfWeek> FirstDayOfWeekProperty =
         MewProperty<DayOfWeek>.Register<DatePicker>(nameof(FirstDayOfWeek), DayOfWeek.Sunday);
@@ -61,6 +72,9 @@ public sealed partial class DatePicker : DropDownBase
         set => SetValue(FirstDayOfWeekProperty, value);
     }
 
+    /// <summary>Gets the selected date formatted with <see cref="DateFormat"/>, or empty with no date.</summary>
+    public string DisplayText => GetValue(DisplayTextProperty);
+
     /// <summary>Raised when the selected date changes.</summary>
     public event Action<DateTime?>? SelectedDateChanged;
 
@@ -69,6 +83,7 @@ public sealed partial class DatePicker : DropDownBase
         if (_calendar != null)
             SyncCalendarSelectedDate(newValue);
 
+        UpdateDisplay();
         SelectedDateChanged?.Invoke(newValue);
     }
 
@@ -102,21 +117,27 @@ public sealed partial class DatePicker : DropDownBase
         _calendar.FirstDayOfWeek = FirstDayOfWeek;
     }
 
-    protected override void OnIsDropDownOpenChanged(bool oldValue, bool newValue)
+    private protected override void OnDropDownOpening(UIElement popup)
     {
-        if (newValue && _calendar != null)
+        if (_calendar == null)
         {
-            // Sync full state only when opening
-            if (SelectedDate.HasValue)
-            {
-                SyncCalendarSelectedDate(SelectedDate);
-                _calendar.DisplayDate = SelectedDate.Value;
-            }
-
-            _calendar.DisplayMode = CalendarMode.Month;
+            return;
         }
 
-        base.OnIsDropDownOpenChanged(oldValue, newValue);
+        // The whole calendar state is synced only when opening; while open the calendar owns it.
+        if (SelectedDate.HasValue)
+        {
+            SyncCalendarSelectedDate(SelectedDate);
+            _calendar.DisplayDate = SelectedDate.Value;
+        }
+
+        _calendar.DisplayMode = CalendarMode.Month;
+    }
+
+    private void UpdateDisplay()
+    {
+        SetValue(DisplayTextPropertyKey, SelectedDate is DateTime date ? date.ToString(DateFormat) : string.Empty);
+        UpdatePlaceholderVisibility(SelectedDate.HasValue, Placeholder);
     }
 
     protected override UIElement GetPopupFocusTarget(UIElement popup) => popup;
@@ -160,59 +181,12 @@ public sealed partial class DatePicker : DropDownBase
         IsDropDownOpen = false;
     }
 
-    protected override Size MeasureHeader(Size availableSize)
+    internal override double MeasureHeaderContentWidth()
     {
-        var headerHeight = ResolveHeaderHeight();
-
-        // Measure a representative date string to determine width
+        // A representative date sets the width, so picking a date never resizes the control.
         string sample = DateTime.Today.ToString(DateFormat);
         var style = GetTextRunStyle();
-        var textSize = TextLayoutOperations.Measure(GetGraphicsFactory(), sample, GetDpi(), in style, letterSpacing: LetterSpacing);
-
-        double width = textSize.Width + ArrowAreaWidth;
-        return new Size(width, headerHeight);
-    }
-
-    protected override void RenderHeaderContent(IGraphicsContext context, Rect headerRect, Rect innerHeaderRect)
-    {
-        var textRect = new Rect(
-            innerHeaderRect.X,
-            innerHeaderRect.Y,
-            innerHeaderRect.Width - ArrowAreaWidth,
-            innerHeaderRect.Height).Deflate(Padding);
-
-        var state = CurrentVisualState;
-        string? text = null;
-        Color textColor = default;
-
-        if (SelectedDate.HasValue)
-        {
-            var date = SelectedDate.Value;
-            var fmt = DateFormat;
-            if (_cachedHeaderText == null || _cachedHeaderDate != date || _cachedHeaderFormat != fmt)
-            {
-                _cachedHeaderDate = date;
-                _cachedHeaderFormat = fmt;
-                _cachedHeaderText = date.ToString(fmt);
-            }
-            text = _cachedHeaderText;
-            textColor = Foreground;
-        }
-        else if (!string.IsNullOrEmpty(Placeholder) && !state.IsFocused)
-        {
-            text = Placeholder;
-            textColor = Theme.Palette.PlaceholderText;
-        }
-
-        if (!string.IsNullOrEmpty(text))
-        {
-            var style = GetTextRunStyle();
-            var layout = TextLayoutOperations.GetOrCreate(
-                GetGraphicsFactory(), text, GetDpi(), in style, textRect.Width, textRect.Height,
-                letterSpacing: LetterSpacing);
-            TextLayoutOperations.DrawInBounds(
-                context, layout, textRect, textColor, TextAlignment.Center, this);
-        }
+        return TextLayoutOperations.Measure(GetGraphicsFactory(), sample, GetDpi(), in style, letterSpacing: LetterSpacing).Width;
     }
 
     protected override Rect CalculatePopupBounds(Window window, UIElement popup)
@@ -222,8 +196,9 @@ public sealed partial class DatePicker : DropDownBase
 
         // Calendar measures itself - use its desired size
         popup.Measure(new Size(region.Width, region.Height));
-        double popupW = Math.Max(popup.DesiredSize.Width, bounds.Width);
-        double popupH = popup.DesiredSize.Height;
+        var chrome = PopupHostChrome;
+        double popupW = Math.Max(popup.DesiredSize.Width + chrome.Width, bounds.Width);
+        double popupH = popup.DesiredSize.Height + chrome.Height;
 
         double x = PopupPlacement.ClampHorizontal(bounds.X, popupW, region, floorToLeftEdge: false);
 

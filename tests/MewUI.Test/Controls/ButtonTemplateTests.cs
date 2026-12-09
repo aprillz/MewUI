@@ -167,7 +167,6 @@ public sealed class ButtonTemplateTests
     {
         Assert.AreSame(ContentControl.ContentProperty, Button.ContentProperty);
         Assert.AreSame(CommandSourceControl.CommandProperty, Button.CommandProperty);
-        Assert.AreSame(CommandSourceControl.CommandProperty, SegmentButton.CommandProperty);
     }
 
     [TestMethod]

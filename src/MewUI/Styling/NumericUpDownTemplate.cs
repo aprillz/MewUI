@@ -13,25 +13,10 @@ internal static class NumericUpDownTemplate
 
     /// <summary>Gets the shared template definition; each control that applies it builds its own tree.</summary>
     public static DelegateControlTemplate<NumericUpDown> Instance
-        => _instance ??= new DelegateControlTemplate<NumericUpDown>(Build)
-        {
-            // Build reads the separator color, the column widths and the scale into the tree.
-            RebuildOnThemeChange = true,
-            RebuildOnDpiChange = true,
-        };
+        => _instance ??= new DelegateControlTemplate<NumericUpDown>(Build);
 
     private static Element Build(NumericUpDown owner, ControlTemplateContext ctx)
     {
-        var theme = owner.ThemeInternal;
-        // Both columns are whole device pixels: a fractional-pixel column puts the boundary between two
-        // columns on a half pixel, where the separator can collapse to nothing and leave a seam, and it
-        // would also let the hairline render two pixels wide next to a one-pixel chrome border.
-        double dpiScale = owner.GetDpi() / 96.0;
-        double separatorWidth = LayoutRounding.SnapThicknessToPixels(
-            theme.Metrics.ControlBorderThickness, dpiScale, 1);
-        double spinnerWidth = LayoutRounding.SnapThicknessToPixels(
-            theme.Metrics.BaseControlHeight - theme.Metrics.ControlBorderThickness * 2, dpiScale, 1);
-
         var displayText = new TextBlock().CenterVertical();
         ctx.Register(NumericUpDown.PART_DISPLAY_TEXT, displayText);
         ctx.Bind(displayText, TextBlock.TextProperty, NumericUpDown.DisplayTextProperty);
@@ -63,19 +48,23 @@ internal static class NumericUpDownTemplate
         }.Column(0);
         ctx.Bind(textHost, Control.PaddingProperty);
 
-        var separator = new Border
-        {
-            Background = theme.Palette.ControlBorder,
-        }.Column(1);
+        // The rule and the spinner column run the full inner height, so the rule drops the margin its
+        // own style gives it. Its width and the column's come from styles, which follow the theme.
+        var separator = new Separator { Margin = Thickness.Zero }.Column(1);
+        ctx.Register(NumericUpDown.NAME_SEPARATOR, separator);
+
+        var increase = CreateSpinnerButton(GlyphKind.ChevronUp);
+        ctx.Register(NumericUpDown.PART_INCREASE_BUTTON, increase);
+        var decrease = CreateSpinnerButton(GlyphKind.ChevronDown);
+        ctx.Register(NumericUpDown.PART_DECREASE_BUTTON, decrease);
 
         var spinner = new UniformGrid { Rows = 2, Columns = 1 }
-            .Children(
-                CreateSpinnerButton(owner, GlyphKind.ChevronUp, owner.StepUp),
-                CreateSpinnerButton(owner, GlyphKind.ChevronDown, owner.StepDown))
+            .Children(increase, decrease)
             .Column(2);
+        ctx.Register(NumericUpDown.NAME_SPINNER, spinner);
 
         var grid = new Grid()
-            .Columns(GridLength.Star, GridLength.Pixels(separatorWidth), GridLength.Pixels(spinnerWidth))
+            .Columns(GridLength.Star, GridLength.Auto, GridLength.Auto)
             .Children(textHost, separator, spinner);
 
         var chrome = new Border
@@ -88,9 +77,8 @@ internal static class NumericUpDownTemplate
         return chrome;
     }
 
-    private static RepeatButton CreateSpinnerButton(NumericUpDown owner, GlyphKind glyphKind, Action step)
-    {
-        var button = new RepeatButton
+    private static RepeatButton CreateSpinnerButton(GlyphKind glyphKind)
+        => new()
         {
             // Spinner parts must not join the tab order or steal focus from the control.
             Focusable = false,
@@ -101,16 +89,4 @@ internal static class NumericUpDownTemplate
             MinHeight = 0,
             Content = new GlyphElement { Kind = glyphKind },
         };
-        button.Click += () =>
-        {
-            // The buttons are not focusable, so clicking them keeps keyboard stepping working
-            // by focusing the control itself (outside of an in-flight edit).
-            if (!owner.IsEditing)
-            {
-                owner.Focus();
-            }
-            step();
-        };
-        return button;
-    }
 }

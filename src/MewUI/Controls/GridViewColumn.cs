@@ -44,6 +44,11 @@ public class GridViewColumn : MewObject
         MewProperty<IDataTemplate?>.Register<GridViewColumn>(nameof(CellTemplate), null,
             changed: static (self, _, _) => self.Owner?.OnColumnTemplateChanged());
 
+    /// <summary>The template that builds the header's content from <see cref="Header"/>; null shows the header text.</summary>
+    public static readonly MewProperty<IDataTemplate?> HeaderTemplateProperty =
+        MewProperty<IDataTemplate?>.Register<GridViewColumn>(nameof(HeaderTemplate), null,
+            changed: static (self, _, _) => self.Owner?.OnColumnHeaderChanged());
+
     private static readonly IDataTemplate _defaultCellTemplate = new DelegateTemplate<object?>(
         build: static _ => new TextBlock { VerticalAlignment = VerticalAlignment.Center },
         bind: static (view, item, _, _) => ((TextBlock)view).Text = item?.ToString() ?? string.Empty);
@@ -116,6 +121,13 @@ public class GridViewColumn : MewObject
     {
         get => GetValue(CellTemplateProperty);
         set => SetValue(CellTemplateProperty, value);
+    }
+
+    /// <summary>Gets or sets the template that builds the header's content from <see cref="Header"/>; null shows the header text.</summary>
+    public IDataTemplate? HeaderTemplate
+    {
+        get => GetValue(HeaderTemplateProperty);
+        set => SetValue(HeaderTemplateProperty, value);
     }
 
     /// <summary>The grid this column is in; null while it is in none.</summary>

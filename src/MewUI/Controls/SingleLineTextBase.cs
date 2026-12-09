@@ -9,7 +9,7 @@ namespace Aprillz.MewUI.Controls;
 /// <summary>
 /// Base class for single-line text input controls (TextBox, PasswordBox) on the managed text engine.
 /// </summary>
-public abstract class SingleLineTextBase : TextBase
+public abstract class SingleLineTextBase : TextBase, ITextContentAreaOwner
 {
     // Keeps the caret fully visible with a little travel room at the right edge.
     private const double CARET_SLACK = 2;
@@ -86,8 +86,12 @@ public abstract class SingleLineTextBase : TextBase
     internal bool MeasuresOwnTextWidth { get; set; } = true;
 
     protected override Size MeasureContent(Size availableSize)
+        => IsTemplateApplied ? base.MeasureContent(availableSize) : MeasureText(GetBorderVisualInset());
+
+    Size ITextContentAreaOwner.MeasureTextArea(Size availableSize) => MeasureText(0);
+
+    private Size MeasureText(double borderInset)
     {
-        double borderInset = GetBorderVisualInset();
         var engine = GetGraphicsFactory().TextEngine;
         var probe = engine.CreateLayout(CreateMeasureRequest("Mg"));
         double lineHeight = Math.Max(FontSize, probe.MeasuredSize.Height);
@@ -119,21 +123,50 @@ public abstract class SingleLineTextBase : TextBase
     protected override void ArrangeContent(Rect bounds)
     {
         base.ArrangeContent(bounds);
+        if (!IsTemplateApplied)
+        {
+            ArrangeText();
+        }
+    }
+
+    void ITextContentAreaOwner.ArrangeTextArea(Rect bounds) => ArrangeText();
+
+    private void ArrangeText()
+    {
         _contentBounds = GetEditorContentBounds();
         UpdateViewport();
     }
 
     protected override void OnRender(IGraphicsContext context)
     {
+        // A template owns the chrome, and its content host draws the text.
+        if (IsTemplateApplied)
+        {
+            return;
+        }
+
         var bounds = GetSnappedBorderBounds(Bounds);
         DrawBackgroundAndBorder(context, bounds, Background, BorderBrush, BorderThickness, CornerRadius);
+        RenderText(context);
+    }
+
+    void ITextContentAreaOwner.RenderTextArea(IGraphicsContext context) => RenderText(context);
+
+    UIElement? ITextContentAreaOwner.HitTestTextArea(Point point) => this;
+
+    bool ITextContentAreaOwner.VisitTextAreaChildren(Func<Element, bool> visitor) => true;
+
+    ChildClip? ITextContentAreaOwner.GetTextAreaChildClip(UIElement child) => null;
+
+    private void RenderText(IGraphicsContext context)
+    {
         _contentBounds = GetEditorContentBounds();
 
         context.Save();
         try
         {
             context.SetClip(LayoutRounding.MakeClipRect(_contentBounds, GetDpi() / 96.0));
-            if (_document.TextLength == 0 && !string.IsNullOrEmpty(Placeholder))
+            if (_document.TextLength == 0 && !string.IsNullOrEmpty(Placeholder) && !HasPlaceholderPart)
             {
                 DrawPlaceholder(context);
             }
@@ -366,13 +399,7 @@ public abstract class SingleLineTextBase : TextBase
     }
 
     private Rect GetEditorContentBounds()
-    {
-        var snapped = GetSnappedBorderBounds(Bounds);
-        double border = GetBorderVisualInset();
-        return LayoutRounding.SnapViewportRectToPixels(
-            snapped.Deflate(new Thickness(border)).Deflate(Padding),
-            GetDpi() / 96.0);
-    }
+        => LayoutRounding.SnapViewportRectToPixels(GetTextFrame().Deflate(Padding), GetDpi() / 96.0);
 
     private void DrawPlaceholder(IGraphicsContext context)
     {

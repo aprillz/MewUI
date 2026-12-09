@@ -6,6 +6,8 @@ namespace Aprillz.MewUI.Controls;
 /// <summary>
 /// A progress bar control for displaying completion percentage.
 /// </summary>
+[TemplatePart(PART_TRACK, typeof(Element))]
+[TemplatePart(PART_INDICATOR, typeof(Element))]
 public sealed partial class ProgressBar : RangeBase
 {
     private static readonly bool _defaultStyleRegistered =
@@ -99,7 +101,7 @@ public sealed partial class ProgressBar : RangeBase
 
     protected override Size MeasureContent(Size availableSize)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return base.MeasureContent(availableSize);
         }
@@ -116,7 +118,7 @@ public sealed partial class ProgressBar : RangeBase
     protected override void OnRender(IGraphicsContext context)
     {
         // A template owns the control's entire visuals; the built-in bar would double-render.
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return;
         }
@@ -168,18 +170,18 @@ public sealed partial class ProgressBar : RangeBase
         return new Rect(left, contentBounds.Y, Math.Max(0, right - left), contentBounds.Height);
     }
 
-    private protected override void OnTemplateInstanceAttached()
+    protected override void OnApplyTemplate()
     {
-        base.OnTemplateInstanceAttached();
+        base.OnApplyTemplate();
 
         _indicatorPart = GetTemplateChild<Element>(PART_INDICATOR);
         // The bar length is the track part, or the whole template when there is none.
         _lengthPart = GetTemplateChild<Element>(PART_TRACK) ?? TemplateVisualRoot;
     }
 
-    private protected override void OnTemplateInstanceDetached()
+    protected override void OnTemplateDetached()
     {
-        base.OnTemplateInstanceDetached();
+        base.OnTemplateDetached();
 
         _indicatorPart = null;
         _lengthPart = null;

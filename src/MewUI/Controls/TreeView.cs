@@ -7,6 +7,7 @@ namespace Aprillz.MewUI.Controls;
 /// <summary>
 /// A hierarchical tree view control with expand/collapse functionality.
 /// </summary>
+[TemplatePart(PART_ITEMS_HOST, typeof(Border), IsRequired = true)]
 public partial class TreeView : Control, ISubtreeInvalidationHost, IFocusIntoViewHost, IVirtualizedTabNavigationHost, ISelector, IMultiSelector
 {
     private static readonly bool _defaultStyleRegistered =
@@ -860,7 +861,83 @@ public partial class TreeView : Control, ISubtreeInvalidationHost, IFocusIntoVie
     }
 
     bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor)
-        => visitor(_scrollViewer);
+        => _treeArea != null && TemplateVisualRoot is Element root ? visitor(root) : visitor(_scrollViewer);
+
+    /// <summary>
+    /// The host part of a template: a <see cref="Border"/> the control puts its scrolling rows into. They are the
+    /// control's own working element, so a template without this part cannot show the tree.
+    /// </summary>
+    public const string PART_ITEMS_HOST = "PART_ItemsHost";
+
+    private TreeArea? _treeArea;
+
+    internal override Element? TemplateLayoutArea => _treeArea;
+    private Border? _itemsHost;
+    private IDisposable? _itemsHostCorner;
+
+    protected override void OnApplyTemplate()
+    {
+        base.OnApplyTemplate();
+
+        _itemsHost = GetRequiredTemplateChild<Border>(PART_ITEMS_HOST);
+        _scrollViewer.Parent = null;
+        _treeArea = new TreeArea(this);
+        _itemsHost.Child = _treeArea;
+        _itemsHostCorner = _itemsHost.ObserveProperty(CornerRadiusProperty, _ => _treeArea?.InvalidateArrange());
+    }
+
+    protected override void OnTemplateDetached()
+    {
+        base.OnTemplateDetached();
+        if (_itemsHost == null || _treeArea == null)
+        {
+            return;
+        }
+
+        _itemsHostCorner?.Dispose();
+        _itemsHostCorner = null;
+        _scrollViewer.Parent = null;
+        if (ReferenceEquals(_itemsHost.Child, _treeArea))
+        {
+            _itemsHost.Child = null;
+        }
+
+        _treeArea = null;
+        _itemsHost = null;
+        _scrollViewer.Parent = this;
+        InvalidateMeasure();
+    }
+
+    /// <summary>The rows' box in this control's coordinates: inside the border, or the host part's area under a template.</summary>
+    private Rect GetInnerBounds()
+    {
+        if (_treeArea != null)
+        {
+            var area = _treeArea.Bounds;
+            return new Rect(area.X - Bounds.X, area.Y - Bounds.Y, area.Width, area.Height);
+        }
+
+        var bounds = GetSnappedBorderBounds(new Rect(0, 0, Bounds.Width, Bounds.Height));
+        return bounds.Deflate(new Thickness(GetBorderVisualInset()));
+    }
+
+    /// <summary>Holds the scroll viewer in the host part, laying it out as the control does without a template.</summary>
+    private sealed class TreeArea : FrameworkElement, IVisualTreeHost
+    {
+        private readonly TreeView _owner;
+
+        public TreeArea(TreeView owner)
+        {
+            _owner = owner;
+            owner._scrollViewer.Parent = this;
+        }
+
+        protected override Size MeasureContent(Size availableSize) => _owner.MeasureTree(availableSize, 0);
+
+        protected override void ArrangeContent(Rect bounds) => _owner.ArrangeTree(bounds);
+
+        bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor) => visitor(_owner._scrollViewer);
+    }
 
     /// <summary>
     /// Checks whether the specified node is expanded.
@@ -929,8 +1006,10 @@ public partial class TreeView : Control, ISubtreeInvalidationHost, IFocusIntoVie
     }
 
     protected override Size MeasureContent(Size availableSize)
+        => IsTemplateApplied ? base.MeasureContent(availableSize) : MeasureTree(availableSize, GetBorderVisualInset());
+
+    private Size MeasureTree(Size availableSize, double borderInset)
     {
-        var borderInset = GetBorderVisualInset();
         var dpi = GetDpi();
         var dpiScale = dpi / 96.0;
 
@@ -1006,15 +1085,16 @@ public partial class TreeView : Control, ISubtreeInvalidationHost, IFocusIntoVie
     protected override void ArrangeContent(Rect bounds)
     {
         base.ArrangeContent(bounds);
+        if (!IsTemplateApplied)
+        {
+            ArrangeTree(GetSnappedBorderBounds(Bounds).Deflate(new Thickness(GetBorderVisualInset())));
+        }
+    }
 
+    private void ArrangeTree(Rect innerBounds)
+    {
         _presenter.ItemBindingGeneration = _itemBindingGeneration;
-
-        var snapped = GetSnappedBorderBounds(Bounds);
-        var borderInset = GetBorderVisualInset();
-        var innerBounds = snapped.Deflate(new Thickness(borderInset));
-
         UpdateItemCornerRadius();
-
         _scrollViewer.Arrange(innerBounds);
 
         if (TryConsumeScrollIntoViewRequest(out var request))
@@ -1032,6 +1112,12 @@ public partial class TreeView : Control, ISubtreeInvalidationHost, IFocusIntoVie
 
     protected override void OnRender(IGraphicsContext context)
     {
+        // A template owns the control's entire visuals.
+        if (IsTemplateApplied)
+        {
+            return;
+        }
+
         var bounds = GetSnappedBorderBounds(Bounds);
         double radius = CornerRadius;
 
@@ -1043,9 +1129,16 @@ public partial class TreeView : Control, ISubtreeInvalidationHost, IFocusIntoVie
     /// <summary>Re-derives the row corner radius from the control's own radius, before the rows bind.</summary>
     private void UpdateItemCornerRadius()
     {
-        var borderInset = GetBorderVisualInset();
         var dpiScale = GetDpi() / 96.0;
-        var clipRadius = Math.Max(0, LayoutRounding.RoundToPixel(CornerRadius, dpiScale) - borderInset);
+        double radius = CornerRadius;
+        double borderInset = GetBorderVisualInset();
+        if (_itemsHost != null)
+        {
+            radius = _itemsHost.CornerRadius;
+            borderInset = _itemsHost.BorderThickness <= 0 ? 0 : LayoutRounding.SnapThicknessToPixels(_itemsHost.BorderThickness, dpiScale, 1);
+        }
+
+        var clipRadius = Math.Max(0, LayoutRounding.RoundToPixel(radius, dpiScale) - borderInset);
         if (clipRadius == _presenter.ItemRadius && clipRadius == _scrollViewer.CornerRadius)
         {
             return;
@@ -1454,10 +1547,8 @@ public partial class TreeView : Control, ISubtreeInvalidationHost, IFocusIntoVie
             return false;
         }
 
-        var bounds = GetSnappedBorderBounds(new Rect(0, 0, Bounds.Width, Bounds.Height));
         var dpiScale = GetDpi() / 96.0;
-        var innerBounds = bounds.Deflate(new Thickness(GetBorderVisualInset()));
-        var contentBounds = LayoutRounding.SnapViewportRectToPixels(innerBounds.Deflate(Padding), dpiScale);
+        var contentBounds = LayoutRounding.SnapViewportRectToPixels(GetInnerBounds().Deflate(Padding), dpiScale);
 
         if (position.Y < contentBounds.Y || position.Y >= contentBounds.Bottom ||
             !_presenter.TryGetItemIndexAtY(position.Y - contentBounds.Y + _scrollViewer.VerticalOffset, out index) ||
@@ -1479,11 +1570,8 @@ public partial class TreeView : Control, ISubtreeInvalidationHost, IFocusIntoVie
     {
         if (Bounds.Width > 0 && Bounds.Height > 0)
         {
-            var snapped = GetSnappedBorderBounds(Bounds);
-            var borderInset = GetBorderVisualInset();
-            var innerBounds = snapped.Deflate(new Thickness(borderInset));
             var dpiScale = GetDpi() / 96.0;
-            return LayoutRounding.RoundToPixel(Math.Max(0, innerBounds.Height - Padding.VerticalThickness), dpiScale);
+            return LayoutRounding.RoundToPixel(Math.Max(0, GetInnerBounds().Height - Padding.VerticalThickness), dpiScale);
         }
 
         return 0;

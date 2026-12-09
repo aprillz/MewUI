@@ -231,6 +231,7 @@ public sealed class MessageBoxWindow : Window
         root.Add(iconControl);
         root.Add(bodyPanel);
 
+        RecordTemplatedParent(root, this);
         Content = root;
     }
 

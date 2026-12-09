@@ -8,14 +8,15 @@ namespace Aprillz.MewUI.Controls;
 /// Draws one day, month or year of a <see cref="Calendar"/>, so a change of that cell records it alone.
 /// The calendar lays the cells out and takes all input; a cell is never hit.
 /// </summary>
-internal sealed class CalendarCell : Control
+[CustomVisualStates(typeof(CalendarCellStates))]
+public sealed class CalendarCell : Control
 {
     // Removes beforefieldinit: nothing reads the field below, so trimming would otherwise drop its
     // initializer and the registration with it.
     static CalendarCell() { }
 
     // Triggers only: a style without setters keeps out the Control base style and its themed border.
-    // Later triggers win, so the selection covers the hover.
+    // Later triggers win, so the selection covers the hover and the dimming of a cell outside the period.
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<CalendarCell>(static () => new Style(typeof(CalendarCell))
         {
@@ -25,6 +26,21 @@ internal sealed class CalendarCell : Control
                 {
                     Match = VisualStateFlags.Hot,
                     Setters = [Setter.Create(BackgroundProperty, theme => theme.Palette.AccentHoverOverlay)],
+                },
+                new StateTrigger
+                {
+                    MatchCustom = (uint)CalendarCellStates.Today,
+                    Setters = [Setter.Create(BorderBrushProperty, theme => theme.Palette.Accent)],
+                },
+                new StateTrigger
+                {
+                    MatchCustom = (uint)CalendarCellStates.OtherMonth,
+                    Setters = [Setter.Create(ForegroundProperty, theme => theme.Palette.DisabledText)],
+                },
+                new StateTrigger
+                {
+                    MatchCustom = (uint)CalendarCellStates.DayOfWeek,
+                    Setters = [Setter.Create(ForegroundProperty, theme => theme.Palette.PlaceholderText)],
                 },
                 new StateTrigger
                 {
@@ -46,6 +62,8 @@ internal sealed class CalendarCell : Control
     private bool _isSelected;
     private bool _isMarked;
     private bool _isOutside;
+    private bool _isDayOfWeek;
+    private double _fontSize = Calendar.CELL_FONT_SIZE;
     private double _circleInset;
     private bool _markInset;
 
@@ -74,19 +92,43 @@ internal sealed class CalendarCell : Control
             InvalidateVisual();
         }
 
+        if (_isMarked != isMarked || _isOutside != isOutside)
+        {
+            _isMarked = isMarked;
+            _isOutside = isOutside;
+            InvalidateVisualState();
+            InvalidateVisual();
+        }
+
         if (!string.Equals(_text, text, StringComparison.Ordinal) ||
             !ReferenceEquals(_culture, culture) ||
-            _isMarked != isMarked ||
-            _isOutside != isOutside ||
             _circleInset != circleInset ||
             _markInset != markInset)
         {
             _text = text;
             _culture = culture;
-            _isMarked = isMarked;
-            _isOutside = isOutside;
             _circleInset = circleInset;
             _markInset = markInset;
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>Makes the cell a day-of-week heading showing <paramref name="text"/>.</summary>
+    internal void UpdateDayOfWeek(string text, CultureInfo culture, double fontSize)
+    {
+        if (!_isDayOfWeek)
+        {
+            _isDayOfWeek = true;
+            InvalidateVisualState();
+        }
+
+        if (!string.Equals(_text, text, StringComparison.Ordinal) ||
+            !ReferenceEquals(_culture, culture) ||
+            _fontSize != fontSize)
+        {
+            _text = text;
+            _culture = culture;
+            _fontSize = fontSize;
             InvalidateVisual();
         }
     }
@@ -119,7 +161,23 @@ internal sealed class CalendarCell : Control
             flags |= VisualStateFlags.Selected;
         }
 
-        return new VisualState { Flags = flags };
+        var custom = CalendarCellStates.None;
+        if (_isMarked)
+        {
+            custom |= CalendarCellStates.Today;
+        }
+
+        if (_isOutside)
+        {
+            custom |= CalendarCellStates.OtherMonth;
+        }
+
+        if (_isDayOfWeek)
+        {
+            custom |= CalendarCellStates.DayOfWeek;
+        }
+
+        return new VisualState { Flags = flags, CustomFlags = (uint)custom };
     }
 
     protected override Size MeasureContent(Size availableSize) => Size.Empty;
@@ -143,16 +201,31 @@ internal sealed class CalendarCell : Control
             double stroke = LayoutRounding.SnapThicknessToPixels(MARK_STROKE_THICKNESS, dpiScale, 1);
             if (_markInset)
             {
-                context.DrawRoundedRectangle(circle, radius, radius, Theme.Palette.Accent, stroke, strokeInset: true);
+                context.DrawRoundedRectangle(circle, radius, radius, BorderBrush, stroke, strokeInset: true);
             }
             else
             {
-                context.DrawRoundedRectangle(circle, radius, radius, Theme.Palette.Accent, stroke);
+                context.DrawRoundedRectangle(circle, radius, radius, BorderBrush, stroke);
             }
         }
 
-        // An outside cell is data, not a state: it stays clickable, so it cannot read as disabled.
-        var color = _isOutside && !_isSelected ? Theme.Palette.DisabledText : Foreground;
-        Calendar.DrawCalendarText(context, this, GetGraphicsFactory(), _text, cell, Calendar.CELL_FONT_SIZE, color, _culture);
+        Calendar.DrawCalendarText(context, this, GetGraphicsFactory(), _text, cell, _fontSize, Foreground, _culture);
     }
+}
+
+/// <summary>The states a calendar cell reports beyond the framework ones.</summary>
+[Flags]
+public enum CalendarCellStates : uint
+{
+    /// <summary>No state.</summary>
+    None = 0,
+
+    /// <summary>The cell holds the current date, month or year.</summary>
+    Today = 1,
+
+    /// <summary>The cell lies outside the period in view. It stays clickable, so it is not a disabled cell.</summary>
+    OtherMonth = 2,
+
+    /// <summary>The cell is a day-of-week heading.</summary>
+    DayOfWeek = 4,
 }

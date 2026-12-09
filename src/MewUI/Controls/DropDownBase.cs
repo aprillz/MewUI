@@ -1,13 +1,9 @@
-using Aprillz.MewUI.Diagnostics;
-using Aprillz.MewUI.Rendering;
-
 namespace Aprillz.MewUI.Controls;
 
 /// <summary>
-/// Base class for controls that render a header with a right-side drop-down button
-/// and show a popup when opened (e.g. ComboBox, DatePicker, ColorPicker). The popup lifecycle
-/// (open state, placement, focus, dismissal) comes from <see cref="PopupOwnerBase"/>; this class
-/// adds the header-and-arrow chrome.
+/// Base class for controls that show a header with a right-side drop-down arrow and open a popup
+/// (e.g. ComboBox, DatePicker, ColorPicker). The popup lifecycle (open state, placement, focus,
+/// dismissal) comes from <see cref="PopupOwnerBase"/>; the default template builds the header.
 /// </summary>
 public abstract partial class DropDownBase : PopupOwnerBase
 {
@@ -16,26 +12,41 @@ public abstract partial class DropDownBase : PopupOwnerBase
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<DropDownBase>(DefaultStyles.CreateDropDownBaseStyle);
 
-    /// <summary>
-    /// Gets or sets the arrow (chevron) color for the current frame.
-    /// Derived controls can update this inside <see cref="RenderHeaderContent"/>.
-    /// </summary>
-    protected Color ArrowForeground { get; set; }
+    /// <summary>The style name of the open-state arrow in the default templates.</summary>
+    public const string NAME_CHEVRON = "Chevron";
 
-    /// <summary>
-    /// Gets the width (in DIP) reserved for the arrow button area.
-    /// </summary>
-    protected virtual double ArrowAreaWidth => 22;
+    // The style name of the placeholder text in the default templates.
+    internal const string NAME_PLACEHOLDER = "Placeholder";
 
-    /// <summary>
-    /// Gets the corner radius used for the header border.
-    /// </summary>
-    protected virtual double CornerRadiusDip => CornerRadius;
+    // The width the default header reserves for the arrow.
+    internal const double ARROW_AREA_WIDTH = 22;
+
+    // Whether the default header shows the placeholder: nothing selected and a placeholder to show. Focus hides it through the style.
+    internal static readonly MewProperty<bool> IsPlaceholderVisibleProperty =
+        MewProperty<bool>.Register<DropDownBase>("IsPlaceholderVisible", false, MewPropertyOptions.None);
+
+    private UIElement? _headerPanel;
+
+    /// <summary>Records the header row of the applied template, which measures from this control's state.</summary>
+    internal void SetHeaderPanel(UIElement? panel) => _headerPanel = panel;
+
+    /// <summary>Measures the header again after a change its width or height depends on.</summary>
+    private protected void InvalidateHeaderMeasure()
+    {
+        _headerPanel?.InvalidateMeasure();
+        InvalidateMeasure();
+    }
+
+    protected override void OnTemplateDetached()
+    {
+        _headerPanel = null;
+        base.OnTemplateDetached();
+    }
 
     /// <summary>
     /// The header height, used both for header layout and as the popup anchor height.
     /// </summary>
-    protected double ResolveHeaderHeight()
+    protected internal double ResolveHeaderHeight()
     {
         if (!double.IsNaN(Height) && Height > 0)
         {
@@ -48,88 +59,20 @@ public abstract partial class DropDownBase : PopupOwnerBase
 
     protected override double ResolveAnchorHeight() => ResolveHeaderHeight();
 
-    /// <summary>
-    /// Measures the header (excluding margin).
-    /// </summary>
-    protected abstract Size MeasureHeader(Size availableSize);
+    /// <summary>The header height inside the border, which the default header lays its row out in.</summary>
+    internal double ResolveHeaderBandHeight() => Math.Max(0, ResolveHeaderHeight() - GetBorderVisualInset() * 2);
 
-    /// <summary>
-    /// Renders the header content (text/content area). The arrow is rendered by the base.
-    /// </summary>
-    protected abstract void RenderHeaderContent(IGraphicsContext context, Rect headerRect, Rect innerHeaderRect);
-
-    protected override Size MeasureContent(Size availableSize)
+    /// <summary>The header row inside the pixel-snapped border, in the coordinates this control is arranged in.</summary>
+    internal Rect GetHeaderBandRect()
     {
-        if (HasTemplateInstance)
-        {
-            return base.MeasureContent(availableSize);
-        }
-
-        var borderInset = GetBorderVisualInset();
-        var hInset = borderInset * 2 + Padding.HorizontalThickness;
-        var innerWidth = Math.Max(0, availableSize.Width - hInset);
-        var header = MeasureHeader(new Size(innerWidth, availableSize.Height));
-        return new Size(header.Width + hInset, header.Height);
+        var snapped = GetSnappedBorderBounds(Bounds);
+        return new Rect(snapped.X, snapped.Y, snapped.Width, ResolveHeaderHeight()).Deflate(new Thickness(GetBorderVisualInset()));
     }
 
-    protected override void OnRender(IGraphicsContext context)
-    {
-        if (!HasTemplateInstance)
-        {
-            var bounds = GetSnappedBorderBounds(Bounds);
-            double radius = CornerRadiusDip;
+    /// <summary>The width the selection display asks for, independent of the current selection so selecting never resizes the control.</summary>
+    internal virtual double MeasureHeaderContentWidth() => 0;
 
-            DrawBackgroundAndBorder(
-                context,
-                bounds,
-                Background,
-                BorderBrush,
-                BorderThickness,
-                radius);
-
-            var (headerRect, innerHeaderRect) = GetHeaderRects(bounds);
-
-            ArrowForeground = Foreground;
-            var profiler = PerformanceProfiler.Instance;
-            using (DevToolsGate.IsSupported && profiler.IsEnabled ? profiler.SampleElement(typeof(DropDownBase), ProfilerSampleCategory.Render, this) : default)
-            {
-                RenderHeaderContent(context, headerRect, innerHeaderRect);
-            }
-        }
-
-        // Popup bounds update lives on PopupOwnerBase.
-        base.OnRender(context);
-    }
-
-    /// <summary>Draws the arrow over the header after the children, in the colour <see cref="RenderHeaderContent"/> chose this pass.</summary>
-    protected override void OnRenderOverlay(IGraphicsContext context)
-    {
-        if (HasTemplateInstance)
-        {
-            return;
-        }
-
-        var (_, innerHeaderRect) = GetHeaderRects(GetSnappedBorderBounds(Bounds));
-        DrawArrow(context, innerHeaderRect, ArrowForeground, IsDropDownOpen);
-    }
-
-    /// <summary>The header row of the snapped border bounds, and the same row inside the border.</summary>
-    private (Rect Header, Rect InnerHeader) GetHeaderRects(Rect bounds)
-    {
-        var headerRect = new Rect(bounds.X, bounds.Y, bounds.Width, ResolveAnchorHeight());
-        return (headerRect, headerRect.Deflate(new Thickness(GetBorderVisualInset())));
-    }
-
-    private void DrawArrow(IGraphicsContext context, Rect headerRect, Color color, bool isUp)
-    {
-        double centerX = headerRect.Right - ArrowAreaWidth / 2;
-        double centerY = headerRect.Y + headerRect.Height / 2;
-
-        Glyph.Draw(
-            context,
-            new Point(centerX, centerY),
-            size: 4,
-            color,
-            isUp ? GlyphKind.ChevronUp : GlyphKind.ChevronDown);
-    }
+    /// <summary>Recomputes <see cref="IsPlaceholderVisibleProperty"/> from <paramref name="hasSelection"/> and <paramref name="placeholder"/>.</summary>
+    private protected void UpdatePlaceholderVisibility(bool hasSelection, string? placeholder)
+        => SetValue(IsPlaceholderVisibleProperty, !hasSelection && !string.IsNullOrEmpty(placeholder));
 }

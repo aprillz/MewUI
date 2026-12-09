@@ -23,6 +23,95 @@ public sealed class NavigationViewPaneTests
     }
 
     [TestMethod]
+    public void OverlayPane_TakesTheWindowsPopupMaterial()
+    {
+        var view = new NavigationView();
+        var window = HeadlessWindow.Create(NARROW, 500);
+        window.Content = view;
+        window.PerformLayout();
+        var pane = (Border)VisualTree.Find(view, element => element is Border { Child: DockPanel })!;
+        var solid = pane.Background;
+        Assert.IsNull(pane.BackdropFilter, "no material is set anywhere");
+
+        window.PopupSystemBackdrop = SystemBackdrop.Acrylic;
+        Assert.IsNotNull(pane.BackdropFilter, "the overlay pane did not take the window's popup material");
+        Assert.IsLessThan(255, (int)pane.Background.A, "the pane fill hides the material");
+        Assert.IsNotNull(pane.BackdropFallbackBrush, "a surface that cannot be read leaves the pane see-through");
+
+        window.PopupSystemBackdrop = null;
+        Assert.IsNull(pane.BackdropFilter, "clearing the window's material left the pane on it");
+        var theme = window.ThemeInternal;
+        window.BroadcastThemeChanged(theme, theme with { Metrics = theme.Metrics with { PreferredPopupBackdrop = SystemBackdrop.Blur } });
+        window.PerformLayout();
+        Assert.IsNotNull(pane.BackdropFilter, "the overlay pane did not take the theme's preferred material");
+
+        window.SetClientSizeDip(WIDE, 500);
+        window.PerformLayout();
+        Assert.AreEqual(PaneDisplayMode.Inline, view.EffectivePaneDisplayMode);
+        Assert.IsNull(pane.BackdropFilter, "an inline pane kept the material");
+        Assert.AreEqual(solid, pane.Background);
+    }
+
+    [TestMethod]
+    public void OverlayPane_IsAnInsetCard_AndTheListsInsetTheirRowsInBothPlacements()
+    {
+        var view = new NavigationView().Items(new[] { "Home", "Settings" }).FooterItems(new[] { "Account" });
+        var window = HeadlessWindow.Create(NARROW, 500);
+        window.Content = view;
+        window.PerformLayout();
+        var metrics = window.ThemeInternal.Metrics;
+        var pane = (Border)VisualTree.Find(view, element => element is Border { Child: DockPanel })!;
+        var margin = metrics.ItemsContainerPadding;
+
+        Assert.AreEqual(PaneDisplayMode.Overlay, view.EffectivePaneDisplayMode);
+        Assert.AreEqual(metrics.ControlCornerRadius, pane.CornerRadius);
+        Assert.IsGreaterThan(0, pane.BorderThickness, "the overlay card has no outline");
+        Assert.AreEqual(view.Bounds.Y + margin.Top, pane.Bounds.Y, "the card is not inset from the top");
+        Assert.AreEqual(view.Bounds.Height - margin.VerticalThickness, pane.Bounds.Height, "the card is not inset from the bottom");
+        AssertListsInsetRows(view, metrics);
+
+        window.SetClientSizeDip(WIDE, 500);
+        window.PerformLayout();
+        Assert.AreEqual(PaneDisplayMode.Inline, view.EffectivePaneDisplayMode);
+        Assert.AreEqual(0, pane.CornerRadius, "an inline pane kept the card corners");
+        Assert.AreEqual(0, pane.BorderThickness, "an inline pane kept the card outline");
+        Assert.AreEqual(view.Bounds.Y, pane.Bounds.Y);
+        Assert.AreEqual(view.Bounds.Height, pane.Bounds.Height);
+        AssertListsInsetRows(view, metrics);
+    }
+
+    [TestMethod]
+    public void CompactRail_HoldsSquareRows_UnderTheToggle()
+    {
+        var view = new NavigationView { PaneDisplayMode = PaneDisplayMode.Inline, IsPaneOpen = false }
+            .Items(new[] { "Home", "Settings" });
+        var window = HeadlessWindow.Create(WIDE, 500);
+        window.Content = view;
+        window.PerformLayout();
+        var inset = window.ThemeInternal.Metrics.ItemsContainerPadding;
+
+        var row = (ItemContainer?)VisualTree.Find(view.Pane, element => element is ItemContainer);
+        Assert.IsNotNull(row);
+        Assert.AreEqual(row.Bounds.Height, row.Bounds.Width, "a rail row is not square");
+
+        var toggle = (Button)VisualTree.Find(view, element => element is Button)!;
+        Assert.AreEqual(row.Bounds.X, toggle.Bounds.X, "the toggle does not line up with the rail's rows");
+        Assert.AreEqual(row.Bounds.Width, toggle.Bounds.Width);
+        Assert.AreEqual(view.Bounds.Y + inset.Top, toggle.Bounds.Y);
+    }
+
+    private static void AssertListsInsetRows(NavigationView view, ThemeMetrics metrics)
+    {
+        foreach (var list in new[] { view.Pane, view.FooterPane })
+        {
+            Assert.AreEqual(metrics.ItemsContainerPadding, list.Padding);
+            var row = (ItemContainer?)VisualTree.Find(list, element => element is ItemContainer);
+            Assert.IsNotNull(row, "no row was realized");
+            Assert.AreEqual(metrics.ControlCornerRadius, row.CornerRadius, "the row highlight is not rounded");
+        }
+    }
+
+    [TestMethod]
     public void Auto_ResolvesToInline_WhenWide()
     {
         var view = Laid(new NavigationView(), WIDE);

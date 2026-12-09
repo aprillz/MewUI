@@ -6,7 +6,7 @@ namespace Aprillz.MewUI.Controls;
 /// Draws one top-level item of a <see cref="MenuBar"/>, so a change of that item records this row alone.
 /// The bar lays the rows out and takes all input; a row is never hit.
 /// </summary>
-internal sealed class MenuBarRow : Control
+public sealed class MenuBarRow : Control
 {
     // Removes beforefieldinit: nothing reads the field below, so trimming would otherwise drop its
     // initializer and the registration with it.
@@ -37,17 +37,21 @@ internal sealed class MenuBarRow : Control
             ],
         });
 
+    // The bar that owns the row; under a template the row's parent is the bar's host area instead.
+    private readonly MenuBar _bar;
     private MenuItem? _item;
     private bool _isHot;
     private bool _isOpen;
     private double _itemRadius;
 
-    internal MenuBarRow()
+    internal MenuBarRow(MenuBar bar)
     {
+        _bar = bar;
         IsHitTestVisible = false;
     }
 
-    internal MenuItem? Item => _item;
+    /// <summary>Gets the menu item this row draws, or null while the row is unused.</summary>
+    public MenuItem? Item => _item;
 
     internal double ItemRadius
     {
@@ -127,7 +131,8 @@ internal sealed class MenuBarRow : Control
 
     protected override void OnRender(IGraphicsContext context)
     {
-        if (Parent is not MenuBar bar || _item == null)
+        var bar = _bar;
+        if (_item == null)
         {
             return;
         }

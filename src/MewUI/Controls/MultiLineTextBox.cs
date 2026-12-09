@@ -11,7 +11,7 @@ namespace Aprillz.MewUI.Controls;
 /// Multi-line editor built on the extensible text view engine.
 /// It does not use the legacy Controls.Text formatter, view, or measurement caches.
 /// </summary>
-public sealed partial class MultiLineTextBox : TextBase, IVisualTreeHost, ITextViewHost, ITextViewLayerDrawing
+public sealed partial class MultiLineTextBox : TextBase, ITextContentAreaOwner, IVisualTreeHost, ITextViewHost, ITextViewLayerDrawing
 {
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<MultiLineTextBox>(DefaultStyles.CreateMultiLineTextBoxStyle);
@@ -241,9 +241,14 @@ public sealed partial class MultiLineTextBox : TextBase, IVisualTreeHost, ITextV
     }
 
     protected override Size MeasureContent(Size availableSize)
+        => IsTemplateApplied ? base.MeasureContent(availableSize) : MeasureText(availableSize, BorderThickness);
+
+    Size ITextContentAreaOwner.MeasureTextArea(Size availableSize) => MeasureText(availableSize, 0);
+
+    private Size MeasureText(Size availableSize, double borderThickness)
     {
         double lineHeight = Math.Max(16, FontSize * 1.4);
-        if (SizeToDocument && TryMeasureDocument(availableSize, out var documentSize))
+        if (SizeToDocument && TryMeasureDocument(availableSize, borderThickness, out var documentSize))
         {
             return new Size(Math.Max(40, documentSize.Width), Math.Max(lineHeight, documentSize.Height));
         }
@@ -258,7 +263,7 @@ public sealed partial class MultiLineTextBox : TextBase, IVisualTreeHost, ITextV
     /// <summary>
     /// Document extent at the offered width, or false when no view can be built yet.
     /// </summary>
-    private bool TryMeasureDocument(Size availableSize, out Size documentSize)
+    private bool TryMeasureDocument(Size availableSize, double borderThickness, out Size documentSize)
     {
         documentSize = default;
         EnsureView();
@@ -267,8 +272,8 @@ public sealed partial class MultiLineTextBox : TextBase, IVisualTreeHost, ITextV
             return false;
         }
 
-        double chromeWidth = Padding.HorizontalThickness + (BorderThickness * 2);
-        double chromeHeight = Padding.VerticalThickness + (BorderThickness * 2);
+        double chromeWidth = Padding.HorizontalThickness + (borderThickness * 2);
+        double chromeHeight = Padding.VerticalThickness + (borderThickness * 2);
 
         double offeredWidth = double.IsPositiveInfinity(availableSize.Width)
             ? _view.Viewport.Width
@@ -322,6 +327,16 @@ public sealed partial class MultiLineTextBox : TextBase, IVisualTreeHost, ITextV
     protected override void ArrangeContent(Rect bounds)
     {
         base.ArrangeContent(bounds);
+        if (!IsTemplateApplied)
+        {
+            ArrangeText();
+        }
+    }
+
+    void ITextContentAreaOwner.ArrangeTextArea(Rect bounds) => ArrangeText();
+
+    private void ArrangeText()
+    {
         _contentBounds = GetEditorContentBounds();
         UpdateViewport();
         ArrangeScrollBars();
@@ -338,10 +353,43 @@ public sealed partial class MultiLineTextBox : TextBase, IVisualTreeHost, ITextV
 
     protected override void OnRender(IGraphicsContext context)
     {
+        // A template owns the chrome, and its content host draws the placeholder.
+        if (IsTemplateApplied)
+        {
+            return;
+        }
+
         var bounds = GetSnappedBorderBounds(Bounds);
         DrawBackgroundAndBorder(context, bounds, Background, BorderBrush, BorderThickness, CornerRadius);
+        RenderText(context);
+    }
+
+    void ITextContentAreaOwner.RenderTextArea(IGraphicsContext context) => RenderText(context);
+
+    UIElement? ITextContentAreaOwner.HitTestTextArea(Point point) => HitTestText(point);
+
+    bool ITextContentAreaOwner.VisitTextAreaChildren(Func<Element, bool> visitor) => VisitTextChildren(visitor);
+
+    ChildClip? ITextContentAreaOwner.GetTextAreaChildClip(UIElement child) => GetTextChildClip(child);
+
+    private protected override void MoveTextChildrenTo(Element? parent)
+    {
+        foreach (var visual in _layerVisuals)
+        {
+            visual.Parent = parent;
+        }
+
+        _verticalScrollBar.Parent = parent;
+        _horizontalScrollBar.Parent = parent;
+    }
+
+    // The box the scroll bars lie along: the control, or the content host's area under a template.
+    private Rect ScrollBarFrame => TextArea != null ? TextArea.Bounds : Bounds;
+
+    private void RenderText(IGraphicsContext context)
+    {
         _contentBounds = GetEditorContentBounds();
-        if (!ShowsPlaceholder)
+        if (!ShowsPlaceholder || HasPlaceholderPart)
         {
             return;
         }
@@ -365,14 +413,28 @@ public sealed partial class MultiLineTextBox : TextBase, IVisualTreeHost, ITextV
 
     /// <summary>The layer visuals draw under the text clip; the scroll bars lie over the frame unclipped.</summary>
     protected override ChildClip? GetChildClip(UIElement child)
+        => IsTemplateApplied ? base.GetChildClip(child) : GetTextChildClip(child);
+
+    private ChildClip? GetTextChildClip(UIElement child)
         => child is TextViewLayerVisual ? new ChildClip(GetTextClip()) : null;
 
     protected override UIElement? OnHitTest(Point point)
     {
+        if (IsTemplateApplied)
+        {
+            return base.OnHitTest(point);
+        }
+
         if (!IsVisible || !IsHitTestVisible || !IsEffectivelyEnabled)
         {
             return null;
         }
+
+        return HitTestText(point);
+    }
+
+    private UIElement? HitTestText(Point point)
+    {
         if (_verticalScrollBar.IsVisible && _verticalScrollBar.Bounds.Contains(point))
         {
             return _verticalScrollBar;
@@ -381,7 +443,7 @@ public sealed partial class MultiLineTextBox : TextBase, IVisualTreeHost, ITextV
         {
             return _horizontalScrollBar;
         }
-        return Bounds.Contains(point) ? this : null;
+        return ScrollBarFrame.Contains(point) ? this : null;
     }
 
     void ITextViewLayerDrawing.DrawLayerGroup(IGraphicsContext context, TextViewLayerAnchor anchor)
@@ -819,7 +881,8 @@ public sealed partial class MultiLineTextBox : TextBase, IVisualTreeHost, ITextV
         UpdateScrollBarRanges();
         if (vertical)
         {
-            _verticalScrollBar.Arrange(new Rect(Bounds.Right - thickness, Bounds.Y, thickness, Bounds.Height));
+            var frame = ScrollBarFrame;
+            _verticalScrollBar.Arrange(new Rect(frame.Right - thickness, frame.Y, thickness, frame.Height));
         }
         else
         {
@@ -827,7 +890,8 @@ public sealed partial class MultiLineTextBox : TextBase, IVisualTreeHost, ITextV
         }
         if (horizontal)
         {
-            _horizontalScrollBar.Arrange(new Rect(Bounds.X, Bounds.Bottom - thickness, Bounds.Width, thickness));
+            var frame = ScrollBarFrame;
+            _horizontalScrollBar.Arrange(new Rect(frame.X, frame.Bottom - thickness, frame.Width, thickness));
         }
         else
         {
@@ -891,13 +955,7 @@ public sealed partial class MultiLineTextBox : TextBase, IVisualTreeHost, ITextV
         };
 
     private Rect GetEditorContentBounds()
-    {
-        var snapped = GetSnappedBorderBounds(Bounds);
-        double border = GetBorderVisualInset();
-        return LayoutRounding.SnapViewportRectToPixels(
-            snapped.Deflate(new Thickness(border)).Deflate(Padding),
-            GetDpi() / 96.0);
-    }
+        => LayoutRounding.SnapViewportRectToPixels(GetTextFrame().Deflate(Padding), GetDpi() / 96.0);
 
     private void OnDocumentChanged(TextChange change)
     {
@@ -1440,5 +1498,8 @@ public sealed partial class MultiLineTextBox : TextBase, IVisualTreeHost, ITextV
     }
 
     bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor)
+        => TemplateVisualRoot is Element root ? visitor(root) : VisitTextChildren(visitor);
+
+    private bool VisitTextChildren(Func<Element, bool> visitor)
         => TextViewLayerVisuals.Visit(_layerVisuals, visitor) && visitor(_verticalScrollBar) && visitor(_horizontalScrollBar);
 }

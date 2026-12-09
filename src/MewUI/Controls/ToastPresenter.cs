@@ -8,6 +8,25 @@ namespace Aprillz.MewUI.Controls;
 /// </summary>
 internal sealed class ToastPresenter : Control, IVisualTreeHost
 {
+    private const string TOAST_STYLE = "toast";
+
+    // Without a static constructor the type is beforefieldinit, and nothing reads the field below,
+    // so the registration can still be pending when the toast resolves its style name.
+    static ToastPresenter() { }
+
+    private static readonly bool _toastStyleRegistered =
+        FrameworkNamedStyles.Register(TOAST_STYLE, static () => new Style(typeof(Border))
+        {
+            Setters =
+            [
+                Setter.Create(CornerRadiusProperty, theme => theme.Metrics.ControlCornerRadius),
+                Setter.Create(BorderThicknessProperty, theme => theme.Metrics.ControlBorderThickness),
+                Setter.Create(BackgroundProperty, theme => theme.Palette.ControlBackground),
+                Setter.Create(ForegroundProperty, theme => theme.Palette.WindowText),
+                Setter.Create(BorderBrushProperty, theme => ThemeColors.AccentTintedBorder(theme)),
+            ],
+        });
+
     private const double SHADOW_BLUR_RADIUS = 24;
     private const double SHADOW_OFFSET_Y = 4;
 
@@ -77,10 +96,9 @@ internal sealed class ToastPresenter : Control, IVisualTreeHost
 
     private Element CreateDefaultContent(string text)
     {
-        var palette = Theme.Palette;
-        var metrics = Theme.Metrics;
         var border = new Border
         {
+            StyleName = TOAST_STYLE,
             HorizontalAlignment = HorizontalAlignment.Center,
             Padding = new Thickness(16, 6, 16, 6),
             Child = new TextBlock
@@ -88,12 +106,7 @@ internal sealed class ToastPresenter : Control, IVisualTreeHost
                 Text = text,
             },
         };
-        border.WithTheme((t, c) => c
-            .CornerRadius(t.Metrics.ControlCornerRadius)
-            .BorderThickness(t.Metrics.ControlBorderThickness)
-            .Background(t.Palette.ControlBackground)
-            .Foreground(t.Palette.WindowText)
-            .BorderBrush(t.Palette.ControlBorder.Lerp(t.Palette.Accent, 0.5)));
+        RecordTemplatedParent(border, this);
         return new ShadowHost(border);
     }
 
@@ -113,7 +126,7 @@ internal sealed class ToastPresenter : Control, IVisualTreeHost
                 if (cb.Width > 0 && cb.Height > 0)
                 {
                     int strength = Theme.IsDark ? 128 : 64;
-                    double cornerRadius = Theme.Metrics.ControlCornerRadius;
+                    double cornerRadius = Content is Control surface ? surface.CornerRadius : 0;
                     context.DrawBoxShadow(
                         new Rect(cb.X, cb.Y + SHADOW_OFFSET_Y, cb.Width, cb.Height - SHADOW_OFFSET_Y),
                         cornerRadius, SHADOW_BLUR_RADIUS,

@@ -885,6 +885,38 @@ public abstract partial class MewObject : IPropertyOwner
         NotifyIfValueSourceChanged(property, oldSource);
     }
 
+    /// <summary>
+    /// Attaches a binding a control template made for one of its parts. Unlike an application binding it
+    /// leaves the part's local value in place, which keeps winning over the bound value.
+    /// </summary>
+    internal void SetTemplateBinding(MewProperty property, IPropertyBinding binding)
+    {
+        ThrowIfReadOnly(property);
+        DisposeExistingBinding(property.Id);
+        ActivatePropertyBinding(property.Id, binding);
+    }
+
+    /// <summary>
+    /// Releases a binding attached by <see cref="SetTemplateBinding"/> and the value it supplied, unless
+    /// another binding has replaced it since.
+    /// </summary>
+    internal void ClearTemplateBinding(MewProperty property, IPropertyBinding binding)
+    {
+        if (_propertyBindings != null &&
+            _propertyBindings.TryGetValue(property.Id, out var current) &&
+            ReferenceEquals(current, binding))
+        {
+            var oldSource = PropertyStore.GetSource(property.Id);
+            DisposeExistingBinding(property.Id);
+            PropertyStore.ClearSource(property.Id, ValueSource.Binding);
+            NotifyIfValueSourceChanged(property, oldSource);
+        }
+        else
+        {
+            binding.Dispose();
+        }
+    }
+
     private static void ThrowIfReadOnly(MewProperty property)
     {
         if (property.IsReadOnly)

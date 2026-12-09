@@ -1,0 +1,298 @@
+using Aprillz.MewUI;
+using Aprillz.MewUI.Controls;
+using MewUI.Test.Infrastructure;
+
+namespace MewUI.Test.Controls;
+
+/// <summary>
+/// A template binding gives a part the owner's effective value at the binding tier, writes a change of the
+/// part back as a current value, and takes its value with it when the template is released.
+/// </summary>
+[TestClass]
+[DoNotParallelize]
+public sealed class TemplateBindingTests
+{
+    private const string PART_STYLE = "template-binding-part";
+
+    private static readonly Color OWNER = Color.FromRgb(10, 20, 30);
+    private static readonly Color STYLED = Color.FromRgb(200, 10, 30);
+    private static readonly Color DIRECT = Color.FromRgb(10, 200, 30);
+
+    private static Window Show(Element content, StyleSheet? sheet = null)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("GDI backend is Windows-only.");
+        }
+
+        var window = HeadlessWindow.Create(300, 200);
+        if (sheet != null)
+        {
+            window.StyleSheet = sheet;
+        }
+
+        window.Content = content;
+        window.PerformLayout();
+        return window;
+    }
+
+    private static StyleSheet PartSheet()
+    {
+        var sheet = new StyleSheet();
+        sheet.Define(PART_STYLE, static () => new Style(typeof(Border))
+        {
+            Setters = [Setter.Create(Border.BackgroundProperty, STYLED)],
+        });
+        return sheet;
+    }
+
+    [TestMethod]
+    public void TheOwnersInheritedValueIsRead()
+    {
+        Border? part = null;
+        var owner = new ContentControl
+        {
+            Template = new DelegateControlTemplate<ContentControl>((control, context) =>
+            {
+                part = new Border();
+                context.Bind(part, FrameworkElement.WidthProperty, TextElement.FontSizeProperty, static (double size) => size);
+                return part;
+            }),
+        };
+        var panel = new StackPanel().Children(owner);
+        panel.SetValue(TextElement.FontSizeProperty, 31.0);
+
+        var window = Show(panel);
+        Assert.AreEqual(31, part!.Width, "the owner has no font size of its own; the binding reads the inherited one");
+
+        panel.SetValue(TextElement.FontSizeProperty, 17.0);
+        Assert.AreEqual(17, part.Width, "a change of the inherited value did not reach the part");
+        window.Close();
+    }
+
+    [TestMethod]
+    public void TheBoundValueOverridesThePartsStyle()
+    {
+        Border? part = null;
+        var owner = new ContentControl
+        {
+            Background = OWNER,
+            Template = new DelegateControlTemplate<ContentControl>((control, context) =>
+            {
+                part = new Border { StyleName = PART_STYLE };
+                context.Bind(part, Control.BackgroundProperty);
+                return part;
+            }),
+        };
+
+        var window = Show(owner, PartSheet());
+
+        Assert.AreEqual(OWNER, part!.Background);
+        window.Close();
+    }
+
+    [TestMethod]
+    public void AValueSetOnThePartOverridesTheBoundValue()
+    {
+        Border? part = null;
+        var owner = new ContentControl
+        {
+            Background = OWNER,
+            Template = new DelegateControlTemplate<ContentControl>((control, context) =>
+            {
+                part = new Border { Background = DIRECT };
+                context.Bind(part, Control.BackgroundProperty);
+                return part;
+            }),
+        };
+
+        var window = Show(owner);
+        Assert.AreEqual(DIRECT, part!.Background);
+
+        owner.Background = STYLED;
+        Assert.AreEqual(DIRECT, part.Background, "an owner change replaced the value set on the part");
+
+        part.ClearLocalValue(Border.BackgroundProperty);
+        Assert.AreEqual(STYLED, part.Background, "clearing the part's own value did not reveal the bound value");
+        window.Close();
+    }
+
+    [TestMethod]
+    public void ReleasingTheTemplateReturnsThePartToItsStyle()
+    {
+        Border? part = null;
+        var owner = new ContentControl
+        {
+            Background = OWNER,
+            Template = new DelegateControlTemplate<ContentControl>((control, context) =>
+            {
+                part = new Border { StyleName = PART_STYLE };
+                context.Bind(part, Control.BackgroundProperty);
+                return part;
+            }),
+        };
+        var window = Show(owner, PartSheet());
+        var released = part!;
+
+        // The released part is kept in a tree so its style still resolves.
+        owner.Template = null;
+        owner.Content = released;
+        window.PerformLayout();
+
+        Assert.AreEqual(STYLED, released.Background, "the bound value stayed after the template was released");
+
+        owner.Background = DIRECT;
+        Assert.AreEqual(STYLED, released.Background, "a released binding still forwards");
+        window.Close();
+    }
+
+    private static (ProgressBar Owner, Slider Part, Window Window) TwoWayValue()
+    {
+        Slider? part = null;
+        var owner = new ProgressBar
+        {
+            Maximum = 100,
+            Value = 10,
+            Template = new DelegateControlTemplate<ProgressBar>((control, context) =>
+            {
+                part = new Slider { Maximum = 1000 };
+                context.Bind(part, RangeBase.ValueProperty, BindingMode.TwoWay);
+                return part;
+            }),
+        };
+
+        var window = Show(owner);
+        return (owner, part!, window);
+    }
+
+    [TestMethod]
+    public void ATwoWayBindingWritesThePartsChangeBack()
+    {
+        var (owner, part, window) = TwoWayValue();
+        Assert.AreEqual(10, part.Value);
+
+        part.SetCurrentValue(RangeBase.ValueProperty, 30);
+        Assert.AreEqual(30, owner.Value, "the part's change did not reach the owner");
+
+        owner.Value = 55;
+        Assert.AreEqual(55, part.Value, "the binding stopped following the owner after a write-back");
+        window.Close();
+    }
+
+    [TestMethod]
+    public void ThePartFollowsWhatTheOwnerKeptOfAWriteBack()
+    {
+        var (owner, part, window) = TwoWayValue();
+
+        part.SetCurrentValue(RangeBase.ValueProperty, 400);
+
+        Assert.AreEqual(100, owner.Value, "the owner did not coerce the value to its range");
+        Assert.AreEqual(100, part.Value, "the part kept a value the owner rejected");
+        window.Close();
+    }
+
+    [TestMethod]
+    public void AWriteBackKeepsTheApplicationsBindingOnTheOwner()
+    {
+        var (owner, part, window) = TwoWayValue();
+        var source = new ObservableValue<double>(20);
+        owner.SetBinding(RangeBase.ValueProperty, source, BindingMode.OneWay);
+        Assert.AreEqual(20, part.Value);
+
+        part.SetCurrentValue(RangeBase.ValueProperty, 30);
+        Assert.AreEqual(30, owner.Value);
+
+        source.Value = 70;
+        Assert.AreEqual(70, owner.Value, "the write-back replaced the application's binding");
+        Assert.AreEqual(70, part.Value);
+        window.Close();
+    }
+
+    [TestMethod]
+    public void AOneWayBindingDoesNotWriteBack()
+    {
+        Slider? part = null;
+        var owner = new ProgressBar
+        {
+            Value = 10,
+            Template = new DelegateControlTemplate<ProgressBar>((control, context) =>
+            {
+                part = new Slider();
+                context.Bind(part, RangeBase.ValueProperty);
+                return part;
+            }),
+        };
+        var window = Show(owner);
+
+        part!.SetCurrentValue(RangeBase.ValueProperty, 30);
+
+        Assert.AreEqual(10, owner.Value);
+        window.Close();
+    }
+
+    [TestMethod]
+    public void AReadOnlyTargetIsRejected()
+    {
+        var owner = new ContentControl
+        {
+            Template = new DelegateControlTemplate<ContentControl>((control, context) =>
+            {
+                var part = new Button();
+                context.Bind(part, Control.IsPressedProperty, UIElement.IsEnabledProperty);
+                return part;
+            }),
+        };
+
+        Assert.ThrowsExactly<InvalidOperationException>(() => Show(owner));
+    }
+
+    [TestMethod]
+    public void AReadOnlySourceIsReadButNotWritten()
+    {
+        Border? part = null;
+        var owner = new Button
+        {
+            Template = new DelegateControlTemplate<Button>((control, context) =>
+            {
+                part = new Border();
+                context.Bind(part, UIElement.IsHitTestVisibleProperty, Control.IsPressedProperty);
+                return part;
+            }),
+        };
+        var window = Show(owner);
+        Assert.IsFalse(part!.IsHitTestVisible);
+        window.Close();
+
+        var twoWay = new Button
+        {
+            Template = new DelegateControlTemplate<Button>((control, context) =>
+            {
+                var target = new Border();
+                context.Bind(target, UIElement.IsHitTestVisibleProperty, Control.IsPressedProperty, BindingMode.TwoWay);
+                return target;
+            }),
+        };
+        Assert.ThrowsExactly<InvalidOperationException>(() => Show(twoWay));
+    }
+
+    [TestMethod]
+    public void ATwoWayConversionNeedsTheWayBack()
+    {
+        var owner = new ContentControl
+        {
+            Template = new DelegateControlTemplate<ContentControl>((control, context) =>
+            {
+                var part = new Border();
+                context.Bind(
+                    part,
+                    FrameworkElement.WidthProperty,
+                    TextElement.FontSizeProperty,
+                    static (double size) => size,
+                    mode: BindingMode.TwoWay);
+                return part;
+            }),
+        };
+
+        Assert.ThrowsExactly<ArgumentException>(() => Show(owner));
+    }
+}

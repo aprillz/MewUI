@@ -22,6 +22,9 @@ public enum ScrollMode
 /// <summary>
 /// A scrollable content container with horizontal and vertical scrollbars.
 /// </summary>
+[TemplatePart(PART_CONTENT_HOST, typeof(Border), IsRequired = true)]
+[TemplatePart(PART_VERTICAL_SCROLL_BAR, typeof(ScrollBar))]
+[TemplatePart(PART_HORIZONTAL_SCROLL_BAR, typeof(ScrollBar))]
 public sealed partial class ScrollViewer : ContentControl
     , IVisualTreeHost
     , IFocusIntoViewHost
@@ -40,8 +43,28 @@ public sealed partial class ScrollViewer : ContentControl
         MewProperty<double>.RegisterReadOnly<ScrollViewer>(nameof(HorizontalOffset), 0);
     public static readonly MewProperty<double> HorizontalOffsetProperty = HorizontalOffsetPropertyKey.Property;
 
-    private readonly ScrollBar _vBar;
-    private readonly ScrollBar _hBar;
+    /// <summary>
+    /// The host part of a template: a <see cref="Border"/> the viewer puts its scrolled content into. The content is
+    /// the viewer's own working element, so a template without this part cannot show it.
+    /// </summary>
+    public const string PART_CONTENT_HOST = "PART_ContentHost";
+
+    /// <summary>The optional vertical bar of a template; without it the content still scrolls but shows no vertical bar.</summary>
+    public const string PART_VERTICAL_SCROLL_BAR = "PART_VerticalScrollBar";
+
+    /// <summary>The optional horizontal bar of a template; without it the content still scrolls but shows no horizontal bar.</summary>
+    public const string PART_HORIZONTAL_SCROLL_BAR = "PART_HorizontalScrollBar";
+
+    private readonly ScrollBar _builtInVBar;
+    private readonly ScrollBar _builtInHBar;
+
+    // The bars the viewer drives: its own, or a template's parts.
+    private ScrollBar _vBar;
+    private ScrollBar _hBar;
+    private ScrollArea? _scrollArea;
+
+    internal override Element? TemplateLayoutArea => _scrollArea;
+    private Border? _contentHost;
     private readonly ScrollController _scroll = new();
 
     private Size _extent = Size.Empty;
@@ -263,33 +286,209 @@ public sealed partial class ScrollViewer : ContentControl
     /// </summary>
     public ScrollViewer()
     {
-        _vBar = new ScrollBar { Orientation = Orientation.Vertical, IsVisible = false };
-        _hBar = new ScrollBar { Orientation = Orientation.Horizontal, IsVisible = false };
+        _builtInVBar = new ScrollBar { Orientation = Orientation.Vertical, IsVisible = false };
+        _builtInHBar = new ScrollBar { Orientation = Orientation.Horizontal, IsVisible = false };
+        _vBar = _builtInVBar;
+        _hBar = _builtInHBar;
 
         _vBar.Parent = this;
         _hBar.Parent = this;
 
-        _barFade = new ScrollBarFade(this, _vBar, _hBar, InvalidateVisual);
+        _barFade = new ScrollBarFade(this, InvalidateVisual);
+        ConnectBar(_vBar, OnVerticalBarValueChanged);
+        ConnectBar(_hBar, OnHorizontalBarValueChanged);
+    }
 
+    private void ConnectBar(ScrollBar bar, Action<double> valueChanged)
+    {
         // A bar keeps the fade revealed while it holds the capture; re-evaluate once the drag lets go.
-        _vBar.CaptureEnded = OnBarCaptureEnded;
-        _hBar.CaptureEnded = OnBarCaptureEnded;
+        bar.CaptureEnded = OnBarCaptureEnded;
+        bar.ValueChanged += valueChanged;
+    }
 
-        _vBar.ValueChanged += v =>
-        {
-            VerticalOffset = v;
-            RaiseScrolled();
-            ReevaluateMouseOverAfterScroll();
-            NotifyScrollChanged();
-        };
+    private void DisconnectBar(ScrollBar bar, Action<double> valueChanged)
+    {
+        bar.CaptureEnded = null;
+        bar.ValueChanged -= valueChanged;
+    }
 
-        _hBar.ValueChanged += v =>
+    private void OnVerticalBarValueChanged(double value)
+    {
+        VerticalOffset = value;
+        RaiseScrolled();
+        ReevaluateMouseOverAfterScroll();
+        NotifyScrollChanged();
+    }
+
+    private void OnHorizontalBarValueChanged(double value)
+    {
+        HorizontalOffset = value;
+        RaiseScrolled();
+        ReevaluateMouseOverAfterScroll();
+        NotifyScrollChanged();
+    }
+
+    /// <summary>Switches the bars the viewer drives; a missing part keeps the viewer's own bar out of the tree.</summary>
+    private void UseBars(ScrollBar vertical, ScrollBar horizontal)
+    {
+        if (!ReferenceEquals(_vBar, vertical))
         {
-            HorizontalOffset = v;
-            RaiseScrolled();
-            ReevaluateMouseOverAfterScroll();
-            NotifyScrollChanged();
-        };
+            DisconnectBar(_vBar, OnVerticalBarValueChanged);
+            _vBar = vertical;
+            ConnectBar(_vBar, OnVerticalBarValueChanged);
+        }
+
+        if (!ReferenceEquals(_hBar, horizontal))
+        {
+            DisconnectBar(_hBar, OnHorizontalBarValueChanged);
+            _hBar = horizontal;
+            ConnectBar(_hBar, OnHorizontalBarValueChanged);
+        }
+
+        InvalidateArrange();
+    }
+
+    protected override MewProperty<Element?>? DefaultContentSource => null;
+
+    protected override void OnApplyTemplate()
+    {
+        base.OnApplyTemplate();
+
+        _contentHost = GetRequiredTemplateChild<Border>(PART_CONTENT_HOST);
+        _builtInVBar.Parent = null;
+        _builtInHBar.Parent = null;
+        if (Content != null && Content.Parent == this)
+        {
+            Content.Parent = null;
+        }
+
+        _scrollArea = new ScrollArea(this);
+        _contentHost.Child = _scrollArea;
+        UseBars(
+            GetTemplateChild<ScrollBar>(PART_VERTICAL_SCROLL_BAR) ?? _builtInVBar,
+            GetTemplateChild<ScrollBar>(PART_HORIZONTAL_SCROLL_BAR) ?? _builtInHBar);
+
+        // A bar asks for the whole length it is offered, so one that shows before the first arrange decides
+        // it is needed would stretch a viewer that is measured to find its natural size.
+        _vBar.IsVisible = false;
+        _hBar.IsVisible = false;
+    }
+
+    protected override void OnTemplateDetached()
+    {
+        base.OnTemplateDetached();
+        if (_contentHost == null || _scrollArea == null)
+        {
+            return;
+        }
+
+        UseBars(_builtInVBar, _builtInHBar);
+        _scrollArea.Release();
+        if (ReferenceEquals(_contentHost.Child, _scrollArea))
+        {
+            _contentHost.Child = null;
+        }
+
+        _scrollArea = null;
+        _contentHost = null;
+        _builtInVBar.Parent = this;
+        _builtInHBar.Parent = this;
+        if (Content != null && Content.Parent == null)
+        {
+            Content.Parent = this;
+        }
+
+        InvalidateMeasure();
+    }
+
+    protected override void OnContentChanged(Element? oldValue, Element? newValue)
+    {
+        base.OnContentChanged(oldValue, newValue);
+        if (_scrollArea == null)
+        {
+            return;
+        }
+
+        if (oldValue != null && ReferenceEquals(oldValue.Parent, _scrollArea))
+        {
+            oldValue.Parent = null;
+        }
+
+        if (newValue != null && newValue.Parent == null)
+        {
+            newValue.Parent = _scrollArea;
+        }
+
+        _scrollArea.InvalidateMeasure();
+    }
+
+    /// <summary>The box the content and the bars share, and the border inside it: the host part's area under a template.</summary>
+    private void GetFrame(out Rect bounds, out double borderInset)
+    {
+        if (_scrollArea != null)
+        {
+            bounds = _scrollArea.Bounds;
+            borderInset = 0;
+        }
+        else
+        {
+            bounds = Bounds;
+            borderInset = GetBorderVisualInset();
+        }
+    }
+
+    /// <summary>Holds the content in the host part, laying it out and clipping it as the viewer does without a template.</summary>
+    private sealed class ScrollArea : FrameworkElement, IVisualTreeHost
+    {
+        private readonly ScrollViewer _owner;
+
+        public ScrollArea(ScrollViewer owner)
+        {
+            _owner = owner;
+            if (owner.Content != null && owner.Content.Parent == null)
+            {
+                owner.Content.Parent = this;
+            }
+        }
+
+        public void Release()
+        {
+            if (_owner.Content != null && ReferenceEquals(_owner.Content.Parent, this))
+            {
+                _owner.Content.Parent = null;
+            }
+        }
+
+        protected override Size MeasureContent(Size availableSize) => _owner.MeasureScroll(availableSize, 0);
+
+        protected override void ArrangeContent(Rect bounds) => _owner.ArrangeScroll(bounds, 0);
+
+        internal override bool IsChildFrame(UIElement child)
+            => ReferenceEquals(child, _owner.Content) && child is not IScrollContent;
+
+        protected override ChildClip? GetChildClip(UIElement child)
+        {
+            if (!ReferenceEquals(child, _owner.Content))
+            {
+                return null;
+            }
+
+            _owner.GetContentClip(out var clip, out double clipRadius);
+            return ChildClip.Rounded(clip, clipRadius);
+        }
+
+        protected override UIElement? OnHitTest(Point point)
+        {
+            if (!IsVisible || !IsHitTestVisible || !IsEffectivelyEnabled || !Bounds.Contains(point))
+            {
+                return null;
+            }
+
+            return _owner.Content is UIElement content ? content.HitTest(point) ?? this : this;
+        }
+
+        bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor)
+            => _owner.Content == null || visitor(_owner.Content);
     }
 
     private double DpiScale => GetDpi() / 96.0;
@@ -334,9 +533,10 @@ public sealed partial class ScrollViewer : ContentControl
     }
 
     protected override Size MeasureContent(Size availableSize)
+        => IsTemplateApplied ? base.MeasureContent(availableSize) : MeasureScroll(availableSize, GetBorderVisualInset());
+
+    private Size MeasureScroll(Size availableSize, double borderInset)
     {
-        // We don't draw our own border by default; rely on content.
-        var borderInset = GetBorderVisualInset();
         var chromeSlot = new Rect(0, 0, availableSize.Width, availableSize.Height)
             .Deflate(new Thickness(borderInset));
 
@@ -408,7 +608,17 @@ public sealed partial class ScrollViewer : ContentControl
 
     protected override void ArrangeContent(Rect bounds)
     {
-        var borderInset = GetBorderVisualInset();
+        if (IsTemplateApplied)
+        {
+            base.ArrangeContent(bounds);
+            return;
+        }
+
+        ArrangeScroll(bounds, GetBorderVisualInset());
+    }
+
+    private void ArrangeScroll(Rect bounds, double borderInset)
+    {
         var viewport = GetContentViewportBounds(bounds, borderInset);
 
         var dpiScale = DpiScale;
@@ -469,14 +679,19 @@ public sealed partial class ScrollViewer : ContentControl
             }
         }
 
-        ArrangeBars(GetChromeBounds(bounds, borderInset));
+        // A template lays out its own bar parts.
+        if (_scrollArea == null)
+        {
+            ArrangeBars(GetChromeBounds(bounds, borderInset));
+        }
+
         NotifyScrollChanged();
     }
 
     protected override void OnRender(IGraphicsContext context)
     {
-        // Optional background/border (thin style defaults to none).
-        if (Background.A > 0 || BorderThickness > 0)
+        // Optional background/border (thin style defaults to none); a template owns all of it.
+        if (!IsTemplateApplied && Background.A > 0 || BorderThickness > 0)
         {
             DrawBackgroundAndBorder(context, Bounds, Background, BorderBrush, BorderThickness, CornerRadius);
         }
@@ -487,12 +702,12 @@ public sealed partial class ScrollViewer : ContentControl
     /// scroll-driven content stays where the viewport is and places its items itself.
     /// </summary>
     internal override bool IsChildFrame(UIElement child)
-        => ReferenceEquals(child, Content) && child is not IScrollContent;
+        => _scrollArea == null && ReferenceEquals(child, Content) && child is not IScrollContent;
 
     /// <summary>The content is clipped to the viewport; the bars draw over it unclipped.</summary>
     protected override ChildClip? GetChildClip(UIElement child)
     {
-        if (!ReferenceEquals(child, Content))
+        if (_scrollArea != null || !ReferenceEquals(child, Content))
         {
             return null;
         }
@@ -503,11 +718,12 @@ public sealed partial class ScrollViewer : ContentControl
 
     private void GetContentClip(out Rect clip, out double clipRadius)
     {
-        var borderInset = GetBorderVisualInset();
-        var viewport = GetContentViewportBounds(Bounds, borderInset);
+        GetFrame(out var frame, out double borderInset);
+        var viewport = GetContentViewportBounds(frame, borderInset);
         clip = GetContentClipBounds(viewport);
 
-        clipRadius = Math.Max(0, CornerRadius - Math.Min(Padding.Left, Math.Min(Padding.Right, Math.Min(Padding.Top, Padding.Bottom))));
+        double cornerRadius = _contentHost != null ? _contentHost.CornerRadius : CornerRadius;
+        clipRadius = Math.Max(0, cornerRadius - Math.Min(Padding.Left, Math.Min(Padding.Right, Math.Min(Padding.Top, Padding.Bottom))));
         if (clipRadius > 0)
         {
             clipRadius = Math.Min(clipRadius, Math.Min(clip.Width, clip.Height) / 2);
@@ -516,6 +732,11 @@ public sealed partial class ScrollViewer : ContentControl
 
     protected override UIElement? OnHitTest(Point point)
     {
+        if (IsTemplateApplied)
+        {
+            return base.OnHitTest(point);
+        }
+
         if (!IsVisible || !IsHitTestVisible || !IsEffectivelyEnabled)
         {
             return null;
@@ -609,6 +830,7 @@ public sealed partial class ScrollViewer : ContentControl
 
     bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor)
     {
+        if (TemplateVisualRoot is Element root) return visitor(root);
         if (Content != null && !visitor(Content)) return false;
         if (!visitor(_vBar)) return false;
         return visitor(_hBar);
@@ -714,8 +936,8 @@ public sealed partial class ScrollViewer : ContentControl
 
         // Avoid expanding past the scroll chrome (or into negative coordinates). Some backends clamp
         // negative clip origins, which effectively shifts the clip right and can "eat" the leftmost pixel.
-        var borderInset = GetBorderVisualInset();
-        var chrome = GetChromeBounds(Bounds, borderInset);
+        GetFrame(out var frame, out double borderInset);
+        var chrome = GetChromeBounds(frame, borderInset);
         double leftRoom = Math.Max(0, viewport.X - chrome.X);
         double rightRoom = Math.Max(0, chrome.Right - viewport.Right);
 
@@ -820,12 +1042,12 @@ public sealed partial class ScrollViewer : ContentControl
     {
         _barFade.Dispose();
 
-        if (_vBar is IDisposable dv)
+        if (_builtInVBar is IDisposable dv)
         {
             dv.Dispose();
         }
 
-        if (_hBar is IDisposable dh)
+        if (_builtInHBar is IDisposable dh)
         {
             dh.Dispose();
         }
@@ -841,8 +1063,6 @@ public sealed partial class ScrollViewer : ContentControl
     private sealed class ScrollBarFade
     {
         private readonly ScrollViewer _owner;
-        private readonly ScrollBar _vBar;
-        private readonly ScrollBar _hBar;
         private readonly Action _invalidate;
 
         private bool _hot;            // pointer over a bar region (sticky reveal until leave)
@@ -853,11 +1073,9 @@ public sealed partial class ScrollViewer : ContentControl
         private DispatcherTimer? _idleTimer;
         private AnimationClock? _fadeClock;
 
-        public ScrollBarFade(ScrollViewer owner, ScrollBar vBar, ScrollBar hBar, Action invalidate)
+        public ScrollBarFade(ScrollViewer owner, Action invalidate)
         {
             _owner = owner;
-            _vBar = vBar;
-            _hBar = hBar;
             _invalidate = invalidate;
         }
 
@@ -886,7 +1104,7 @@ public sealed partial class ScrollViewer : ContentControl
         /// <summary>Recomputes hover from the bars (called on move/wheel and when a bar's drag ends) and refreshes the fade.</summary>
         public void UpdateHot()
         {
-            bool hot = IsBarHot(_vBar) || IsBarHot(_hBar);
+            bool hot = IsBarHot(_owner._vBar) || IsBarHot(_owner._hBar);
             if (hot == _hot)
             {
                 return;
@@ -904,7 +1122,7 @@ public sealed partial class ScrollViewer : ContentControl
         /// <summary>Clears hover (pointer left the control) and lets the bars fade out, unless a bar is being dragged.</summary>
         public void ClearHot()
         {
-            if (!_hot || _vBar.IsMouseCaptured || _hBar.IsMouseCaptured)
+            if (!_hot || _owner._vBar.IsMouseCaptured || _owner._hBar.IsMouseCaptured)
             {
                 return;
             }
@@ -964,8 +1182,8 @@ public sealed partial class ScrollViewer : ContentControl
             clock.TickCallback = progress =>
             {
                 _opacity = Math.Clamp(_fadeFrom + (_fadeTarget - _fadeFrom) * progress, 0, 1);
-                _vBar.RenderOpacity = _opacity;
-                _hBar.RenderOpacity = _opacity;
+                _owner._vBar.RenderOpacity = _opacity;
+                _owner._hBar.RenderOpacity = _opacity;
                 _invalidate();
             };
             return clock;

@@ -28,8 +28,15 @@ public sealed class TabItem : MewObject
     public Element? Header
     {
         get => GetValue(HeaderProperty);
-        set => SetValue(HeaderProperty, value);
+        set
+        {
+            HeaderIsText = false;
+            SetValue(HeaderProperty, value);
+        }
     }
+
+    // Whether the header element was built from a text, which makes it the tab control's rather than the application's.
+    internal bool HeaderIsText { get; set; }
 
     /// <summary>
     /// Gets or sets the tab content element.

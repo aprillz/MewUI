@@ -27,6 +27,7 @@ public partial class GridViewRow : Control, IVisualTreeHost, ICommandArgumentSou
             Setters =
             [
                 Setter.Create(CornerRadiusProperty, theme => Math.Max(0, theme.Metrics.ControlCornerRadius - ROW_CORNER_INSET)),
+                Setter.Create(BorderBrushProperty, theme => theme.Palette.ControlBorder),
             ],
             Triggers =
             [
@@ -411,7 +412,7 @@ public partial class GridViewRow : Control, IVisualTreeHost, ICommandArgumentSou
 
         if (_owner.ShowGridLines)
         {
-            var stroke = theme.Palette.ControlBorder;
+            var stroke = BorderBrush;
             context.DrawLine(new Point(snapped.X, snapped.Bottom - 1), new Point(snapped.Right, snapped.Bottom - 1), stroke, 1, pixelSnap: true);
 
             double x = snapped.X;

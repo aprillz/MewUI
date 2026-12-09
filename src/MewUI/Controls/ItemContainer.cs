@@ -212,7 +212,7 @@ public partial class ItemContainer : ContentControl, ICommandArgumentSource
     protected override void OnRender(IGraphicsContext context)
     {
         // A template owns the container's entire visuals; the row chrome would double-render.
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return;
         }
