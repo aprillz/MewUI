@@ -1266,9 +1266,9 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
                 var uris = new List<string>(paths.Count);
                 foreach (var path in paths)
                 {
-                    if (Uri.TryCreate(path, UriKind.Absolute, out var uri))
+                    if (FileUri.FromPath(path) is string uri)
                     {
-                        uris.Add(uri.AbsoluteUri);
+                        uris.Add(uri);
                     }
                 }
 

@@ -101,7 +101,10 @@ internal sealed class MacOSDropDataObject : PlatformDataObject
         {
             foreach (var path in MacOSWindowInterop.PasteboardFileNames(_pasteboard))
             {
-                uris.Add(new Uri(path).AbsoluteUri);
+                if (FileUri.FromPath(path) is string uri)
+                {
+                    uris.Add(uri);
+                }
             }
         }
 
