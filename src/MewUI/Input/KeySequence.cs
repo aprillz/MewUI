@@ -166,7 +166,6 @@ public readonly struct KeySequence : IEquatable<KeySequence>
         return new KeySequence(in resolved, _length);
     }
 
-    /// <summary>The first <paramref name="count"/> strokes.</summary>
     /// <summary>
     /// Packs the strokes into one value, 16 bits per stroke from the low end, so that two sequences are equal exactly
     /// when their codes are.
@@ -200,6 +199,7 @@ public readonly struct KeySequence : IEquatable<KeySequence>
     internal static long PrefixCode(long code, int count)
         => count >= MAX_LENGTH ? code : code & ((1L << (count * 16)) - 1);
 
+    /// <summary>The first <paramref name="count"/> strokes.</summary>
     internal KeySequence Prefix(int count)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)count, (uint)_length, nameof(count));
