@@ -75,7 +75,8 @@ public sealed class RetainedPopupRepaintTests
         var content = new StackPanel { Orientation = Orientation.Vertical, Spacing = 8, Margin = new Thickness(8) };
         content.Children(list, progress);
         var popup = new Popup { Content = content, StaysOpen = true };
-        popup.ShowAt(owner, owner.Bounds);
+        popup.PlacementTarget = owner;
+        popup.IsOpen = true;
         await Task.Delay(600);
 
         var surface = list.ResolveInputHostWindow();

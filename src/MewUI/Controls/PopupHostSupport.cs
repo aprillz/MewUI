@@ -32,7 +32,7 @@ internal static class PopupHostSupport
         var chrome = new PopupChrome(popup);
 
         // Before attach so attach-time style/inherited resolution already sees the owner context.
-        chrome.ContextParentOverride = entry.Owner;
+        chrome.ContextParentOverride = entry.ContextOwner ?? entry.Owner;
         chrome.Parent = window;
         chrome.AttachChild();
         entry.Chrome = chrome;
@@ -102,9 +102,13 @@ internal static class PopupHostSupport
     {
         VisualTree.Visit(popup, e =>
         {
+            if (e is FrameworkElement frameworkElement)
+            {
+                frameworkElement.ResolveAndApplyStyle();
+            }
+
             if (e is Control c)
             {
-                c.ResolveAndApplyStyle();
                 c.InvalidateFontCache(FontFamilyProperty);
             }
 

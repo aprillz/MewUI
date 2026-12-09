@@ -4,7 +4,8 @@ namespace Aprillz.MewUI.Controls;
 /// A button whose activation opens a drop-down menu. It has no primary command: every activation
 /// path opens the menu, and the menu items carry the commands.
 /// </summary>
-public sealed partial class DropDownButton : ContentControl, IPopupOwner
+[TemplatePart(PART_DROP_DOWN_BUTTON, typeof(Button), IsRequired = true)]
+public sealed partial class DropDownButton : ContentControl
 {
     /// <summary>Name of the required template part that carries the button face and opens the menu.</summary>
     public const string PART_DROP_DOWN_BUTTON = "PART_DropDownButton";
@@ -25,6 +26,10 @@ public sealed partial class DropDownButton : ContentControl, IPopupOwner
     public static readonly MewProperty<double> MaxDropDownHeightProperty =
         MewProperty<double>.Register<DropDownButton>(nameof(MaxDropDownHeight), double.PositiveInfinity);
 
+    public static readonly MewProperty<SystemBackdrop?> PopupSystemBackdropProperty =
+        MewProperty<SystemBackdrop?>.Register<DropDownButton>(nameof(PopupSystemBackdrop), null, MewPropertyOptions.None,
+            static (self, _, newValue) => self._menu.SetBackdrop(newValue));
+
     private readonly DropDownMenuController _menu;
     private Button? _facePart;
 
@@ -41,7 +46,17 @@ public sealed partial class DropDownButton : ContentControl, IPopupOwner
             () => MaxDropDownHeight,
             () => DropDownOpening?.Invoke(),
             () => DropDownClosed?.Invoke(),
-            value => SetValue(IsDropDownOpenProperty, value));
+            value => CommitTargetValue(IsDropDownOpenProperty, value));
+    }
+
+    /// <summary>
+    /// Gets or sets the material behind the drop-down menu; null follows the popup this control is in, and then the
+    /// window's <see cref="Window.PopupSystemBackdrop"/>.
+    /// </summary>
+    public SystemBackdrop? PopupSystemBackdrop
+    {
+        get => GetValue(PopupSystemBackdropProperty);
+        set => SetValue(PopupSystemBackdropProperty, value);
     }
 
     /// <summary>Gets or sets the menu the drop-down opens.</summary>
@@ -81,15 +96,13 @@ public sealed partial class DropDownButton : ContentControl, IPopupOwner
     {
         base.OnApplyTemplate();
 
-        _facePart = GetTemplateChild<Button>(PART_DROP_DOWN_BUTTON)
-            ?? throw new InvalidOperationException(
-                $"The {nameof(DropDownButton)} template must register a {nameof(Button)} part named '{PART_DROP_DOWN_BUTTON}'.");
+        _facePart = GetRequiredTemplateChild<Button>(PART_DROP_DOWN_BUTTON);
         _facePart.Click += OnFaceClick;
     }
 
-    private protected override void OnTemplateInstanceDetached()
+    protected override void OnTemplateDetached()
     {
-        base.OnTemplateInstanceDetached();
+        base.OnTemplateDetached();
 
         if (_facePart != null)
         {
@@ -162,8 +175,6 @@ public sealed partial class DropDownButton : ContentControl, IPopupOwner
         base.OnThemeChanged(oldTheme, newTheme);
         _menu.NotifyThemeChanged(oldTheme, newTheme);
     }
-
-    void IPopupOwner.OnPopupClosed(UIElement popup, PopupCloseKind kind) => _menu.OnPopupClosed(popup);
 
     protected override void OnDispose()
     {

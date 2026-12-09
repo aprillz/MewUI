@@ -22,12 +22,16 @@ internal sealed class PopupManager
     private readonly NativePopupHost _nativeHost;
 
     private ToolTip? _toolTip;
+    private Popup? _toolTipPopup;
     private UIElement? _toolTipOwner;
 
     private bool _isClosingPopups;
 
     // The popup whose placement callback is running, so placement regions use that popup's origin.
     private PopupEntry? _placingEntry;
+
+    // Popups whose IsOpen was already true when they entered this window; they open on the next layout pass.
+    private List<Popup>? _pendingOpens;
 
     public PopupManager(Window window)
     {
@@ -48,8 +52,181 @@ internal sealed class PopupManager
 
     internal void LayoutDirtyPopups()
     {
+        OpenPendingPopups();
+        var moved = RefreshPopupPlacements();
         _inSurfaceHost.LayoutDirty();
         _nativeHost.LayoutDirty();
+
+        // Raised once the walk is over, so a handler may open and close popups.
+        if (moved != null)
+        {
+            for (int index = 0; index < moved.Count; index++)
+            {
+                moved[index].RaisePlacementUpdated();
+            }
+        }
+    }
+
+    internal void QueuePopupOpen(Popup popup)
+    {
+        _pendingOpens ??= new List<Popup>();
+        if (!_pendingOpens.Contains(popup))
+        {
+            _pendingOpens.Add(popup);
+        }
+    }
+
+    private void OpenPendingPopups()
+    {
+        if (_pendingOpens == null || _pendingOpens.Count == 0)
+        {
+            return;
+        }
+
+        var pending = _pendingOpens.ToArray();
+        _pendingOpens.Clear();
+        for (int index = 0; index < pending.Length; index++)
+        {
+            pending[index].OpenPending();
+        }
+    }
+
+    private List<Popup>? RefreshPopupPlacements()
+    {
+        List<Popup>? moved = null;
+        for (int index = 0; index < _popups.Count; index++)
+        {
+            var entry = _popups[index];
+            if (entry.PopupElement != null && RefreshPlacement(entry, force: false))
+            {
+                (moved ??= new List<Popup>()).Add(entry.PopupElement);
+            }
+        }
+
+        return moved;
+    }
+
+    /// <summary>Places a <see cref="Popup"/>'s entry again; true when its rectangle changed.</summary>
+    private bool RefreshPlacement(PopupEntry entry, bool force)
+    {
+        var popup = entry.PopupElement!;
+        bool contentDirty = false;
+        if (entry.Chrome != null)
+        {
+            contentDirty = entry.Chrome.ContentMeasureInvalidated;
+            entry.Chrome.ContentMeasureInvalidated = false;
+        }
+
+        Rect bounds;
+        var previous = _placingEntry;
+        _placingEntry = entry;
+        try
+        {
+            if (!popup.TryRecomputePlacement(_window, force || contentDirty, out bounds))
+            {
+                return false;
+            }
+        }
+        finally
+        {
+            _placingEntry = previous;
+        }
+
+        bounds = SnapPlacementToDevicePixels(bounds);
+        if (bounds.Equals(entry.PlacementBounds))
+        {
+            return false;
+        }
+
+        entry.Host?.UpdateBounds(entry, bounds);
+        _window.Invalidate();
+        return true;
+    }
+
+    /// <summary>Places an open <see cref="Popup"/> again because one of its placement inputs changed.</summary>
+    internal void RefreshPopupPlacement(UIElement element, bool force)
+    {
+        for (int index = 0; index < _popups.Count; index++)
+        {
+            var entry = _popups[index];
+            if (ReferenceEquals(entry.Element, element) && entry.PopupElement != null)
+            {
+                if (RefreshPlacement(entry, force))
+                {
+                    entry.PopupElement.RaisePlacementUpdated();
+                }
+
+                return;
+            }
+        }
+    }
+
+    /// <summary>Hands an open popup to another owner in this window.</summary>
+    /// <summary>
+    /// Resolves the material of every open popup again, in the order they opened, so a popup opened from another
+    /// follows a change to that one.
+    /// </summary>
+    internal void RefreshMaterials()
+    {
+        for (int index = 0; index < _popups.Count; index++)
+        {
+            var entry = _popups[index];
+            if (entry.Chrome != null)
+            {
+                entry.Chrome.Material = ResolveMaterial(entry);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The popup's own material, else that of the popup its target is in, else the window's popup default, else the theme's.
+    /// </summary>
+    private SystemBackdrop ResolveMaterial(PopupEntry entry)
+    {
+        if (entry.PopupElement?.SystemBackdrop is SystemBackdrop own)
+        {
+            return own;
+        }
+
+        for (Element? current = entry.Owner; current != null; current = current.Parent)
+        {
+            if (current is PopupChrome enclosing)
+            {
+                return enclosing.Material;
+            }
+        }
+
+        return _window.DefaultPopupMaterial;
+    }
+
+    internal void RetargetPopup(UIElement element, UIElement owner)
+    {
+        for (int index = 0; index < _popups.Count; index++)
+        {
+            var entry = _popups[index];
+            if (ReferenceEquals(entry.Element, element))
+            {
+                entry.Owner = owner;
+                entry.Host?.OnOwnerChanged(entry);
+                entry.PinnedClientOrigin = ResolvePinnedClientOrigin(owner, entry.Host, entry.PopupElement?.PinToScreen ?? false);
+                RefreshMaterials();
+                return;
+            }
+        }
+    }
+
+    /// <summary>Where an open popup's content is arranged, in owner-client DIPs; empty when it is not open.</summary>
+    internal Rect GetPopupBounds(UIElement element)
+    {
+        for (int index = 0; index < _popups.Count; index++)
+        {
+            if (ReferenceEquals(_popups[index].Element, element))
+            {
+                return _popups[index].Bounds;
+            }
+        }
+
+        return default;
     }
 
     // Native popups draw into their own windows, so only the in-surface host paints/hit-tests the owner surface.
@@ -74,6 +251,10 @@ internal sealed class PopupManager
     {
         _inSurfaceHost.NotifyThemeChanged(oldTheme, newTheme);
         _nativeHost.NotifyThemeChanged(oldTheme, newTheme);
+        if (oldTheme.Metrics.PreferredPopupBackdrop != newTheme.Metrics.PreferredPopupBackdrop)
+        {
+            RefreshMaterials();
+        }
     }
 
     internal void NotifyDpiChanged(uint oldDpi, uint newDpi)
@@ -109,8 +290,10 @@ internal sealed class PopupManager
             }
 
             entry.Host?.Detach(entry);
+            entry.PopupElement?.NotifySurfaceClosed(PopupCloseKind.Lifecycle);
         }
 
+        _pendingOpens?.Clear();
         _toolTipOwner = null;
         if (_toolTip != null)
         {
@@ -160,7 +343,7 @@ internal sealed class PopupManager
     /// <paramref name="pinToScreen"/> keeps a natively hosted popup where it opened while the owner window
     /// moves. A popup opened from inside a pinned popup stays with it whatever this flag says.
     /// </remarks>
-    internal Rect ShowPopup(UIElement owner, UIElement popup, Func<Window, Rect> measureBounds, bool sizeToContent = false, bool staysOpen = false, bool pinToScreen = false)
+    internal Rect ShowPopup(UIElement owner, UIElement popup, Func<Window, Rect> measureBounds, bool sizeToContent = false, bool staysOpen = false, bool pinToScreen = false, Popup? popupElement = null)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(popup);
@@ -196,6 +379,7 @@ internal sealed class PopupManager
                 existing.Owner = owner;
                 existing.Host?.OnOwnerChanged(existing);
                 existing.PinnedClientOrigin = ResolvePinnedClientOrigin(owner, existing.Host, pinToScreen);
+                RefreshMaterials();
                 var updatedBounds = SnapPlacementToDevicePixels(MeasurePlacement(existing, measureBounds));
                 UpdatePopup(popup, updatedBounds);
                 return updatedBounds;
@@ -209,6 +393,8 @@ internal sealed class PopupManager
             Element = popup,
             StaysOpen = staysOpen,
             Host = host,
+            PopupElement = popupElement,
+            ContextOwner = popupElement != null && popupElement.FindVisualRoot() is Window ? popupElement : null,
             PinnedClientOrigin = ResolvePinnedClientOrigin(owner, host, pinToScreen),
         };
 
@@ -218,6 +404,11 @@ internal sealed class PopupManager
         // to) sized the popup from unstyled metrics - a zero border thickness that forced a spurious
         // scrollbar, or a fallback font that clipped content.
         PopupHostSupport.AttachChrome(_window, entry);
+        if (entry.Chrome != null)
+        {
+            entry.Chrome.Material = ResolveMaterial(entry);
+        }
+
         var measuredBounds = SnapPlacementToDevicePixels(MeasurePlacement(entry, measureBounds));
         entry.PlacementBounds = measuredBounds;
         entry.Bounds = measuredBounds;
@@ -228,6 +419,10 @@ internal sealed class PopupManager
         _popups.Add(entry);
         host.Attach(entry, sizeToContent);
         host.Layout(entry);
+        if (entry.Chrome != null)
+        {
+            entry.Chrome.ContentMeasureInvalidated = false;
+        }
 
         _window.Invalidate();
         return measuredBounds;
@@ -626,23 +821,13 @@ internal sealed class PopupManager
 
         _popups.RemoveAt(index);
 
-        // A Popup learns it closed from its own detach, which carries no reason; hand it the reason
-        // first. The owner notification below cannot do this - the popup element is not the owner.
-        if (entry.Element is Popup popup)
-        {
-            popup.NotifyClosing(kind);
-        }
-
         // Restore focus before the detach: severing a focused popup's Parent trips the single-focus
         // invariant (OnDetaching clears focus), which would leave nothing for the restore to act on.
         EnsureFocusNotInClosedPopup(entry.Element, entry.Owner);
 
         entry.Host?.Detach(entry);
 
-        if (entry.Owner is IPopupOwner owner)
-        {
-            owner.OnPopupClosed(entry.Element, kind);
-        }
+        entry.PopupElement?.NotifySurfaceClosed(kind);
 
         if (ReferenceEquals(entry.Element, _toolTip))
         {
@@ -788,11 +973,31 @@ internal sealed class PopupManager
         _toolTipOwner = owner;
 
         var toolTip = _toolTip;
-        ShowPopup(owner, toolTip, _ =>
+        _toolTipPopup ??= new Popup { Content = toolTip };
+        _toolTipPopup.CustomPlacement = _ =>
         {
             toolTip.Measure(availableSize);
             return place(toolTip.DesiredSize);
-        });
+        };
+
+        _toolTipPopup.SystemBackdrop = toolTip.SystemBackdrop;
+
+        // An open tooltip moves to the new owner; a closed one opens on it.
+        _toolTipPopup.PlacementTarget = owner;
+        if (_toolTipPopup.IsOpen)
+        {
+            _toolTipPopup.InvalidatePlacement();
+        }
+        else
+        {
+            _toolTipPopup.IsOpen = true;
+        }
+
+        // A tooltip never waits for a window: one that could not open now is dropped.
+        if (!IsPopupElement(toolTip))
+        {
+            _toolTipPopup.IsOpen = false;
+        }
     }
 
     private UIElement? TopInteractivePopup()

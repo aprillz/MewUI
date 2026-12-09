@@ -266,7 +266,7 @@ public sealed class SplitButtonTests
         window.Content = button;
         window.PerformLayout();
 
-        Assert.IsTrue(button.HasTemplateInstance,
+        Assert.IsTrue(button.IsTemplateApplied,
             "the actual SplitButton default stays below the Button-targeted named style");
         Assert.IsNotNull(PrimaryPart(button));
     }

@@ -64,7 +64,7 @@ internal sealed class InSurfacePopupHost : IPopupHost
     {
         if (entry.Chrome is PopupChrome chrome)
         {
-            chrome.ContextParentOverride = entry.Owner;
+            chrome.ContextParentOverride = entry.ContextOwner ?? entry.Owner;
         }
     }
 

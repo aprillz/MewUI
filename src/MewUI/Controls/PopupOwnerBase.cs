@@ -1,20 +1,26 @@
-using Aprillz.MewUI.Rendering;
-
 namespace Aprillz.MewUI.Controls;
 
 /// <summary>
 /// Base class for controls that own a popup: it manages the open state and the popup lifecycle
-/// (show, close, bounds, placement, focus and dismissal) but renders nothing of its own. Subclasses
-/// draw their trigger and provide the popup content. <see cref="DropDownBase"/> layers the
-/// ComboBox-style header and arrow chrome on top.
+/// (placement, focus and dismissal) through the <see cref="Popup"/> its template names
+/// <see cref="PART_POPUP"/>, and provides the popup content.
 /// </summary>
-public abstract class PopupOwnerBase : Control, IPopupOwner
+[TemplatePart(PART_POPUP, typeof(Popup), IsRequired = true)]
+[TemplatePart(PART_POPUP_HOST, typeof(Border))]
+public abstract class PopupOwnerBase : Control
 {
+    /// <summary>The template part that opens, places and dismisses the drop-down.</summary>
+    public const string PART_POPUP = "PART_Popup";
+
+    /// <summary>The optional template part that receives the popup content; without it the content becomes the popup's content.</summary>
+    public const string PART_POPUP_HOST = "PART_PopupHost";
+
     private UIElement? _popup;
-    private Rect? _lastPopupBounds;
-    private bool _closingPopup;
-    private bool _popupBoundsDirty = true;
-    private Window? _popupBoundsWindow;
+
+    // Content the template placed itself belongs to that template's tree, so it is neither moved nor kept past it.
+    private bool _popupFromTemplate;
+    private Popup? _popupHost;
+    private Border? _popupContentHost;
 
     public static readonly MewProperty<bool> IsDropDownOpenProperty =
         MewProperty<bool>.Register<PopupOwnerBase>(nameof(IsDropDownOpen), false,
@@ -24,6 +30,9 @@ public abstract class PopupOwnerBase : Control, IPopupOwner
     public static readonly MewProperty<double> MaxDropDownHeightProperty =
         MewProperty<double>.Register<PopupOwnerBase>(nameof(MaxDropDownHeight), 240.0, MewPropertyOptions.AffectsLayout,
             static (self, oldValue, newValue) => self.OnMaxDropDownHeightChanged(oldValue, newValue));
+
+    public static readonly MewProperty<SystemBackdrop?> PopupSystemBackdropProperty =
+        MewProperty<SystemBackdrop?>.Register<PopupOwnerBase>(nameof(PopupSystemBackdrop), null, MewPropertyOptions.None);
 
     static PopupOwnerBase()
     {
@@ -48,22 +57,28 @@ public abstract class PopupOwnerBase : Control, IPopupOwner
         set => SetValue(MaxDropDownHeightProperty, value);
     }
 
-    private void OnMaxDropDownHeightChanged(double oldValue, double newValue)
+    /// <summary>
+    /// Gets or sets the material behind the drop-down; null follows the popup this control is in, and then the
+    /// window's <see cref="Window.PopupSystemBackdrop"/>.
+    /// </summary>
+    public SystemBackdrop? PopupSystemBackdrop
     {
-        if (IsDropDownOpen)
-            _popupBoundsDirty = true;
+        get => GetValue(PopupSystemBackdropProperty);
+        set => SetValue(PopupSystemBackdropProperty, value);
     }
 
-    protected virtual void OnIsDropDownOpenChanged(bool oldValue, bool newValue)
+    private void OnMaxDropDownHeightChanged(double oldValue, double newValue)
     {
-        if (!_closingPopup)
-        {
-            if (newValue)
-                ShowPopupCore();
-            else
-                ClosePopupCore();
-        }
+        _popupHost?.InvalidatePlacement();
     }
+
+    /// <summary>Called when <see cref="IsDropDownOpen"/> changes; the template's popup follows the value on its own.</summary>
+    protected virtual void OnIsDropDownOpenChanged(bool oldValue, bool newValue)
+    { }
+
+    /// <summary>Prepares the popup content right before the popup opens.</summary>
+    private protected virtual void OnDropDownOpening(UIElement popup)
+    { }
 
     internal override void OnAccessKey() { Focus(); IsDropDownOpen = true; }
 
@@ -79,6 +94,12 @@ public abstract class PopupOwnerBase : Control, IPopupOwner
     /// Creates the popup content (cached and reused).
     /// </summary>
     protected abstract UIElement CreatePopupContent();
+
+    /// <summary>
+    /// Gets the popup content the applied template placed itself; null makes the control create it with
+    /// <see cref="CreatePopupContent"/>.
+    /// </summary>
+    private protected virtual UIElement? GetTemplatePopupContent() => null;
 
     /// <summary>
     /// Updates the popup content before showing/updating bounds (e.g. sync selection).
@@ -133,8 +154,9 @@ public abstract class PopupOwnerBase : Control, IPopupOwner
         }
 
         // Avoid infinite height to keep scrollable content stable.
-        popup.Measure(new Size(width, maxHeight));
-        double desiredHeight = Math.Min(Math.Max(0, popup.DesiredSize.Height), maxHeight);
+        var chrome = PopupHostChrome;
+        popup.Measure(new Size(Math.Max(0, width - chrome.Width), Math.Max(0, maxHeight - chrome.Height)));
+        double desiredHeight = Math.Min(Math.Max(0, popup.DesiredSize.Height + chrome.Height), maxHeight);
 
         // Open downward when the dropdown fits below the header (standard behavior), flipping up only
         // when it does not fit below - preferring the side with more raw space would open upward for a
@@ -145,55 +167,25 @@ public abstract class PopupOwnerBase : Control, IPopupOwner
         return new Rect(x, y, width, height);
     }
 
+    /// <summary>The border and padding the template's popup host puts around the popup content; empty without a host.</summary>
+    private protected Size PopupHostChrome
+    {
+        get
+        {
+            if (_popupContentHost == null)
+            {
+                return Size.Empty;
+            }
+
+            double border = Math.Max(0, _popupContentHost.BorderThickness) * 2;
+            var padding = _popupContentHost.Padding;
+            return new Size(padding.HorizontalThickness + border, padding.VerticalThickness + border);
+        }
+    }
+
     /// <summary>The top <paramref name="anchorHeight"/> band of this control where it is drawn, in window coordinates.</summary>
     private protected Rect GetAnchorInRoot(double anchorHeight)
         => TransformToRoot(new Rect(Bounds.X, Bounds.Y, Bounds.Width, anchorHeight));
-
-    protected override void ArrangeContent(Rect bounds)
-    {
-        base.ArrangeContent(bounds);
-
-        // Arrange runs on any bounds change, including a position-only move (e.g. a parent
-        // panel reflows without resizing this control), which OnSizeChanged would miss.
-        if (IsDropDownOpen)
-        {
-            _popupBoundsDirty = true;
-        }
-    }
-
-    protected override void OnThemeChanged(Theme oldTheme, Theme newTheme)
-    {
-        base.OnThemeChanged(oldTheme, newTheme);
-
-        // Cached popup can exist while closed (Parent == null) so it won't get Window broadcasts.
-        if (_popup is FrameworkElement popupElement && popupElement.Parent == null)
-        {
-            popupElement.NotifyThemeChanged(oldTheme, newTheme);
-        }
-    }
-
-    protected override void OnRender(IGraphicsContext context)
-    {
-        // Popup bounds only depend on: this control's own bounds (ArrangeContent/OnSizeChanged),
-        // MaxDropDownHeight (OnMaxDropDownHeightChanged), the window's client size (ClientSizeChanged,
-        // subscribed while open) and the popup content's own desired size. The first three are event-driven
-        // via _popupBoundsDirty; the popup content's layout has no invalidation event, so IsMeasureDirty is
-        // checked here as a cheap per-frame fallback. Subclasses draw their trigger, then call base.
-        if (IsDropDownOpen && (_popupBoundsDirty || (_popup != null && _popup.IsMeasureDirty)))
-        {
-            _popupBoundsDirty = false;
-            UpdatePopupBoundsCore();
-        }
-    }
-
-    protected override void OnSizeChanged(SizeChangedEventArgs e)
-    {
-        base.OnSizeChanged(e);
-        if (IsDropDownOpen)
-        {
-            _popupBoundsDirty = true;
-        }
-    }
 
     protected override void OnLostFocus()
     {
@@ -271,133 +263,141 @@ public abstract class PopupOwnerBase : Control, IPopupOwner
             _popup = CreatePopupContent();
         }
 
+        if (_popupFromTemplate)
+        {
+            return _popup;
+        }
+
+        if (_popupContentHost != null)
+        {
+            if (!ReferenceEquals(_popupContentHost.Child, _popup))
+            {
+                _popupContentHost.Child = _popup;
+            }
+        }
+        else if (_popupHost != null && !ReferenceEquals(_popupHost.Content, _popup))
+        {
+            _popupHost.Content = _popup;
+        }
+
         return _popup;
     }
 
-    private void ShowPopupCore()
+    protected override void OnApplyTemplate()
     {
-        var root = FindVisualRoot();
-        if (root is not Window window)
+        base.OnApplyTemplate();
+
+        var popup = GetRequiredTemplateChild<Popup>(PART_POPUP);
+        _popupHost = popup;
+        _popupContentHost = GetTemplateChild<Border>(PART_POPUP_HOST);
+        popup.PlacementTarget = this;
+        popup.SizesToContent = PopupSizesToContent;
+        popup.CustomPlacement = PlacePopup;
+        popup.Opening += OnPopupHostOpening;
+        popup.Opened += OnPopupHostOpened;
+        popup.Closed += OnPopupHostClosed;
+
+        if (GetTemplatePopupContent() is UIElement templateContent)
         {
-            return;
+            _popup = templateContent;
+            _popupFromTemplate = true;
         }
 
+        // Without a host part the popup has no content to open with until it is created here.
+        if (_popupContentHost == null)
+        {
+            EnsurePopupContent();
+        }
+
+        var context = AppliedTemplateContext!;
+        context.Bind(popup, Popup.IsOpenProperty, IsDropDownOpenProperty, BindingMode.TwoWay);
+        context.Bind(popup, Popup.SystemBackdropProperty, PopupSystemBackdropProperty);
+    }
+
+    protected override void OnTemplateDetached()
+    {
+        if (_popupFromTemplate)
+        {
+            _popup = null;
+            _popupFromTemplate = false;
+        }
+
+        if (_popupHost != null)
+        {
+            _popupHost.Opening -= OnPopupHostOpening;
+            _popupHost.Opened -= OnPopupHostOpened;
+            _popupHost.Closed -= OnPopupHostClosed;
+            _popupHost.CustomPlacement = null;
+            if (ReferenceEquals(_popupHost.Content, _popup))
+            {
+                _popupHost.Content = null;
+            }
+        }
+
+        if (_popupContentHost != null && ReferenceEquals(_popupContentHost.Child, _popup))
+        {
+            _popupContentHost.Child = null;
+        }
+
+        _popupHost = null;
+        _popupContentHost = null;
+        base.OnTemplateDetached();
+    }
+
+    // Measured once the popup is rooted and its style resolves, so the bounds see the styled popup
+    // (border, fonts) rather than one whose named style has not resolved yet.
+    private Rect PlacePopup(Window window)
+    {
         var popup = EnsurePopupContent();
         SyncPopupContent(popup);
-
-        // Placement is measured inside ShowPopup, after the popup is rooted and its style resolves,
-        // so CalculatePopupBounds sees the styled popup (correct border/fonts) rather than a pre-attach
-        // one whose named style has not resolved yet.
-        var popupBounds = window.ShowPopup(this, popup, w => CalculatePopupBounds(w, popup), PopupSizesToContent);
-        _lastPopupBounds = popupBounds;
-        _popupBoundsDirty = false;
-
-        // Client size has no per-frame-cheap invalidation path (unlike this control's own bounds),
-        // so subscribe for the duration the popup is open instead of polling it every frame.
-        if (_popupBoundsWindow != null)
-        {
-            _popupBoundsWindow.ClientSizeChanged -= OnPopupBoundsWindowClientSizeChanged;
-        }
-        _popupBoundsWindow = window;
-        window.ClientSizeChanged += OnPopupBoundsWindowClientSizeChanged;
-
-        var focusTarget = GetPopupFocusTarget(popup);
-        window.FocusManager.SetFocus(focusTarget);
+        return CalculatePopupBounds(window, popup);
     }
 
-    private void OnPopupBoundsWindowClientSizeChanged(Size newClientSize)
+    private void OnPopupHostOpening(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        _popupBoundsDirty = true;
+        var popup = EnsurePopupContent();
+        OnDropDownOpening(popup);
+        SyncPopupContent(popup);
     }
 
-    private void ClosePopupCore()
+    private void OnPopupHostOpened(object? sender, EventArgs e)
     {
-        var root = FindVisualRoot();
-        if (root is not Window window)
+        if (_popup != null && FindVisualRoot() is Window window)
         {
-            _lastPopupBounds = null;
-            return;
+            window.FocusManager.SetFocus(GetPopupFocusTarget(_popup));
         }
-
-        if (_popup != null)
-        {
-            window.ClosePopup(_popup);
-        }
-
-        _lastPopupBounds = null;
     }
 
-    private void UpdatePopupBoundsCore()
+    private void OnPopupHostClosed(object? sender, PopupClosedEventArgs e)
     {
-        if (!IsDropDownOpen || _popup == null)
-        {
-            return;
-        }
+        // The template binding has already written false back as a current value; committing it reaches an app binding's source.
+        CommitTargetValue(IsDropDownOpenProperty, false);
 
-        var root = FindVisualRoot();
-        if (root is not Window window)
-        {
-            return;
-        }
-
-        SyncPopupContent(_popup);
-
-        var popupBounds = CalculatePopupBounds(window, _popup);
-        if (_lastPopupBounds is Rect last && popupBounds.Equals(last))
-        {
-            return;
-        }
-
-        window.UpdatePopup(_popup, popupBounds);
-        _lastPopupBounds = popupBounds;
-    }
-
-    void IPopupOwner.OnPopupClosed(UIElement popup, PopupCloseKind kind)
-    {
-        if (_popup == null || !ReferenceEquals(popup, _popup))
-        {
-            return;
-        }
-
-        // window.ClosePopup always reaches this callback (see PopupManager.CloseAndDetachEntry),
-        // regardless of which code path triggered the close, so unsubscribing here alone is enough.
-        // Use the cached window (not FindVisualRoot()) since a lifecycle close may run after this
-        // control has already been detached from the window that owns the popup.
-        if (_popupBoundsWindow != null)
-        {
-            _popupBoundsWindow.ClientSizeChanged -= OnPopupBoundsWindowClientSizeChanged;
-            _popupBoundsWindow = null;
-        }
-
-        _closingPopup = true;
-        try { IsDropDownOpen = false; }
-        finally { _closingPopup = false; }
-        _lastPopupBounds = null;
         InvalidateVisual();
 
-        if (kind == PopupCloseKind.Lifecycle)
+        // When the drop-down itself closes (toggle, selection commit), the keyboard stays on the owner
+        // so navigation continues. A policy close leaves the focus cleanup to the popup manager.
+        if (e.Kind == PopupCloseKind.UserInitiated && FindVisualRoot() is Window window)
         {
-            return;
-        }
-
-        if (kind == PopupCloseKind.UserInitiated)
-        {
-            // When the drop-down itself initiates closing (toggle, selection commit, etc.),
-            // keep keyboard focus on the owner so navigation continues naturally.
-            // For Policy closes, PopupManager.EnsureFocusNotInClosedPopup handles focus cleanup.
-            if (FindVisualRoot() is Window window)
-            {
-                window.FocusManager.SetFocus(this);
-            }
+            window.FocusManager.SetFocus(this);
         }
     }
 
     protected override void OnDispose()
     {
-        if (_popup != null)
+        if (_popup != null && !_popupFromTemplate)
         {
             // Ensure popup is detached from any Window.
-            IsDropDownOpen = false;
+            if (_popupHost != null)
+            {
+                _popupHost.IsOpen = false;
+                _popupHost.Content = null;
+            }
+
+            if (_popupContentHost != null)
+            {
+                _popupContentHost.Child = null;
+            }
 
             if (_popup is IDisposable d)
             {

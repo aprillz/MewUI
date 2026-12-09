@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Aprillz.MewUI.Input;
 using Aprillz.MewUI.Rendering;
 using Aprillz.MewUI.Text;
@@ -7,7 +8,8 @@ namespace Aprillz.MewUI.Controls;
 /// <summary>
 /// A context menu popup control for displaying menu items.
 /// </summary>
-public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, IVisualTreeHost
+[TemplatePart(PART_ITEMS_HOST, typeof(Border), IsRequired = true)]
+public sealed partial class ContextMenu : Control, ICommandSource, IVisualTreeHost
 {
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<ContextMenu>(DefaultStyles.CreateContextMenuStyle);
@@ -139,17 +141,52 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
         set => SetValue(PlacementOffsetProperty, value);
     }
 
-    private static readonly MewPropertyKey<UIElement?> PlacementTargetPropertyKey =
-        MewProperty<UIElement?>.RegisterReadOnly<ContextMenu>(nameof(PlacementTarget), null);
+    public static readonly MewProperty<UIElement?> PlacementTargetProperty =
+        MewProperty<UIElement?>.Register<ContextMenu>(nameof(PlacementTarget), null);
 
-    /// <summary>The element the last <see cref="Show(UIElement)"/> opened on.</summary>
-    public static readonly MewProperty<UIElement?> PlacementTargetProperty = PlacementTargetPropertyKey.Property;
+    public static readonly MewProperty<bool> IsOpenProperty =
+        MewProperty<bool>.Register<ContextMenu>(nameof(IsOpen), false,
+            MewPropertyOptions.BindsTwoWayByDefault,
+            static (self, _, newValue) => self.OnIsOpenChanged(newValue));
 
     /// <summary>
-    /// Gets the element the menu last opened on. Set by <see cref="Show(UIElement)"/> and kept
-    /// until the next show, so a handler that runs after the menu closed can still read it.
+    /// Gets or sets the element the menu opens on. <see cref="Show(UIElement)"/> sets it, and it is kept
+    /// after the menu closes, so a handler that runs then can still read it.
     /// </summary>
-    public UIElement? PlacementTarget => GetValue(PlacementTargetProperty);
+    public UIElement? PlacementTarget
+    {
+        get => GetValue(PlacementTargetProperty);
+        set => SetValue(PlacementTargetProperty, value);
+    }
+
+    /// <summary>
+    /// Gets or sets whether the menu is on screen. Writing true opens it on <see cref="PlacementTarget"/>
+    /// as <see cref="Placement"/> directs; a menu the framework closes writes false back without
+    /// replacing a binding.
+    /// </summary>
+    public bool IsOpen
+    {
+        get => GetValue(IsOpenProperty);
+        set => SetValue(IsOpenProperty, value);
+    }
+
+    /// <summary>Occurs before the menu opens; cancelling keeps it closed.</summary>
+    public event EventHandler<CancelEventArgs>? Opening;
+
+    /// <summary>Occurs after the menu opens.</summary>
+    public event EventHandler? Opened;
+
+    /// <summary>Occurs after the menu closes, with why it closed.</summary>
+    public event EventHandler<PopupClosedEventArgs>? Closed;
+
+    private Popup? _rootPopup;
+    private ContextMenu? _subMenuOwner;
+    private Func<Window, Rect>? _subMenuPlacement;
+    private Rect? _explicitAnchor;
+    private MenuPlacement _activePlacement;
+    private bool _pinToScreen;
+    private bool _showConfigured;
+    private bool _syncingOpenState;
 
     static ContextMenu()
     {
@@ -335,7 +372,7 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
     }
 
     /// <summary>
-    /// Presets the command target snapshot the next <see cref="ShowAt"/> resolves against.
+    /// Presets the command target snapshot the next <see cref="Show(UIElement)"/> resolves against.
     /// Use this for menus whose commands are bound to a standalone scope rather than the visual owner.
     /// </summary>
     public void SetCommandTarget(CommandTarget target)
@@ -457,6 +494,94 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
         }
     }
 
+    /// <summary>
+    /// The host part of a template: a <see cref="Border"/> the menu puts its entry rows and scroll bar into. They are
+    /// the menu's own working elements, so a template without this part cannot show the entries.
+    /// </summary>
+    public const string PART_ITEMS_HOST = "PART_ItemsHost";
+
+    private RowsArea? _rowsArea;
+
+    internal override Element? TemplateLayoutArea => _rowsArea;
+    private Border? _itemsHost;
+    private IDisposable? _itemsHostCorner;
+
+    private Element RowParent => _rowsArea != null ? _rowsArea : this;
+
+    protected override void OnApplyTemplate()
+    {
+        base.OnApplyTemplate();
+
+        _itemsHost = GetRequiredTemplateChild<Border>(PART_ITEMS_HOST);
+        _rowsArea = new RowsArea(this);
+        MoveRowsTo(_rowsArea);
+        _itemsHost.Child = _rowsArea;
+        _itemsHostCorner = _itemsHost.ObserveProperty(CornerRadiusProperty, _ => _rowsArea?.InvalidateArrange());
+    }
+
+    protected override void OnTemplateDetached()
+    {
+        base.OnTemplateDetached();
+        if (_itemsHost == null || _rowsArea == null)
+        {
+            return;
+        }
+
+        _itemsHostCorner?.Dispose();
+        _itemsHostCorner = null;
+        MoveRowsTo(null);
+        if (ReferenceEquals(_itemsHost.Child, _rowsArea))
+        {
+            _itemsHost.Child = null;
+        }
+
+        _rowsArea = null;
+        _itemsHost = null;
+        MoveRowsTo(this);
+        InvalidateMeasure();
+    }
+
+    private void MoveRowsTo(Element? parent)
+    {
+        foreach (var row in _rows.Values)
+        {
+            row.Parent = parent;
+        }
+
+        _vBar.Parent = parent;
+    }
+
+    /// <summary>Holds the entry rows and the scroll bar in the host part, laying them out as the menu does without a template.</summary>
+    private sealed class RowsArea : FrameworkElement, IVisualTreeHost
+    {
+        private readonly ContextMenu _owner;
+
+        public RowsArea(ContextMenu owner) => _owner = owner;
+
+        protected override Size MeasureContent(Size availableSize) => _owner.MeasureMenu(0);
+
+        protected override void ArrangeContent(Rect bounds) => _owner.ArrangeMenu();
+
+        protected override UIElement? OnHitTest(Point point)
+        {
+            if (!IsVisible || !IsHitTestVisible || !IsEffectivelyEnabled)
+            {
+                return null;
+            }
+
+            if (_owner._vBar.IsVisible && _owner._vBar.Bounds.Contains(point))
+            {
+                return _owner._vBar;
+            }
+
+            return base.OnHitTest(point);
+        }
+
+        protected override ChildClip? GetChildClip(UIElement child) => _owner.GetRowsChildClip(child);
+
+        bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor) => _owner.VisitRows(visitor);
+    }
+
     private void ReleaseRows()
     {
         foreach (var row in _rows.Values)
@@ -482,21 +607,7 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
     public void Show(UIElement placementTarget)
     {
         ArgumentNullException.ThrowIfNull(placementTarget);
-
-        if (Placement == MenuPlacement.Pointer)
-        {
-            if (placementTarget.FindVisualRoot() is not Window window)
-            {
-                return;
-            }
-
-            var pointer = window.LastMousePositionDip;
-            Show(placementTarget, pointer);
-        }
-        else
-        {
-            ShowCore(placementTarget, placementTarget.GetBoundsInRoot(), Placement);
-        }
+        ShowCore(placementTarget, null, Placement, pinToScreen: Placement == MenuPlacement.Pointer);
     }
 
     /// <summary>
@@ -514,62 +625,163 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
     /// item cell). Placement follows <see cref="Placement"/>.
     /// </summary>
     internal void Show(UIElement placementTarget, Rect anchorInWindow)
-        => ShowCore(placementTarget, anchorInWindow, Placement);
+        => ShowCore(placementTarget, anchorInWindow, Placement, pinToScreen: false);
 
-    /// <summary>
-    /// Obsolete: use <see cref="Show(UIElement)"/> with <see cref="Placement"/>, or
-    /// <see cref="Show(UIElement, Point)"/> for an explicit position.
-    /// </summary>
-    [Obsolete("Use Show(placementTarget) with Placement = MenuPlacement.Below for target-anchored menus, or Show(placementTarget, positionInWindow) for an explicit position. Side placements derive the flip anchor that anchorTopY carried by hand.")]
-    public void ShowAt(UIElement owner, Point positionInWindow, double? anchorTopY = null)
+    /// <summary>Closes the menu and the submenus it opened. Closing a closed menu is harmless.</summary>
+    public void Close()
     {
-        ArgumentNullException.ThrowIfNull(owner);
-
-        if (anchorTopY is double anchorTop)
+        if (IsOpen)
         {
-            // The legacy pair (open point, flip anchor) is a Below placement against the rect the
-            // caller derived both values from.
-            var anchor = new Rect(
-                positionInWindow.X,
-                anchorTop,
-                0,
-                Math.Max(0, positionInWindow.Y - anchorTop));
-            ShowCore(owner, anchor, MenuPlacement.Below);
-        }
-        else
-        {
-            Show(owner, positionInWindow);
+            CommitTargetValue(IsOpenProperty, false);
         }
     }
 
     /// <summary>Whether the menu was last opened at a point rather than against an anchor.</summary>
     internal bool OpenedAtPoint { get; private set; }
 
-    private void ShowCore(UIElement placementTarget, Rect anchorInWindow, MenuPlacement placement, bool pinToScreen = false)
+    private void ShowCore(UIElement placementTarget, Rect? anchorInWindow, MenuPlacement placement, bool pinToScreen)
     {
-        var root = placementTarget.FindVisualRoot();
-        if (root is not Window window)
+        // Showing an open menu again moves it: the open state is one value, so it closes first.
+        Close();
+
+        _explicitAnchor = anchorInWindow;
+        _activePlacement = placement;
+        _pinToScreen = pinToScreen;
+        _showConfigured = true;
+        try
+        {
+            PlacementTarget = placementTarget;
+            CommitTargetValue(IsOpenProperty, true);
+        }
+        finally
+        {
+            _showConfigured = false;
+        }
+    }
+
+    private Popup EnsureRootPopup()
+    {
+        if (_rootPopup == null)
+        {
+            _rootPopup = new Popup { CustomPlacement = PlaceRootPopup };
+            _rootPopup.Opening += OnRootPopupOpening;
+            _rootPopup.Opened += OnRootPopupOpened;
+            _rootPopup.Closed += OnRootPopupClosed;
+        }
+
+        if (!ReferenceEquals(_rootPopup.Content, this))
+        {
+            _rootPopup.Content = this;
+        }
+
+        return _rootPopup;
+    }
+
+    private void OnIsOpenChanged(bool newValue)
+    {
+        if (_syncingOpenState)
         {
             return;
         }
 
-        OpenedAtPoint = pinToScreen;
-        SetValue(PlacementTargetPropertyKey, placementTarget);
-        _capturedCommandTarget = _presetCommandTarget ?? CommandTarget.From(placementTarget);
-        _capturedCommandArgument = CommandRouter.ResolveArgument(placementTarget);
+        if (newValue)
+        {
+            if (!_showConfigured)
+            {
+                _explicitAnchor = null;
+                _activePlacement = Placement;
+                _pinToScreen = Placement == MenuPlacement.Pointer;
+            }
+
+            var popup = EnsureRootPopup();
+            popup.PinToScreen = _pinToScreen;
+            popup.PlacementTarget = _subMenuOwner ?? PlacementTarget;
+            popup.IsOpen = true;
+        }
+        else if (_rootPopup != null)
+        {
+            _rootPopup.IsOpen = false;
+        }
+    }
+
+    private void WriteIsOpen(bool value)
+    {
+        if (IsOpen == value)
+        {
+            return;
+        }
+
+        _syncingOpenState = true;
+        try
+        {
+            CommitTargetValue(IsOpenProperty, value);
+        }
+        finally
+        {
+            _syncingOpenState = false;
+        }
+    }
+
+    private void OnRootPopupOpening(object? sender, CancelEventArgs e)
+    {
+        var args = new CancelEventArgs();
+        Opening?.Invoke(this, args);
+        var target = _subMenuOwner ?? PlacementTarget;
+        if (args.Cancel || target?.FindVisualRoot() is not Window window)
+        {
+            e.Cancel = true;
+            WriteIsOpen(false);
+            return;
+        }
+
+        if (_subMenuOwner != null)
+        {
+            return;
+        }
+
+        if (_activePlacement == MenuPlacement.Pointer && _explicitAnchor == null)
+        {
+            var pointer = window.LastMousePositionDip;
+            _explicitAnchor = new Rect(pointer.X, pointer.Y, 0, 0);
+        }
+
+        OpenedAtPoint = _pinToScreen;
+        _capturedCommandTarget = _presetCommandTarget ?? CommandTarget.From(target);
+        _capturedCommandArgument = CommandRouter.ResolveArgument(target);
 
         UpdateCommandPresentation(window);
         ResetIcons();
         CloseDescendants(window);
         _parentMenu = null;
+    }
 
-        // Placement is measured inside ShowPopup, after the menu is rooted and its style resolves.
-        // Measuring here saw an unstyled zero border, so the width came out short by the border the
-        // arrange pass then deflated - and the caption is the only elastic column, so the whole loss
-        // landed on it and trimmed the last glyph.
-        // A menu at a point has nothing in the window to follow, so it stays where it opened.
-        window.ShowPopup(placementTarget, this, w => MeasurePlacement(w, anchorInWindow, placement), pinToScreen: pinToScreen);
-        window.FocusManager.SetFocus(this);
+    private void OnRootPopupOpened(object? sender, EventArgs e)
+    {
+        if (_subMenuOwner == null && FindVisualRoot() is Window window)
+        {
+            window.FocusManager.SetFocus(this);
+        }
+
+        Opened?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnRootPopupClosed(object? sender, PopupClosedEventArgs e)
+    {
+        WriteIsOpen(false);
+        Closed?.Invoke(this, e);
+    }
+
+    // Measured once the menu is rooted and its style resolves: an unstyled measure sees a zero border,
+    // and the caption, the only elastic column, loses its last glyph to the difference.
+    private Rect PlaceRootPopup(Window window)
+    {
+        if (_subMenuPlacement != null)
+        {
+            return _subMenuPlacement(window);
+        }
+
+        var anchor = _explicitAnchor ?? PlacementTarget?.GetBoundsInRoot() ?? default;
+        return MeasurePlacement(window, anchor, _activePlacement);
     }
 
     private Rect MeasurePlacement(Window window, Rect anchor, MenuPlacement placement)
@@ -819,10 +1031,10 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
 
     private Rect GetContentViewportBounds()
     {
-        var bounds = GetSnappedBorderBounds(Bounds);
         var dpiScale = GetDpi() / 96.0;
-        var borderInset = GetBorderVisualInset();
-        var innerBounds = bounds.Deflate(new Thickness(borderInset));
+        var innerBounds = _rowsArea != null
+            ? _rowsArea.Bounds
+            : GetSnappedBorderBounds(Bounds).Deflate(new Thickness(GetBorderVisualInset()));
         // Viewport/clip rect should not shrink due to edge rounding; snap outward.
         return LayoutRounding.SnapViewportRectToPixels(innerBounds.Deflate(Padding), dpiScale);
     }
@@ -830,9 +1042,10 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
     private Rect GetItemViewportBounds() => GetContentViewportBounds();
 
     protected override Size MeasureContent(Size availableSize)
-    {
-        var borderInset = GetBorderVisualInset();
+        => IsTemplateApplied ? base.MeasureContent(availableSize) : MeasureMenu(GetBorderVisualInset());
 
+    private Size MeasureMenu(double borderInset)
+    {
         double height = 0;
         double itemHeight = ResolveItemHeight();
 
@@ -921,14 +1134,16 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
     protected override void ArrangeContent(Rect bounds)
     {
         base.ArrangeContent(bounds);
+        if (!IsTemplateApplied)
+        {
+            ArrangeMenu();
+        }
+    }
 
-
-        var snapped = GetSnappedBorderBounds(bounds);
-        var borderInset = GetBorderVisualInset();
+    private void ArrangeMenu()
+    {
         var dpiScale = GetDpi() / 96.0;
-        var innerBounds = snapped.Deflate(new Thickness(borderInset));
-        // Viewport/clip rect should not shrink due to edge rounding; snap outward.
-        var contentBounds = LayoutRounding.SnapViewportRectToPixels(innerBounds.Deflate(Padding), dpiScale);
+        var contentBounds = GetContentViewportBounds();
         _viewportHeight = Math.Max(0, contentBounds.Height);
 
         // The viewport was snapped outward to whole pixels while the extent is the raw measured sum,
@@ -983,7 +1198,15 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
 
         var contentBounds = GetItemViewportBounds();
         double dpiScale = GetDpi() / 96.0;
-        double itemRadius = Math.Max(0, LayoutRounding.RoundToPixel(CornerRadius, dpiScale) - GetBorderVisualInset());
+        double radius = CornerRadius;
+        double borderInset = GetBorderVisualInset();
+        if (_itemsHost != null)
+        {
+            radius = _itemsHost.CornerRadius;
+            borderInset = _itemsHost.BorderThickness <= 0 ? 0 : LayoutRounding.SnapThicknessToPixels(_itemsHost.BorderThickness, dpiScale, 1);
+        }
+
+        double itemRadius = Math.Max(0, LayoutRounding.RoundToPixel(radius, dpiScale) - borderInset);
         var columns = new MenuRowColumns(
             ResolveIconSize(), _hasAnyIcon || _hasAnyCheck, _maxShortcutWidth, _hasAnyShortcut, ItemPadding, itemRadius);
 
@@ -1043,8 +1266,8 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
                 double rowBottom = LayoutRounding.RoundToPixel(y + height, dpiScale);
                 if (!_rows.TryGetValue(index, out var row))
                 {
-                    row = _rowPool.Count > 0 ? _rowPool.Pop() : new MenuRow();
-                    row.Parent = this;
+                    row = _rowPool.Count > 0 ? _rowPool.Pop() : new MenuRow(this);
+                    row.Parent = RowParent;
                     row.Bind(entry, IconFor(entry));
                     _rows.Add(index, row);
                 }
@@ -1497,9 +1720,9 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
         }
     }
 
-    void IPopupOwner.OnPopupClosed(UIElement popup, PopupCloseKind kind)
+    private void OnSubMenuClosed(object? sender, PopupClosedEventArgs e)
     {
-        if (_openSubMenu != null && popup == _openSubMenu)
+        if (_openSubMenu != null && ReferenceEquals(sender, _openSubMenu))
         {
             _openSubMenu = null;
             SetOpenSubMenuIndex(-1);
@@ -1534,20 +1757,26 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
         {
             subMenuPopup.ItemPadding = subPadding;
         }
-        CopySystemBackdropTo(subMenuPopup);
+        CopyBackdropLookTo(subMenuPopup);
         subMenuPopup._parentMenu = this;
 
         // Sub-menus inherit the same target snapshot so nesting never re-targets commands.
         subMenuPopup._capturedCommandTarget = _capturedCommandTarget;
         subMenuPopup._capturedCommandArgument = _capturedCommandArgument;
         subMenuPopup._presetCommandRouter = _presetCommandRouter;
-        subMenuPopup.SetValue(PlacementTargetPropertyKey, PlacementTarget);
+        subMenuPopup.PlacementTarget = PlacementTarget;
         subMenuPopup.UpdateCommandPresentation(window);
 
-        // Deferred for the same reason as ShowAt: an unstyled pre-attach measure loses the border.
-        window.ShowPopup(this, subMenuPopup, w => MeasureSubMenuPlacement(w, subMenuPopup, ownerRowBounds));
-        _openSubMenu = subMenuPopup;
-        SetOpenSubMenuIndex(index);
+        // The submenu's popup belongs to this menu, while PlacementTarget stays what the root opened on.
+        subMenuPopup._subMenuOwner = this;
+        subMenuPopup._subMenuPlacement = placementWindow => MeasureSubMenuPlacement(placementWindow, subMenuPopup, ownerRowBounds);
+        subMenuPopup.Closed += OnSubMenuClosed;
+        subMenuPopup.IsOpen = true;
+        if (subMenuPopup.IsOpen)
+        {
+            _openSubMenu = subMenuPopup;
+            SetOpenSubMenuIndex(index);
+        }
     }
 
     private Rect MeasureSubMenuPlacement(Window window, ContextMenu subMenuPopup, Rect ownerRowBounds)
@@ -1689,6 +1918,11 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
 
     protected override UIElement? OnHitTest(Point point)
     {
+        if (IsTemplateApplied)
+        {
+            return base.OnHitTest(point);
+        }
+
         if (!IsVisible || !IsHitTestVisible || !IsEffectivelyEnabled)
         {
             return null;
@@ -1704,10 +1938,14 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
 
     protected override void OnRender(IGraphicsContext context)
     {
-        // The rows draw the entries; the menu draws only what surrounds them.
+        // The rows draw the entries; the menu draws only what surrounds them, and under a template nothing.
+        if (IsTemplateApplied)
+        {
+            return;
+        }
+
         var bounds = GetSnappedBorderBounds(Bounds);
-        DrawNativeBackdropFallback(context, bounds);
-        DrawBackgroundAndBorder(context, bounds, BackgroundOverBackdrop, BorderBrush, BorderThickness, CornerRadius);
+        DrawBackgroundAndBorder(context, bounds, Background, BorderBrush, BorderThickness, CornerRadius);
     }
 
     /// <summary>The clip the rows are drawn under, or null when the viewport has no area.</summary>
@@ -1723,6 +1961,9 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
     }
 
     protected override ChildClip? GetChildClip(UIElement child)
+        => IsTemplateApplied ? base.GetChildClip(child) : GetRowsChildClip(child);
+
+    private ChildClip? GetRowsChildClip(UIElement child)
     {
         // A viewport without area shows neither rows nor bar; otherwise the bar draws over the rows unclipped.
         if (GetRowClip() is not Rect clip)
@@ -1739,6 +1980,9 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
     }
 
     bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor)
+        => TemplateVisualRoot is Element root ? visitor(root) : VisitRows(visitor);
+
+    private bool VisitRows(Func<Element, bool> visitor)
     {
         foreach (var row in _rows.Values)
         {

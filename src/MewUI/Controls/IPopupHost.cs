@@ -13,6 +13,12 @@ internal sealed class PopupEntry
 
     public required UIElement Owner { get; set; }
 
+    /// <summary>The element style and inherited values resolve through; the owner when null.</summary>
+    public Element? ContextOwner { get; set; }
+
+    /// <summary>The <see cref="Popup"/> that opened this entry and places it, when one did.</summary>
+    public Popup? PopupElement { get; init; }
+
     /// <summary>
     /// Where the popup was arranged, in owner-client DIPs. Hit testing reads this, so it carries the
     /// layout-rounded result rather than the requested rectangle.

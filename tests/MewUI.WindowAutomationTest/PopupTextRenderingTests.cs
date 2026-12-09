@@ -32,7 +32,8 @@ public sealed class PopupTextRenderingTests
 
         var popupList = NewList();
         var popup = new Popup { Content = popupList, StaysOpen = true };
-        popup.ShowAt(owner, owner.Bounds);
+        popup.PlacementTarget = owner;
+        popup.IsOpen = true;
         await Task.Delay(800);
 
         var surface = popupList.ResolveInputHostWindow();

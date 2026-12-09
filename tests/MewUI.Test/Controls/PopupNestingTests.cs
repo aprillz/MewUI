@@ -295,7 +295,7 @@ public sealed class PopupNestingTests
 
     private static void OpenOverflow(Window window, ToolBar bar, ToolBar.GroupVisual group)
     {
-        group.OpenOverflow(bar);
+        group.ToggleOverflow();
         window.PerformLayout();
         Assert.IsTrue(group.OverflowContent.IsOpen, "the overflow popup did not open");
     }

@@ -1,22 +1,13 @@
 namespace Aprillz.MewUI.Controls;
 
 /// <summary>
-/// Owns the drop-down menu popup for a single control: the cached <see cref="ContextMenu"/>, the
-/// open/close transitions, and the state synchronization with the owner's IsDropDownOpen property.
-/// Shared by the drop-down button family, which differ in activation policy rather than in menu
-/// lifecycle.
+/// Owns the drop-down menu for a single control: the cached <see cref="ContextMenu"/>, the model it
+/// was built for, and the hand-off between the owner's IsDropDownOpen property and the menu's open
+/// state. Shared by the drop-down button family, which differ in activation policy rather than in
+/// menu lifecycle.
 /// </summary>
 internal sealed class DropDownMenuController
 {
-    private enum State
-    {
-        Closed,
-        Opening,
-        Open,
-        Closing,
-        Disposed,
-    }
-
     private readonly Control _owner;
     private readonly Func<Menu?> _getMenu;
     private readonly Func<double> _getMaxHeight;
@@ -27,7 +18,8 @@ internal sealed class DropDownMenuController
     private ContextMenu? _menuPopup;
     private Menu? _menuModel;
     private ContextMenu? _openMenu;
-    private State _state = State.Closed;
+    private bool _isDisposed;
+    private SystemBackdrop? _backdrop;
 
     public DropDownMenuController(
         Control owner,
@@ -47,32 +39,27 @@ internal sealed class DropDownMenuController
 
     /// <summary>
     /// True while this controller writes the owner's open state, so the owner's property callback
-    /// can skip re-entering a transition that is already running.
+    /// does not hand the same change back.
     /// </summary>
     public bool IsSynchronizing { get; private set; }
 
-    public bool IsOpen => _state == State.Open;
-
     /// <summary>
-    /// Opens the menu. Leaves the owner's state false when there is no window, no menu, or the
-    /// opening handler left the menu empty.
+    /// Follows the owner's open state becoming true. The opening handler runs first, because it may
+    /// fill or swap the model; the owner goes back to false when that leaves nothing to show. A menu
+    /// whose owner is not in a window yet opens once it is.
     /// </summary>
     public void Open()
     {
-        if (_state is State.Disposed or State.Open or State.Opening)
+        if (_isDisposed || _openMenu != null)
         {
             return;
         }
 
-        _state = State.Opening;
-
         _raiseOpening();
 
-        // The handler may have swapped the model, so the property is read after the event.
         var model = _getMenu();
-        if (model == null || model.Items.Count == 0 || _owner.FindVisualRoot() is not Window window)
+        if (model == null || model.Items.Count == 0)
         {
-            _state = State.Closed;
             SetIsOpen(false);
             return;
         }
@@ -84,68 +71,56 @@ internal sealed class DropDownMenuController
             popup.MaxMenuHeight = maxHeight;
         }
 
-        // Recorded before showing: the show path can run close callbacks, and those compare against
-        // this reference to tell the current menu from a superseded one.
         _openMenu = popup;
-        _state = State.Open;
-        SetIsOpen(true);
-
+        popup.SystemBackdrop = _backdrop;
         popup.Placement = MenuPlacement.Below;
-        popup.Show(_owner);
+        popup.PlacementTarget = _owner;
+        popup.IsOpen = true;
     }
 
+    /// <summary>Follows the owner's popup material, on the open menu as well.</summary>
+    public void SetBackdrop(SystemBackdrop? backdrop)
+    {
+        _backdrop = backdrop;
+        if (_openMenu != null)
+        {
+            _openMenu.SystemBackdrop = backdrop;
+        }
+    }
+
+    /// <summary>Follows the owner's open state becoming false.</summary>
     public void Close()
     {
-        if (_state is State.Disposed or State.Closed or State.Closing)
+        var popup = _openMenu;
+        if (_isDisposed || popup == null)
         {
             return;
         }
 
-        var popup = _openMenu;
-        _state = State.Closing;
+        popup.IsOpen = false;
 
-        if (popup != null && _owner.FindVisualRoot() is Window window)
-        {
-            window.ClosePopup(popup);
-        }
-
-        // The popup notification finishes the transition; do it here when the popup was never
-        // attached or its window is already gone.
-        if (_state == State.Closing)
+        // A menu that was still waiting for a window reports no close of its own.
+        if (ReferenceEquals(_openMenu, popup))
         {
             FinishClose();
         }
     }
 
-    /// <summary>
-    /// Handles the owner's popup close notification. Ignores a late callback from a menu that has
-    /// already been superseded.
-    /// </summary>
-    public void OnPopupClosed(UIElement popup)
-    {
-        if (_state == State.Disposed || !ReferenceEquals(popup, _openMenu))
-        {
-            return;
-        }
-
-        FinishClose();
-    }
-
-    /// <summary>Drops the cached popup after the menu model changed, closing it when open.</summary>
+    /// <summary>Drops the cached menu after the model changed, closing it when open.</summary>
     public void OnMenuChanged()
     {
-        if (_state == State.Disposed)
+        if (_isDisposed)
         {
             return;
         }
 
-        Close();
+        CloseAndReport();
         DisposePopup();
     }
 
     public void NotifyThemeChanged(Theme oldTheme, Theme newTheme)
     {
-        // A cached popup can exist while closed (Parent == null), so it gets no Window broadcast.
+        // A cached menu can exist while closed (Parent == null), so it gets no Window broadcast.
         if (_menuPopup is FrameworkElement popup && popup.Parent == null)
         {
             popup.NotifyThemeChanged(oldTheme, newTheme);
@@ -154,20 +129,47 @@ internal sealed class DropDownMenuController
 
     public void Dispose()
     {
-        if (_state == State.Disposed)
+        if (_isDisposed)
         {
             return;
         }
 
-        Close();
+        CloseAndReport();
         DisposePopup();
-        _state = State.Disposed;
+        _isDisposed = true;
+    }
+
+    private void CloseAndReport()
+    {
+        if (_openMenu != null)
+        {
+            Close();
+            SetIsOpen(false);
+        }
+    }
+
+    private void OnMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        // The model can have emptied between the owner's request and the window the menu waited for.
+        if (ReferenceEquals(sender, _openMenu) && _openMenu!.Menu.Items.Count == 0)
+        {
+            e.Cancel = true;
+            _openMenu = null;
+            SetIsOpen(false);
+        }
+    }
+
+    private void OnMenuClosed(object? sender, PopupClosedEventArgs e)
+    {
+        if (!_isDisposed && ReferenceEquals(sender, _openMenu))
+        {
+            FinishClose();
+        }
     }
 
     private void FinishClose()
     {
         _openMenu = null;
-        _state = State.Closed;
         SetIsOpen(false);
         _raiseClosed();
     }
@@ -182,12 +184,20 @@ internal sealed class DropDownMenuController
         DisposePopup();
         _menuModel = model;
         _menuPopup = new ContextMenu(model);
+        _menuPopup.Opening += OnMenuOpening;
+        _menuPopup.Closed += OnMenuClosed;
         return _menuPopup;
     }
 
     private void DisposePopup()
     {
-        _menuPopup?.Dispose();
+        if (_menuPopup != null)
+        {
+            _menuPopup.Opening -= OnMenuOpening;
+            _menuPopup.Closed -= OnMenuClosed;
+            _menuPopup.Dispose();
+        }
+
         _menuPopup = null;
         _menuModel = null;
     }

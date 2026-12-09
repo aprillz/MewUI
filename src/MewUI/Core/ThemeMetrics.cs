@@ -1,3 +1,5 @@
+using Aprillz.MewUI.Controls;
+
 namespace Aprillz.MewUI;
 
 /// <summary>
@@ -159,4 +161,16 @@ public sealed record class ThemeMetrics
     /// Gets the size a command's icon is drawn at wherever a command is presented (in DIPs).
     /// </summary>
     public double CommandIconSize { get; init; } = 16;
+
+    /// <summary>
+    /// Gets the material behind popups whose window, owner and enclosing popup leave it unset; a platform that cannot
+    /// show it lowers it to the nearest one it can.
+    /// </summary>
+    public SystemBackdrop PreferredPopupBackdrop { get; init; }
+
+    /// <summary>
+    /// Gets whether a <see cref="Controls.ListBox"/>, a <see cref="Controls.GridView"/> and a <see cref="Controls.ComboBox"/>
+    /// drop-down shade alternating items by default.
+    /// </summary>
+    public bool ZebraStriping { get; init; } = true;
 }

@@ -3866,8 +3866,38 @@ public partial class Window : ContentControl, ILayoutRoundingHost
     /// window. Placement is always a callback: measuring a popup before it is rooted reads registered
     /// defaults rather than this window's styles, fonts, theme and DPI.
     /// </summary>
-    internal Rect ShowPopup(UIElement owner, UIElement popup, Func<Window, Rect> measureBounds, bool sizeToContent = false, bool staysOpen = false, bool pinToScreen = false)
-        => _popupManager.ShowPopup(owner, popup, measureBounds, sizeToContent, staysOpen, pinToScreen);
+    internal Rect ShowPopup(UIElement owner, UIElement popup, Func<Window, Rect> measureBounds, bool sizeToContent = false, bool staysOpen = false, bool pinToScreen = false, Popup? popupElement = null)
+        => _popupManager.ShowPopup(owner, popup, measureBounds, sizeToContent, staysOpen, pinToScreen, popupElement);
+
+    internal void QueuePopupOpen(Popup popup)
+        => _popupManager.QueuePopupOpen(popup);
+
+    internal void RefreshPopupPlacement(UIElement popup, bool force)
+        => _popupManager.RefreshPopupPlacement(popup, force);
+
+    internal void RefreshPopupMaterials() => _popupManager.RefreshMaterials();
+
+    /// <summary>Resolves again what takes the default popup material: the open popups and the navigation panes that overlay content like one.</summary>
+    internal void RefreshDefaultPopupMaterial()
+    {
+        _popupManager.RefreshMaterials();
+        if (EffectiveVisualRoot != null)
+        {
+            VisitVisualTree(EffectiveVisualRoot, element =>
+            {
+                if (element is NavigationView navigation)
+                {
+                    navigation.UpdatePaneMaterial();
+                }
+            });
+        }
+    }
+
+    internal void RetargetPopup(UIElement popup, UIElement owner)
+        => _popupManager.RetargetPopup(popup, owner);
+
+    internal Rect GetPopupBounds(UIElement popup)
+        => _popupManager.GetPopupBounds(popup);
 
     /// <summary>
     /// Applies the close policy; true when the press itself closed a popup by landing on that popup's
