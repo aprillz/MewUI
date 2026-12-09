@@ -188,7 +188,7 @@ public sealed class ToolBarTests
         var visual = bar.VisualsInternal[0].Groups[0];
         Assert.IsTrue(visual.IsTruncated, "controls put in a group did not collapse");
 
-        visual.OpenOverflow(bar);
+        visual.ToggleOverflow();
         Assert.Contains(toggle, visual.OverflowContent.Items, "the cut control is not in the popup");
     }
 
@@ -339,7 +339,7 @@ public sealed class ToolBarTests
         var visual = bar.VisualsInternal[0].Groups[0];
         Assert.IsTrue(visual.IsTruncated, "the band did not cut the group");
 
-        visual.OpenOverflow(bar);
+        visual.ToggleOverflow();
         var shown = visual.OverflowContent.Items;
 
         Assert.IsNotEmpty(shown, "the cut entries did not reach the popup");
@@ -487,7 +487,7 @@ public sealed class ToolBarTests
         Assert.IsTrue(visual.Groups[^1].IsHidden, "the rightmost group stayed while others went");
         Assert.IsGreaterThan(0, visual.OverflowButton.Bounds.Width, "the band shows no overflow button for what it dropped");
 
-        visual.OpenOverflow(bar);
+        visual.ToggleOverflow();
         var shown = visual.OverflowContent.Items.OfType<Button>().Select(entry => entry.Command?.Id).ToList();
         Assert.Contains("g4", shown, "the dropped group is not in the band's popup");
         Assert.DoesNotContain("g1", shown, "a group the band still shows was offered in its popup");
@@ -544,7 +544,7 @@ public sealed class ToolBarTests
                 group.Grip.Bounds.X,
                 "the grip is not at the left of what the group still shows");
 
-            group.OpenOverflow(bar);
+            group.ToggleOverflow();
             var shown = group.OverflowContent.Items.OfType<Button>().Select(entry => entry.Command?.Id).ToList();
             Assert.DoesNotContain("g2", shown, "an entry the band still shows was offered again in the popup");
             Assert.Contains("g4", shown, "the entry the cut removed is not in the popup");
@@ -586,7 +586,7 @@ public sealed class ToolBarTests
             Assert.IsGreaterThan(0, group.OverflowButton.Bounds.Width, "the collapsed group has no overflow button of its own");
             Assert.IsTrue(group.IsTruncated, "a grip-only group is not reported as truncated");
 
-            group.OpenOverflow(bar);
+            group.ToggleOverflow();
             var shown = group.OverflowContent.Items.OfType<Button>().Select(entry => entry.Command?.Id).ToList();
             Assert.Contains("g2", shown, "the entries the band gave up are not all in the popup");
             Assert.Contains("g4", shown, "the entries the band gave up are not all in the popup");

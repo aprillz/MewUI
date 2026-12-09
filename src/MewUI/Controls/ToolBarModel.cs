@@ -24,8 +24,15 @@ public abstract class ToolBarEntry : MewObject
     public Element? ToolTip
     {
         get => GetValue(ToolTipProperty);
-        set => SetValue(ToolTipProperty, value);
+        set
+        {
+            ToolTipIsText = false;
+            SetValue(ToolTipProperty, value);
+        }
     }
+
+    // Whether the tooltip element was built from a text, which makes it the toolbar's rather than the application's.
+    internal bool ToolTipIsText { get; set; }
 
     internal ToolBarGroup? Owner { get; set; }
 
@@ -246,8 +253,18 @@ public sealed class ToolBarHost : ToolBarEntry
 /// around, so the entries that belong together are stated by containment rather than by separators the
 /// framework would have to keep in step with the order.
 /// </summary>
-public sealed class ToolBarGroup
+public sealed class ToolBarGroup : MewObject
 {
+    /// <summary>
+    /// Whether the popup offering the entries the band cut from this group is open. A true value waits until the
+    /// group is laid out on a toolbar, and goes back to false when nothing of the group is cut; the toolbar writes
+    /// false when the popup closes, through a two-way binding to its source.
+    /// </summary>
+    public static readonly MewProperty<bool> IsOverflowOpenProperty =
+        MewProperty<bool>.Register<ToolBarGroup>(nameof(IsOverflowOpen), false,
+            MewPropertyOptions.BindsTwoWayByDefault,
+            static (self, _, _) => self.Owner?.Owner?.OnOverflowRequested(self));
+
     private readonly List<ToolBarEntry> _items = new();
 
     public ToolBarGroup() { }
@@ -261,6 +278,15 @@ public sealed class ToolBarGroup
     }
 
     internal ToolBarBand? Owner { get; set; }
+
+    /// <inheritdoc cref="IsOverflowOpenProperty"/>
+    public bool IsOverflowOpen
+    {
+        get => GetValue(IsOverflowOpenProperty);
+        set => SetValue(IsOverflowOpenProperty, value);
+    }
+
+    internal void CommitIsOverflowOpen(bool value) => CommitTargetValue(IsOverflowOpenProperty, value);
 
     /// <summary>Gets the entries, in the order they appear.</summary>
     public IList<ToolBarEntry> Items => _view ??= new EntryCollection(this);
@@ -349,8 +375,18 @@ public sealed class ToolBarGroup
 /// One row of a toolbar. Bands are explicit, so a row never appears or disappears because the width
 /// changed: a band that runs out of room hides its trailing groups behind its own overflow button instead.
 /// </summary>
-public sealed class ToolBarBand
+public sealed class ToolBarBand : MewObject
 {
+    /// <summary>
+    /// Whether the popup offering the groups this band had no room for is open. A true value waits until the band
+    /// is laid out on a toolbar, and goes back to false when the band dropped no group; the toolbar writes false
+    /// when the popup closes, through a two-way binding to its source.
+    /// </summary>
+    public static readonly MewProperty<bool> IsOverflowOpenProperty =
+        MewProperty<bool>.Register<ToolBarBand>(nameof(IsOverflowOpen), false,
+            MewPropertyOptions.BindsTwoWayByDefault,
+            static (self, _, _) => self.Owner?.OnOverflowRequested(self));
+
     private readonly List<ToolBarGroup> _groups = new();
 
     public ToolBarBand() { }
@@ -364,6 +400,15 @@ public sealed class ToolBarBand
     }
 
     internal ToolBar? Owner { get; set; }
+
+    /// <inheritdoc cref="IsOverflowOpenProperty"/>
+    public bool IsOverflowOpen
+    {
+        get => GetValue(IsOverflowOpenProperty);
+        set => SetValue(IsOverflowOpenProperty, value);
+    }
+
+    internal void CommitIsOverflowOpen(bool value) => CommitTargetValue(IsOverflowOpenProperty, value);
 
     /// <summary>Gets the groups, left to right.</summary>
     public IList<ToolBarGroup> Groups => _view ??= new GroupCollection(this);

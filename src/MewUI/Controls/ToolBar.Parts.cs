@@ -6,27 +6,6 @@ namespace Aprillz.MewUI.Controls;
 
 public sealed partial class ToolBar
 {
-    /// <summary>
-    /// The plate behind one group. Toolbar chrome rather than a part an application supplies: its
-    /// rectangle is the group's own, which is what a reorder drop lands against. It is an element with its
-    /// own default style rather than something the toolbar paints, so a theme reaches its background and
-    /// corners.
-    /// </summary>
-    internal sealed class ToolBarGroupPlate : Control
-    {
-        static ToolBarGroupPlate() { }
-
-        private static readonly bool _defaultStyleRegistered =
-            DefaultStyles.Register<ToolBarGroupPlate>(DefaultStyles.CreateToolBarGroupPlateStyle);
-
-        // A press that misses an entry belongs to the group under it: that is what starts a reorder drag.
-        internal ToolBarGroupPlate() => IsHitTestVisible = false;
-
-        protected override void OnRender(IGraphicsContext context)
-            => DrawBackgroundAndBorder(context, GetSnappedBorderBounds(Bounds), Background, BorderBrush,
-                BorderThickness, CornerRadius);
-    }
-
     /// <summary>The handle at the left of a group, and the only thing a drag starts from.</summary>
     internal sealed class ToolBarGripElement : FrameworkElement
     {
@@ -34,8 +13,12 @@ public sealed partial class ToolBar
 
         private const double DOT_SPACING = 3;
 
-        internal ToolBarGripElement()
+        private readonly ToolBarGroupPlate _plate;
+
+        internal ToolBarGripElement(ToolBarGroupPlate plate)
         {
+            _plate = plate;
+            plate.AttachGrip(this);
             // The four-directional cursor, because a group moves along both axes: to another place on its
             // band and to another band. Hand would say the grip is something to click.
             Cursor = CursorType.SizeAll;
@@ -48,7 +31,7 @@ public sealed partial class ToolBar
             double dpiScale = GetDpi() / 96.0;
             double dot = LayoutRounding.SnapThicknessToPixels(2, dpiScale, 2);
             double x = LayoutRounding.RoundToPixel(Bounds.X + ((Bounds.Width - dot) / 2), dpiScale);
-            var color = Theme.Palette.ControlBorder;
+            var color = _plate.BorderBrush;
 
             for (double y = Bounds.Y + 4; y + dot <= Bounds.Bottom - 4; y += DOT_SPACING + dot)
             {
@@ -76,7 +59,9 @@ public sealed partial class ToolBar
 
         internal ToolBarGroupPlate Plate { get; } = new();
 
-        internal ToolBarGripElement Grip { get; } = new();
+        internal ToolBarGripElement Grip => _grip ??= new ToolBarGripElement(Plate);
+
+        private ToolBarGripElement? _grip;
 
         /// <summary>The button offering the entries the band could not fit.</summary>
         internal ToolBarOverflowButton OverflowButton => _overflowButton!;
@@ -110,23 +95,39 @@ public sealed partial class ToolBar
 
         internal void Build(ToolBar owner)
         {
-            Plate.Parent = owner;
-            Grip.Parent = owner;
+            Plate.Parent = owner.PartsParent;
+            Grip.Parent = owner.PartsParent;
             Grip.MouseDown += args => owner.OnGripPressed(this, args);
-            _overflowButton = CreateOverflowButton(owner, () => OpenOverflow(owner));
+            _overflowButton = CreateOverflowButton(ToggleOverflow);
+            _overflow.Attach(owner, _overflowButton, FillOverflow);
+            _overflow.OpenChanged += open =>
+            {
+                Plate.IsOverflowOpen = open;
+                Group.CommitIsOverflowOpen(open);
+            };
+
+            // Asked for before the button is in the window, so a group built open opens after the layout
+            // pass that decides what it cuts.
+            if (Group.IsOverflowOpen)
+            {
+                _overflow.Open();
+            }
+
+            _overflowButton.Parent = owner.PartsParent;
 
             foreach (var entry in Group.ItemsInternal)
             {
                 var control = owner.CreateEntryControl(entry);
-                control.Parent = owner;
+                control.Parent = owner.PartsParent;
                 _entries.Add(control);
             }
         }
 
         internal void Detach(ToolBar owner)
         {
-            // Returns whatever the popup borrowed, so the entries are the toolbar's again to release.
-            _overflow.Close();
+            // Returns whatever the popup borrowed, so the entries are the toolbar's again to release. The
+            // model keeps its value: the visuals built next open from it.
+            _overflow.Detach();
 
             Release(Plate, owner);
             Release(Grip, owner);
@@ -145,9 +146,35 @@ public sealed partial class ToolBar
 
         private static void Release(Element element, ToolBar owner)
         {
-            if (ReferenceEquals(element.Parent, owner))
+            if (ReferenceEquals(element.Parent, owner.PartsParent))
             {
                 element.Parent = null;
+            }
+        }
+
+        /// <summary>Opens the popup if it is closed and closes it if it is open, as the overflow button does.</summary>
+        internal void ToggleOverflow()
+        {
+            if (_overflow.IsOpen)
+            {
+                _overflow.Close();
+            }
+            else
+            {
+                _overflow.Open();
+            }
+        }
+
+        /// <summary>Opens or closes the popup to match the group's <see cref="ToolBarGroup.IsOverflowOpen"/>.</summary>
+        internal void SyncOverflow()
+        {
+            if (Group.IsOverflowOpen)
+            {
+                _overflow.Open();
+            }
+            else
+            {
+                _overflow.Close();
             }
         }
 
@@ -155,23 +182,16 @@ public sealed partial class ToolBar
         /// Hands the entries past the band's last one to the popup. They are the controls the group
         /// already built, so what the popup shows is what the band would have shown.
         /// </summary>
-        internal void OpenOverflow(ToolBar owner)
+        private void FillOverflow()
         {
-            if (_overflow.IsOpen)
+            if (!IsTruncated)
             {
-                _overflow.Close();
                 return;
             }
 
-            _overflow.Begin(owner);
             for (int i = VisibleEntryCount; i < _entries.Count; i++)
             {
                 _overflow.Add(_entries[i]);
-            }
-
-            if (_overflow.HasItems)
-            {
-                _overflow.Show(_overflowButton!);
             }
         }
 
@@ -383,7 +403,9 @@ public sealed partial class ToolBar
         internal void Build(ToolBar owner)
         {
             _owner = owner;
-            _overflow = CreateOverflowButton(owner, () => OpenOverflow(owner));
+            _overflow = CreateOverflowButton(ToggleOverflow);
+            _overflowPopup.Attach(owner, _overflow, FillOverflow);
+            _overflowPopup.OpenChanged += Band.CommitIsOverflowOpen;
             _overflowPopup.Returned += () =>
             {
                 foreach (var group in _groups)
@@ -398,12 +420,22 @@ public sealed partial class ToolBar
                 visual.Build(owner);
                 _groups.Add(visual);
             }
+
+            // Asked for before the button is in the window, so a band built open opens after the layout
+            // pass that decides what it drops.
+            if (Band.IsOverflowOpen)
+            {
+                _overflowPopup.Open();
+            }
+
+            _overflow.Parent = owner.PartsParent;
         }
 
         internal void Detach(ToolBar owner)
         {
-            // Returns whatever the popup borrowed before the groups release their entries.
-            _overflowPopup.Close();
+            // Returns whatever the popup borrowed before the groups release their entries. The model keeps
+            // its value: the visuals built next open from it.
+            _overflowPopup.Detach();
 
             foreach (var group in _groups)
             {
@@ -412,7 +444,7 @@ public sealed partial class ToolBar
 
             _groups.Clear();
 
-            if (_overflow != null && ReferenceEquals(_overflow.Parent, owner))
+            if (_overflow != null && ReferenceEquals(_overflow.Parent, owner.PartsParent))
             {
                 _overflow.Parent = null;
             }
@@ -577,15 +609,8 @@ public sealed partial class ToolBar
         /// Hands the entries of every group the band dropped whole to the popup, one group after another
         /// with a rule between them, so the grouping the application declared survives the collapse.
         /// </summary>
-        internal void OpenOverflow(ToolBar owner)
+        private void FillOverflow()
         {
-            if (_overflowPopup.IsOpen)
-            {
-                _overflowPopup.Close();
-                return;
-            }
-
-            _overflowPopup.Begin(owner);
             bool anyBefore = false;
             foreach (var group in _groups)
             {
@@ -607,14 +632,36 @@ public sealed partial class ToolBar
                 }
             }
 
-            if (_overflowPopup.HasItems)
-            {
-                _openedHiddenMask = HiddenGroupMask();
-                _overflowPopup.Show(_overflow!);
-            }
+            _openedHiddenMask = HiddenGroupMask();
         }
 
         private ulong _openedHiddenMask;
+
+        /// <inheritdoc cref="GroupVisual.ToggleOverflow"/>
+        internal void ToggleOverflow()
+        {
+            if (_overflowPopup.IsOpen)
+            {
+                _overflowPopup.Close();
+            }
+            else
+            {
+                _overflowPopup.Open();
+            }
+        }
+
+        /// <summary>Opens or closes the popup to match the band's <see cref="ToolBarBand.IsOverflowOpen"/>.</summary>
+        internal void SyncOverflow()
+        {
+            if (Band.IsOverflowOpen)
+            {
+                _overflowPopup.Open();
+            }
+            else
+            {
+                _overflowPopup.Close();
+            }
+        }
 
         internal UIElement? HitTest(Point point)
         {
