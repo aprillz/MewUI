@@ -29,14 +29,12 @@ public class CompletionWindow : CompletionWindowBase
         Root.MaxHeight = 300;
         Root.MinHeight = 15;
         Root.MinWidth = 30;
-        // Filtering changes how many rows there are, and the window has to grow or shrink with them.
-        CompletionList.VisibleItemsChanged += () => UpdatePosition();
-
         _descriptionFrame = new Border
         {
             Padding = new Thickness(6, 4, 6, 4),
             MaxWidth = DESCRIPTION_MAX_WIDTH,
-            MaxHeight = DESCRIPTION_MAX_HEIGHT
+            MaxHeight = DESCRIPTION_MAX_HEIGHT,
+            IsHitTestVisible = false
         };
         _descriptionFrame.WithTheme(static (theme, frame) =>
         {
@@ -51,8 +49,10 @@ public class CompletionWindow : CompletionWindowBase
         {
             Content = _descriptionFrame,
             StaysOpen = true,
-            IsHitTestVisible = false
+            Placement = PopupAnchorSide.Right
         };
+        _descriptionPopup.Opened += (_, _) => DescriptionBounds = _descriptionPopup.PlacedBounds;
+        _descriptionPopup.PlacementUpdated += (_, _) => DescriptionBounds = _descriptionPopup.PlacedBounds;
         // The description follows the selection rather than the pointer: the list is walked with the
         // arrow keys, and a hover tooltip would never appear for that.
         CompletionList.SelectionChanged += (_, _) => UpdateDescription();
@@ -183,9 +183,9 @@ public class CompletionWindow : CompletionWindowBase
 
         // Owned by the list frame, which is what the original anchors its tooltip to, so the panel
         // inherits the font the list already corrected away from the editor's monospace.
-        DescriptionBounds = _descriptionPopup.IsOpen
-            ? _descriptionPopup.MoveTo(anchor, PopupAnchorSide.Right)
-            : _descriptionPopup.ShowAt(Root, anchor, PopupAnchorSide.Right);
+        _descriptionPopup.PlacementTarget = Root;
+        _descriptionPopup.PlacementRect = anchor;
+        _descriptionPopup.IsOpen = true;
     }
 
     /// <summary>The completion list used in this window.</summary>
