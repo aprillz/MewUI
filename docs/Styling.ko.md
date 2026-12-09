@@ -22,6 +22,8 @@ Local 값 (control.Background = ...)
   ↓ 설정되지 않은 경우
 ElementTrigger 값
   ↓ 해당 속성을 제공하는 element trigger가 없는 경우
+TemplateTrigger 값 (템플릿 소유자 스타일의 TargetName setter)
+  ↓ 이 템플릿 파트를 대상으로 하는 소유자 스타일이 없는 경우
 Binding 값
   ↓ 해당 속성을 제공하는 binding이 없는 경우
 Style 값 (매칭되는 StateTrigger, 그 다음 base setter)
@@ -146,6 +148,22 @@ var slider = new Style(typeof(Slider))
 ```
 
 같은 스타일 사슬의 setter는 트리거가 비교하는 속성을 대상으로 할 수 없습니다. 이 경우 스타일을 처음 쓸 때 예외가 납니다. 포인터나 포커스처럼 속성이 아닌 상태에는 플래그를, 속성으로 표현되는 상태에는 조건을 씁니다.
+
+#### 컨트롤이 정의한 상태
+
+컨트롤은 `VisualStateFlags` 밖의 자기 상태를 알릴 수 있고, 트리거는 `MatchCustom`, `ExcludeCustom`으로 그 상태에 일치합니다. 컨트롤은 `[CustomVisualStates(typeof(TStates))]`로 비트에 이름을 붙이며, `TStates`는 `uint` 기반 플래그 열거형입니다. `CalendarCell`은 `CalendarCellStates`(`Today`, `OtherMonth`, `DayOfWeek`)를 씁니다:
+
+```csharp
+sheet.Define<CalendarCell>(Style.DeriveFromDefault<CalendarCell>(
+    triggers:
+    [
+        new StateTrigger
+        {
+            MatchCustom = (uint)CalendarCellStates.Today,
+            Setters = [Setter.Create(Control.BorderBrushProperty, t => t.Palette.Error)],
+        },
+    ]));
+```
 
 ### 2.4 Transition
 
@@ -294,6 +312,54 @@ innerPanel.StyleSheet.Define<Button>(accentButtonStyle);
 // outerPanel > Button → flat
 // innerPanel > Button → accent
 // outerPanel > CheckBox → 영향 없음 (타입 규칙 없음)
+```
+
+### 3.4 스타일 대상
+
+모든 `FrameworkElement`가 스타일, `StyleName`, 타입 규칙을 받습니다. `Template`은 계속 `Control`만 받습니다. `TextBlock`, `Image`, 도형, 패널, `GlyphElement`도 이름 스타일, 타입 규칙, 트리거, 전환, 테마 규칙을 컨트롤과 같이 따릅니다.
+
+```csharp
+window.StyleSheet.Define<TextBlock>(new Style(typeof(TextBlock))
+{
+    Setters = [Setter.Create(TextElement.FontSizeProperty, 13.0)],
+});
+```
+
+- setter는 요소 형식 사슬의 속성이나 상속 속성을 대상으로 할 수 있으므로, 패널이나 `GlyphElement`에도 `TextElement.ForegroundProperty`를 줄 수 있습니다.
+- `Control`이 아닌 요소가 알리는 상태는 `Enabled`, `Hot`, `Focused`, `FocusVisible`뿐입니다. 다른 플래그나 컨트롤 정의 상태를 쓰는 트리거는 일치하지 않습니다.
+- WPF와 같이 스타일의 `Foreground`가 상속 값보다 우선합니다. `TextBlock` 규칙은 컨테이너가 내려주는 글자색을 그 규칙이 닿는 텍스트 블록에서 덮습니다.
+
+#### 타입 규칙이 닿는 범위
+
+컨트롤이 만든 요소(템플릿, 항목 템플릿, 데이터 템플릿, 문자열 내용, 컨트롤이 직접 만든 자식)는 그 컨트롤을 `TemplatedParent`로 기록합니다. 이런 요소의 타입 규칙은 요소부터 `TemplatedParent`까지(소유자의 `StyleSheet` 포함)만 찾고 앱과 창의 `StyleSheet`는 찾지 않습니다. `TemplatedParent`가 없는, 앱이 쓴 요소는 이전처럼 모든 범위를 찾습니다.
+
+| 요소 | 타입 규칙을 찾는 범위 | 이름 스타일을 찾는 범위 |
+|---|---|---|
+| `Control` | 앱까지 | 앱과 프레임워크 |
+| `TemplatedParent`가 없는 비`Control` | 앱까지 | 앱과 프레임워크 |
+| `TemplatedParent`가 있는 비`Control` | 요소부터 `TemplatedParent`까지 | 앱과 프레임워크 |
+
+그래서 앱의 `TextBlock` 규칙은 버튼 글자, 목록 항목 글자, 툴팁 글자를 바꾸지 않고, 선택된 행이나 비활성 컨트롤이 상속으로 내려주는 글자색도 유지됩니다. 이런 글자를 바꾸려면 `StyleName`이나 템플릿 안의 `StyleSheet`, 소유자 스타일의 `TargetName` 세터([컨트롤 템플릿](ControlTemplate.ko.md#target-name) 참고), 앱 전체라면 상속 속성을 씁니다. 앱이나 확장의 컨트롤이 템플릿 없이 코드로 만든 자식은 기록되지 않아 타입 규칙이 닿습니다.
+
+### 3.5 내장 컨트롤의 파트 스타일
+
+타입 규칙과 이름 스타일이 닿도록 다음 파트 형식을 공개합니다: `TabHeaderButton`, `MenuRow`, `MenuBarRow`, `CalendarCell`, `GridViewColumnHeader`, `ToolBarGroupPlate`, `ToolBarOverflowButton`. 소유 컨트롤이 만들며(생성자는 internal), `TabHeaderButton.IsSelected`, `GridViewColumnHeader.SortDirection` 같은 읽기 전용 상태를 노출합니다. `ToolBarGroupPlate`는 툴바 그룹 뒤와 오버플로 팝업 테두리를 그리고, 그립 점은 그 `BorderBrush`를 씁니다. 읽기 전용 `IsOverflowOpen`과 `IsOverflowFrame`으로 넘침이 열린 그룹과 팝업 테두리를 속성 조건에서 구분합니다. `ToolBarOverflowButton`은 그룹이나 밴드가 잘린 것을 보여 주는 버튼이며, 팝업이 열린 동안 `Active` 상태를 보고합니다. `GridViewColumn.HeaderTemplate`은 열 헤더의 내용을 바꿉니다. `SegmentedItem`은 `SegmentedControl`과 `ButtonGroup`의 항목 컨테이너이며, 이 형식에 대한 타입 규칙으로 세그먼트의 배경과 구분선(`BorderBrush`, `BorderThickness`)을 정합니다. `ButtonGroup`이 만드는 버튼은 이름 스타일 `BuiltInStyles.ButtonGroupButton`과 `BuiltInStyles.ButtonGroupToggleButton`을 받습니다.
+
+```csharp
+grid.StyleSheet = new StyleSheet();
+grid.StyleSheet.Define<GridViewColumnHeader>(Style.DeriveFromDefault<GridViewColumnHeader>(
+    setters: [Setter.Create(Control.BackgroundProperty, t => t.Palette.ContainerBackground)]));
+```
+
+### 3.6 부착 배치 값
+
+`Grid.RowProperty`, `ColumnProperty`, `RowSpanProperty`, `ColumnSpanProperty`, `DockPanel.DockProperty`, `Canvas`의 위치 속성은 부착 `MewProperty`입니다. setter, 트리거, 바인딩으로 요소의 자리를 정할 수 있고, 값이 바뀌면 패널이 다시 배치합니다.
+
+```csharp
+window.StyleSheet.Define("side-panel", () => new Style(typeof(Border))
+{
+    Setters = [Setter.Create(Grid.ColumnProperty, 1), Setter.Create(Grid.RowSpanProperty, 2)],
+});
 ```
 
 ---

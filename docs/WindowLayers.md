@@ -121,6 +121,13 @@ There is no public `Window.PopupLayer`. Application controls normally use `Combo
 `PopupOwnerBase`, provide popup content through `CreatePopupContent`, and override placement when
 needed.
 
+A `Popup` element shows arbitrary content in a popup. It takes no room where it sits in the tree and draws nothing of its own. Set `PlacementTarget` (or `PlacementRect`), `Placement` and the offsets, then set `IsOpen`; `IsOpen` binds two-way by default, so a control property or a view model can drive it. `Opening` can cancel the open, `Opened` and `PlacementUpdated` report `PlacedBounds`, and `Closed` tells why it closed. A popup set open before its window exists opens when it is attached.
+
+```csharp
+var popup = new Popup { PlacementTarget = button, Placement = PopupAnchorSide.Below, Content = panel };
+popup.Bind(Popup.IsOpenProperty, vm, x => x.IsDetailsOpen);
+```
+
 `PopupManager` is the framework-internal policy layer. It tracks open popups, their owners,
 placement, focus restoration, light-dismiss, and close notification. Transient popups close on
 relevant outside pointer presses, focus changes, scrolling, explicit requests, window deactivation,

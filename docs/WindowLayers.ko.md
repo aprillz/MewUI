@@ -119,6 +119,13 @@ Window layout 중 Adorner는 Window 좌표계에 있는 대상 요소의 bounds�
 컨트롤은 `PopupOwnerBase`를 상속하고 `CreatePopupContent`로 popup 콘텐츠를 제공하며 필요한
 경우 배치 계산을 재정의할 수 있습니다.
 
+`Popup` 요소는 임의의 내용을 팝업으로 보여 줍니다. 트리에서 놓인 자리를 차지하지 않고 자신은 아무것도 그리지 않습니다. `PlacementTarget`(또는 `PlacementRect`), `Placement`, 오프셋을 지정한 뒤 `IsOpen`을 지정합니다. `IsOpen`은 기본 양방향이므로 컨트롤 속성이나 뷰 모델이 열림을 정할 수 있습니다. `Opening`은 열기를 취소할 수 있고, `Opened`와 `PlacementUpdated`는 `PlacedBounds`를 알리며, `Closed`는 닫힌 이유를 줍니다. 창이 없을 때 연 팝업은 창에 연결될 때 열립니다.
+
+```csharp
+var popup = new Popup { PlacementTarget = button, Placement = PopupAnchorSide.Below, Content = panel };
+popup.Bind(Popup.IsOpenProperty, vm, x => x.IsDetailsOpen);
+```
+
 `PopupManager`는 프레임워크 내부의 정책 레이어입니다. 열린 popup과 소유자, 배치, focus 복원,
 light-dismiss, 닫힘 알림을 관리합니다. 내부 `staysOpen` 정책이 지정되지 않은 transient popup은
 관련 없는 외부 pointer press, focus 변경, scroll, 명시적 요청, Window 비활성화 또는 Window

@@ -8,7 +8,8 @@
 - **템플릿은 opt-in입니다.** `Template`이 null이면(기본값) 컨트롤은 기존의 자체 렌더링
   경로를 그대로 사용하며, 성능 특성도 변하지 않습니다. 템플릿을 설정한 컨트롤만
   템플릿 경로로 동작합니다.
-- 단, 일부 조합 컨트롤(현재 `NumericUpDown`, `DropDownButton`, `SplitButton`)은 테마 기본
+- 단, 일부 조합 컨트롤(`NumericUpDown`, `DropDownButton`, `SplitButton`, `ComboBox`, `DatePicker`,
+  `ColorPicker`, `Expander`)은 테마 기본
   스타일이 템플릿을 공급하는
   **기본 템플릿** 컨트롤입니다. 이 경우 로컬 `Template` 없이도 항상 템플릿 경로로
   동작합니다(아래 "기본 템플릿" 절).
@@ -77,6 +78,7 @@ public class Badge : Control
 - `ctx.Get<T>(name)`은 템플릿 저자용(없으면 예외), `GetTemplateChild<T>`는 컨트롤용
   (없으면 null - 템플릿이 그 파트를 생략하는 것을 허용)입니다.
 - 같은 이름을 두 번 등록하면 빌드 시점에 예외가 납니다.
+- 컨트롤은 `[TemplatePart(name, type, IsRequired = ...)]`로 파트를 선언합니다. 없으면 동작할 수 없는 파트는 `GetRequiredTemplateChild<T>`로 읽으며, 템플릿에 없으면 예외가 납니다. 선언과 다른 형식으로 등록한 파트는 `GetTemplateChild<T>`와 `GetRequiredTemplateChild<T>` 모두에서 예외가 납니다.
 
 #### 파트 상호작용 계약 (PART_*)
 
@@ -104,7 +106,7 @@ nud.Template = new DelegateControlTemplate<NumericUpDown>((owner, ctx) =>
 - 파트가 등록되지 않으면 해당 기능이 비활성화될 뿐 예외는 없습니다
   (`BeginEdit`가 no-op이 되는 식).
 
-`Expander.PART_HEADER_TOGGLE`도 같은 계약입니다. 이 이름으로 `ToggleButton`을 등록하면 그 `IsChecked`와 확장기의 `IsExpanded`가 양방향으로 따라갑니다. 파트가 없으면 템플릿을 적용한 확장기는 코드나 키보드로만 `IsExpanded`가 바뀝니다.
+`Expander.PART_HEADER_TOGGLE`도 같은 계약입니다. 이 이름으로 `ToggleButton`을 등록하면 그 `IsChecked`와 확장기의 `IsExpanded`가 양방향으로 따라갑니다. 기본 템플릿의 머리글 행이 이 파트입니다. 파트가 없는 사용자 템플릿에서는 코드나 키보드로만 `IsExpanded`가 바뀝니다.
 
 `ProgressBar.PART_TRACK`과 `ProgressBar.PART_INDICATOR`는 템플릿이 값 로직을 그대로 쓰게 합니다. 템플릿이 트리를 배치한 뒤 컨트롤이 표시 막대를 트랙 폭 안에서 값(미확정이면 이동 구간)의 가로 범위로 한 번 더 배치하고, 세로는 템플릿이 배치한 그대로 둡니다. 표시 막대의 가로 정렬은 `Stretch`로, `Width`는 비워 두어야 그 범위가 적용되며, 템플릿은 표시 막대를 트랙 안에 두고 색만 주면 됩니다. 채움 색은 막대의 `Fill`이므로 보통 `ctx.Bind(indicator, Control.BackgroundProperty, ProgressBar.FillProperty)`로 표시 막대의 `Background`를 묶습니다.
 
@@ -112,9 +114,63 @@ nud.Template = new DelegateControlTemplate<NumericUpDown>((owner, ctx) =>
 
 `Slider.PART_TRACK`도 `Track`을 받습니다. 컨트롤이 범위·값·방향을 트랙에 밀어 넣고(세로 슬라이더는 `IsDirectionReversed`를 켜서 최소값이 아래에 옵니다), 트랙의 `Thumb`이 끌리면 값으로 바꾸며, 트랙의 다른 곳을 누르면 값을 그 지점으로 옮기고 놓을 때까지 포인터를 따라갑니다. 채움 색은 슬라이더의 `Fill`이므로 보통 `ctx.Bind(decrease, Control.BackgroundProperty, Slider.FillProperty)`로 감소 요소의 `Background`를 묶습니다. 파트가 없으면 템플릿을 적용한 슬라이더는 키, 휠, 코드로만 값이 바뀝니다.
 
-`SegmentedControl`과 `ButtonGroup`은 `SegmentedBase.PART_ITEMS_HOST`로 등록한 `Border`가 필요합니다. 컨트롤이 세그먼트 띠를 그 호스트의 `Child`에 넣고 세그먼트의 생성과 선택은 계속 컨트롤이 맡으며, 띠가 구분선을 직접 그리고 양 끝 세그먼트를 호스트 가장자리에 붙입니다. 띠가 컨트롤 내용의 전부라서 이 파트 없이 템플릿을 적용하면 예외가 납니다.
+`SegmentedControl`과 `ButtonGroup`은 항목 컨트롤이므로 `ListBox`와 같이 `ItemsControl.PART_ITEMS_HOST`로 등록한 `Border`가 필요합니다. 컨트롤이 세그먼트 줄을 그 호스트의 `Child`에 넣고 세그먼트의 생성과 선택은 계속 컨트롤이 맡습니다. 세그먼트 줄이 컨트롤 내용의 전부라서 이 파트 없이 템플릿을 적용하면 예외가 납니다. 세그먼트는 각각 `SegmentedItem` 컨테이너에 들어가며, 이 컨테이너가 세그먼트의 배경과 앞쪽 가장자리의 구분선을 그립니다. `SegmentedItem`에 대한 스타일 규칙이나 템플릿으로 배경과 구분선을 바꾸거나 대체할 수 있고, `BorderThickness`를 0으로 주면 구분선이 빠집니다. 호스트가 세그먼트 줄을 자신의 `CornerRadius`로 잘라 양 끝 세그먼트의 모서리가 둥글게 됩니다.
 
 `TabControl`은 `TabControl.PART_HEADERS_HOST`로 등록한 `Border`가 필요하며, 이 호스트가 탭 헤더 줄과 넘침 버튼을 받습니다. 헤더의 측정·배치·선택은 계속 컨트롤이 맡습니다. 템플릿 어디에든 둔 `ContentPresenter`는 원본을 지정하지 않아도 선택된 탭의 내용을 보여 주고, 탭 내용의 논리 소유자는 계속 `TabControl`입니다.
+
+#### 호스트 파트
+
+자기 작업 요소(행, 텍스트, 스크롤바, 셀)를 직접 배치하는 컨트롤은 `Border` 호스트 파트를 받습니다. 컨트롤은 그 요소들을 담은 영역을 호스트의 `Child`에 넣고, 영역 안에서 측정, 배치, 그리기, 히트 테스트를 계속 맡습니다. 그 바깥은 템플릿이 그립니다. 작업 요소는 템플릿 유무와 관계없이 같은 인스턴스이므로 선택, 스크롤 위치, 편집 상태가 템플릿 교체 뒤에도 유지됩니다. 필수 호스트 파트가 없으면 템플릿 적용 시 예외가 납니다.
+
+| 컨트롤 | 필수 | 선택 |
+|---|---|---|
+| `ItemsControl`, `SelectingItemsControl`, `ListBox`, `NavigationList`, `TreeView`, `GridView` | `PART_ITEMS_HOST` | |
+| `MenuBar`, `ToolBar`, `ContextMenu` | `PART_ITEMS_HOST` | |
+| `ScrollViewer` | `PART_CONTENT_HOST` | `PART_VERTICAL_SCROLL_BAR`, `PART_HORIZONTAL_SCROLL_BAR`(`ScrollBar`) |
+| `TextBox`, `PasswordBox`, `MultiLineTextBox` | `TextBase.PART_CONTENT_HOST` | `TextBase.PART_PLACEHOLDER` |
+| `SyntaxViewer` | `PART_CONTENT_HOST` | |
+| `Calendar` | `PART_VIEW_HOST` | `PART_HEADER_BUTTON`, `PART_PREVIOUS_BUTTON`, `PART_NEXT_BUTTON`(`Button`) |
+| `NavigationView` | `PART_PANE_HOST`, `PART_CONTENT_HOST` | `PART_PANE_TOGGLE`(`Button`) |
+
+- 스크롤바 파트가 없으면 템플릿을 적용한 `ScrollViewer`는 스크롤은 되지만 막대가 보이지 않습니다. 막대 파트는 뷰어의 범위와 값을 받고 오프셋을 움직입니다.
+- 텍스트 상자의 자리표시 파트는 텍스트가 비어 있고 `Placeholder`가 지정된 동안만 보입니다. 파트가 있으면 텍스트 상자는 자리표시를 직접 그리지 않습니다.
+- 달력의 머리글 버튼 파트는 달력의 제목 `TextBlock`을 내용으로 받고, 이전과 다음 파트는 표시 월을 옮깁니다.
+- `NavigationView`는 세 파트가 `Grid` 같은 한 패널의 왼쪽 위에 겹쳐 놓이기를 기대합니다. 컨트롤이 창 폭, 열림 상태, 겹침 슬라이드에 따라 창 호스트의 `Width`, `Margin`과 내용 호스트의 `Margin`을 씁니다. 창 구분선은 템플릿이 그립니다.
+
+#### 팝업 파트
+
+`ComboBox`, `DatePicker`, `ColorPicker`는 `PopupOwnerBase.PART_POPUP`으로 등록한 `Popup`이 필요합니다. 컨트롤은 팝업의 `IsOpen`을 `IsDropDownOpen`과 양방향으로 바인딩하고 열 때 내용을 채웁니다. 선택 파트 `PART_POPUP_HOST`로 등록한 `Border`는 팝업 내용을 받아 템플릿이 테두리를 씌울 수 있게 합니다. 없으면 내용이 팝업의 `Content`가 됩니다. `ComboBox.PART_CONTENT`(`ContentPresenter`)는 `SelectionBoxItem`을 `SelectionBoxItemTemplate`으로 보여 줍니다.
+
+```csharp
+combo.Template = new DelegateControlTemplate<ComboBox>((owner, ctx) =>
+{
+    var popup = new Popup { Placement = PopupAnchorSide.Below };
+    ctx.Register(PopupOwnerBase.PART_POPUP, popup);
+    var content = new ContentPresenter { IsHitTestVisible = false };   // 클릭은 드롭다운을 엶
+    ctx.Register(ComboBox.PART_CONTENT, content);
+    var chrome = new Border { Child = new Grid().Children(content, popup) };
+    ctx.BindChrome(chrome);
+    return chrome;
+});
+```
+
+`ToolBar`에는 팝업 파트가 없습니다. 넘침 팝업은 그룹마다, 밴드마다 하나씩 있고 열림 상태는 모델에 있습니다. `ToolBarGroup.IsOverflowOpen`과 `ToolBarBand.IsOverflowOpen`이 팝업을 열고 닫으며, 팝업이 닫히면 툴바가 false를 되써서 양방향 바인딩의 소스도 같은 값을 유지합니다. 스타일과 템플릿은 요소에서 상태를 읽습니다. `ToolBarGroupPlate.IsOverflowOpen`은 넘침이 열린 그룹의 판에서 true이고, `ToolBarGroupPlate.IsOverflowFrame`은 넘침 팝업의 테두리 판에서 true이며, `ToolBarOverflowButton.IsOverflowOpen`은 팝업이 열린 동안 버튼에서 true입니다(버튼은 `Active` 상태도 보고합니다). 팝업 안 항목의 배치와 팝업 위치는 툴바가 정합니다.
+
+```csharp
+group.SetBinding(ToolBarGroup.IsOverflowOpenProperty, viewModel.EditOverflowOpen);
+
+new Style(typeof(ToolBarGroupPlate))
+{
+    Triggers =
+    [
+        new StateTrigger
+        {
+            Conditions = [PropertyCondition.When(ToolBarGroupPlate.IsOverflowOpenProperty, true)],
+            Setters = [Setter.Create(Control.BorderBrushProperty, accent)],
+        },
+    ],
+};
+```
 
 ### <a id="presenter"></a>ContentPresenter: logical 슬롯의 투영
 
@@ -164,6 +220,15 @@ presenter를 건드리지 않습니다.
   `HorizontalAlignment`/`VerticalAlignment`가 presenter 슬롯 안에서 적용되고,
   템플릿 저자가 정렬을 지시하려면 presenter 자체에 alignment를 지정합니다.
 
+#### 데이터 모드
+
+`ContentSource`가 없고 주인에게 기본 내용 슬롯도 없는 템플릿의 presenter는 슬롯 대신 자기 `Content`를 보여 줍니다. 요소는 그대로 보이고, 그 밖의 값은 `ContentTemplate`으로 한 번 만든 뷰에 값이 바뀔 때마다 다시 바인딩해 보이며, 템플릿이 없으면 `ToString()`을 담은 `TextBlock`으로 보입니다. 컨트롤이 노출하는 데이터를 보이려면 `ctx.Bind`로 `Content`를 소유자 속성에 연결합니다.
+
+```csharp
+var selected = new ContentPresenter { ContentTemplate = itemTemplate };
+ctx.Bind(selected, ContentPresenter.ContentProperty, ComboBox.SelectionBoxItemProperty);
+```
+
 ### <a id="template-binding"></a>템플릿 바인딩 (ctx.Bind)
 
 템플릿 파트는 대개 주인 컨트롤의 속성을 **시각적으로 반영**해야 합니다. `ctx.Bind`가
@@ -177,12 +242,14 @@ ctx.Bind(part, targetProperty, sourceProperty, value => /* ... */);   // 파트�
 ```
 
 - 연결 시점에 현재 값을 즉시 적용하고, 이후 변경을 계속 전달합니다.
-- 단방향(주인 -> 파트)입니다. 파트가 주인 컨트롤이 노출한 상태의 반영이라는 의미론이므로,
-  역방향이 필요한 파트(예: 편집 텍스트)는 컨트롤 코드가 `OnApplyTemplate`에서 파트 이벤트를
-  구독하는 쪽이 맞습니다.
+- 기본은 단방향(주인 -> 파트)입니다. 파트가 주인 컨트롤이 노출한 상태의 반영이라는
+  의미론이므로, 역방향에 컨트롤 로직이 필요한 파트(예: 편집 텍스트)는 컨트롤 코드가
+  `OnApplyTemplate`에서 연결합니다.
 - 변환 오버로드는 주인 속성 하나로 파트들을 서로 다르게 움직입니다. 예를 들어 `IsEditing`
   하나로 한 파트는 보이고 다른 파트는 투명하게 합니다.
 - 템플릿 해체 시 자동 해제됩니다.
+- 주인의 유효 값(상속 값과 스타일 값 포함)을 읽어 바인딩 계층에 씁니다. 바인딩된 값은 파트 자신의 스타일을 덮고, 파트에 직접 지정한 값이 이깁니다.
+- `BindingMode.TwoWay`는 파트의 변경을 `SetCurrentValue`로 주인에 되씁니다. 앱이 주인에 건 바인딩은 유지됩니다. 팝업의 `IsOpen`을 `IsDropDownOpen`에 연결하는 것이 대표적인 예이며, 변환 오버로드는 이때 `convertBack`을 받습니다.
 - 스타일 트리거와 트랜지션도 그대로 동작합니다. 트리거는 주인 컨트롤의 속성에 쓰고,
   바인딩이 매 애니메이션 틱을 파트로 전달하므로 색 전환 등이 끊기지 않습니다.
 
@@ -222,9 +289,35 @@ Setter.Create(Control.TemplateProperty, (ControlTemplate?)NumericUpDownTemplate.
 - 부분 이름 스타일이나 타입 규칙은 런타임 타입의 프레임워크 기본 스타일 위에 쌓이므로,
   별도로 지정하지 않은 기본 `Template`은 유지됩니다. 완전 교체할 때만 스타일에
   `OverridesDefaultStyle = true`를 지정하고, 이 컨트롤들에는 새 `Template`도 제공해야 합니다.
+- [참조 템플릿](ReferenceTemplates.ko.md)은 `DropDownButton`, `SplitButton`, `NumericUpDown`의 기본 템플릿과 `CheckBox`, `RadioButton`의 모양을 공개 API만으로 다시 만든 것으로, 교체할 때의 출발점입니다.
 - 어느 컨트롤이 기본 드로잉이고 어느 컨트롤이 기본 템플릿인지의 기준: **파트가 실제
   컨트롤로 존재해야 상호작용이 성립하는가**. 프리미티브(TextBox, Button, CheckBox 등)는
   드로잉이 본질이라 기본 템플릿을 갖지 않습니다.
+
+### <a id="target-name"></a>이름으로 템플릿 파트 스타일 지정 (TargetName 세터)
+
+주인 컨트롤의 스타일은 그 템플릿이 등록한 요소의 속성을 이름으로 지정할 수 있습니다. `Setter.ForTarget(name, property, value)`는 `name`으로 등록된 요소에 쓰고, 주인 스타일의 트리거에서도 쓸 수 있으므로 파트가 자기 스타일 없이 주인의 상태를 따릅니다.
+
+```csharp
+new Style(typeof(SplitButton))
+{
+    Setters = [Setter.ForTarget(SplitButton.NAME_SEPARATOR, Control.BackgroundProperty, t => t.Palette.ControlBorder)],
+    Triggers =
+    [
+        new StateTrigger
+        {
+            Match = VisualStateFlags.None,
+            Exclude = VisualStateFlags.Enabled,
+            Setters = [Setter.ForTarget(SplitButton.NAME_SEPARATOR, Control.BackgroundProperty, t => t.Palette.DisabledText)],
+        },
+    ],
+};
+```
+
+- 값은 템플릿 트리거 계층에 놓입니다. 파트 자신의 스타일과 템플릿 바인딩보다 위, 파트의 요소 트리거와 파트에 직접 지정한 값보다 아래입니다.
+- 현재 템플릿이 등록하지 않은 이름은 건너뛰므로, 한 스타일이 그 파트가 있는 템플릿과 없는 템플릿 모두에 쓰입니다. 등록된 요소에 없는 속성이면 예외가 납니다.
+- 전환은 대상 요소의 스타일에서 찾습니다.
+- 요소 트리거는 `TargetName` 세터를 가질 수 없습니다.
 
 ### <a id="state-parts"></a>상태 파트 패턴: 여러 표현 상태의 전환
 
@@ -331,3 +424,19 @@ var window = new ChromeWindow { Content = appRoot };
   시점에는 파트가 없습니다.
 - **visual root는 하나입니다.** 템플릿 밖의 요소를 별도 경로로 그리거나 순회하는
   구현은 만들지 마십시오.
+
+### <a id="migration"></a>이전 버전과 달라진 점
+
+| 이전 | 현재 |
+|---|---|
+| `ctx.Bind`가 주인의 저장값을 읽어 로컬 값으로 씀 | 주인의 유효 값(상속, 스타일 값 포함)을 읽어 바인딩 계층에 씁니다. 바인딩 전까지는 파트의 스타일이 적용되고, 파트에 직접 지정한 값이 이깁니다 |
+| `Popup.ShowAt`, `Popup.MoveTo` | 삭제. `PlacementTarget`, `Placement`, `PlacementRect`, `IsOpen`을 지정하고, 배치된 사각형은 `PlacedBounds`입니다 |
+| 읽기 전용 `Popup.IsOpen` | 쓰기 가능하고 기본 양방향입니다. 창이 없을 때 연 팝업은 창에 연결될 때 열립니다 |
+| 시각 자식인 `Popup.Content` | 논리 자식만입니다. 팝업은 자리를 차지하지 않고, 내용은 열린 동안 팝업 표면에 보입니다 |
+| `ContextMenu.ShowAt` | 삭제. `Show`나 `PlacementTarget`과 `IsOpen`을 씁니다 |
+| `IPopupOwner` | 삭제. `Popup.Closed`나 `ContextMenu.Closed`를 받습니다 |
+| `SystemBackdrop` 형식의 `ContextMenu.SystemBackdrop` | `SystemBackdrop?`. null이면 자신을 연 팝업이나 창의 `PopupSystemBackdrop`을 따릅니다 |
+| 팝업 없는 `ComboBox`, `DatePicker`, `ColorPicker` 사용자 템플릿 | `PART_POPUP`이 필수입니다 |
+| `DropDownBase.MeasureHeader`, `RenderHeaderContent`, `ArrowForeground` 등 헤더 훅 | 삭제. 헤더는 기본 템플릿이며, 바꾸려면 템플릿을 교체합니다 |
+| 호스트 파트 컨트롤(항목 컨트롤, `ScrollViewer`, 텍스트 상자, `Calendar`, `NavigationView`, 메뉴, `ToolBar`)의 템플릿은 만들어지지만 쓰이지 않음 | 템플릿이 쓰이고 호스트 파트가 필수입니다 |
+| `Expander`가 머리글을 직접 그림 | 기본 템플릿입니다. 머리글 행은 `PART_HEADER_TOGGLE`이고, `Template = null`이면 화살표 없이 기반 머리글과 내용 배치만 남습니다 |

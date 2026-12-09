@@ -208,7 +208,7 @@ var textBox = new TextBox()
 
 - `Window`에는 `Width`, `Height`, `Size`, `MinWidth`, `MinHeight`, `MaxWidth`, `MaxHeight`를 사용할 수 없습니다. 창 크기 모드를 명확히 지정하도록 `Resizable`, `Fixed`, `FitContent*` 메서드를 사용합니다.
 - 드롭다운 버튼: `DropDownButton`은 항상 메뉴를 열며 primary Command가 없습니다. `SplitButton`은 primary face에서 상속된 Button Command를 실행합니다. `CanExecute`가 false이면 해당 face만 비활성화되고 메뉴는 계속 사용할 수 있습니다.
-- `SegmentedControl`은 Command 소비자가 아니라 선택 컨트롤입니다. 독립 동작 묶음은 `ButtonGroup`의 각 `SegmentButton`에 Command를 지정하고, 단일 선택 값은 `SegmentedControl`의 선택 API에 바인딩합니다.
+- `SegmentedControl`은 Command 소비자가 아니라 선택 컨트롤입니다. 독립 동작 묶음은 `ButtonGroup`의 항목 템플릿이 만드는 각 `Button`에 Command를 지정하고, 단일 선택 값은 `SegmentedControl`의 선택 API에 바인딩합니다.
 - `ProgressRing`은 고리 모양의 `ProgressBar`입니다. 호가 위쪽에서 시계 방향으로 채워지고, `IsIndeterminate`를 켜면 값 대신 회전하는 호를 보여 줍니다.
 - `Grid.Rows(string)`과 `Grid.Columns(string)`은 쉼표로 구분한 `GridLength` 목록을 받습니다. `Auto`는 내용에 맞춤, `*`는 1 비율, `2*`는 2 비율, `100`은 100 픽셀입니다.
 - 메뉴: `Add`, `Item`, `SubMenu`, `Separator`는 항목을 덧붙여 메뉴를 구성하고, `Items(...)`는 `ContextMenu`, `MenuBar`의 항목 전체를 교체합니다. `Item(Command)`는 Command의 정규화된 기본 텍스트와 AccessKey를 사용하고, `Item(string, Command)`와 `Text(string)`은 `_` 표식으로 MenuItem 텍스트와 AccessKey를 함께 override합니다. `MenuItem.Text`/`Icon`에 값 source가 없으면 Command의 기본 표시를 사용하며, 명시적인 빈 텍스트와 null 아이콘은 각각 Command 기본값을 숨깁니다. `IsEnabled` binding은 `CanExecute`에 의해 교체되지 않고 최종 활성 상태에서 AND로 결합됩니다.

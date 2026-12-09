@@ -48,6 +48,7 @@ Receiver: `ContextMenu`.
 | Method | Sets | Summary |
 |---|---|---|
 | `Add(MenuEntry entry)` |  | Adds an entry built beforehand, such as a checkable MenuItem, after the existing items. |
+| `IsOpen(bool value = true)` | `IsOpen` | Sets whether the menu is on screen. Writing true opens it on PlacementTarget as Placement directs; a menu the framework closes writes false back without replacing a binding. |
 | `Item(Command command)` |  | Adds a semantic command item using command presentation metadata. |
 | `Item(string text, Command command)` |  | Adds a semantic command item. |
 | `Item(string text, Command command, object data)` |  | Adds a command item that passes data as the invocation argument, so several items can share one command and differ only in the value they pass. |
@@ -56,11 +57,15 @@ Receiver: `ContextMenu`.
 | `ItemPadding(Thickness value)` | `ItemPadding` | Sets the padding around menu items. |
 | `Items(params MenuEntry[] items)` | `Items` | Replaces the menu items. |
 | `MaxMenuHeight(double value)` | `MaxMenuHeight` | Sets an upper bound on the menu height; the default is no bound. |
+| `OnClosed(EventHandler<PopupClosedEventArgs> handler)` | `event Closed` | Subscribes handler to Closed. Occurs after the menu closes, with why it closed. |
+| `OnOpened(EventHandler handler)` | `event Opened` | Subscribes handler to Opened. Occurs after the menu opens. |
+| `OnOpening(EventHandler<CancelEventArgs> handler)` | `event Opening` | Subscribes handler to Opening. Occurs before the menu opens; cancelling keeps it closed. |
 | `Placement(MenuPlacement value)` | `Placement` | Sets where the menu opens relative to its placement target. |
 | `PlacementOffset(Point value)` | `PlacementOffset` | Sets a DIP offset applied to the placement, mirrored on the flipped side. |
+| `PlacementTarget(UIElement value)` | `PlacementTarget` | Sets the element the menu opens on. Show sets it, and it is kept after the menu closes, so a handler that runs then can still read it. |
 | `Separator()` |  | Adds a separator. |
 | `SubMenu(string text, ContextMenu subMenu, bool isEnabled = true)` |  | Adds a submenu. |
-| `SystemBackdrop(SystemBackdrop value)` | `SystemBackdrop` | Sets the material behind the menu; submenus opened from it follow. A menu in its own window gets the platform's material, and a menu drawn inside its owner's surface the same look from what that surface holds. Where neither can be shown, BackdropFallbackBrush is drawn under the background. |
+| `SystemBackdrop(SystemBackdrop? value)` | `SystemBackdrop` | Sets the material behind the menu; null follows the popup the menu opens from, and then the window's PopupSystemBackdrop, so submenus follow their menu. A menu in its own window gets the platform's material, and a menu drawn inside its owner's surface the same look from what that surface holds. Where neither can be shown, BackdropFallbackBrush is drawn in its place. |
 
 ### MenuBar
 
@@ -74,4 +79,5 @@ Receiver: `MenuBar`.
 | `Item(string text, Command command)` |  | Adds a command item with a presentation and access-key override. A single underscore marks the following character as the access key; use a double underscore for a literal underscore. |
 | `Item(string text, Menu menu)` |  | Adds a menu item with text and submenu. |
 | `Items(params MenuItem[] items)` | `Items` | Sets the menu items. |
+| `PopupSystemBackdrop(SystemBackdrop? value)` | `PopupSystemBackdrop` | Sets the material behind the menus; null follows the popup this control is in, and then the window's PopupSystemBackdrop. |
 | `Spacing(double value)` | `Spacing` | Sets the spacing between menu items. |

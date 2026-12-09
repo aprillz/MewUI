@@ -383,6 +383,7 @@ Windows, Linux/X11 and macOS deliver drops from other applications through the s
 - [Editor Preview](docs/Preview.md)
 - [Custom Controls](docs/CustomControls.md)
 - [Control Template](docs/ControlTemplate.md)
+- [Reference Templates](docs/ReferenceTemplates.md)
 - [Text Engine](docs/TextEngine.md)
 - [Text View Extensions](docs/TextViewExtensions.md)
 - [Localization](docs/Localization.md)

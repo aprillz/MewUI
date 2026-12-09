@@ -361,6 +361,7 @@ Windows, Linux/X11, macOS에서는 다른 앱의 드롭도 앱 안의 드래그�
 - [에디터 프리뷰](docs/Preview.ko.md)
 - [커스텀 컨트롤](docs/CustomControls.ko.md)
 - [컨트롤 템플릿](docs/ControlTemplate.ko.md)
+- [참조 템플릿](docs/ReferenceTemplates.ko.md)
 - [텍스트 시스템과 엔진](docs/TextEngine.ko.md)
 - [텍스트 뷰 확장](docs/TextViewExtensions.ko.md)
 - [지역화](docs/Localization.ko.md)

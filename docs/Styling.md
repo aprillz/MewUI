@@ -22,6 +22,8 @@ Local value (control.Background = ...)
   ↓  if not set
 ElementTrigger value
   ↓  if no element trigger supplies the property
+TemplateTrigger value (TargetName setter of the templated parent's style)
+  ↓  if no owner style targets this template part
 Binding value
   ↓  if no binding supplies the property
 Style value (matching StateTrigger, then base setter)
@@ -146,6 +148,22 @@ var slider = new Style(typeof(Slider))
 ```
 
 A setter in the same style chain cannot target a property that a trigger compares; the style throws when it is first used. Use flags for state that is not a property, such as the pointer or focus, and conditions for everything a property expresses.
+
+#### Control-defined states
+
+A control can report states of its own beyond `VisualStateFlags`, and a trigger matches them with `MatchCustom` and `ExcludeCustom`. The control names its bits with `[CustomVisualStates(typeof(TStates))]`, a flags enumeration over `uint`. `CalendarCell` uses `CalendarCellStates` (`Today`, `OtherMonth`, `DayOfWeek`):
+
+```csharp
+sheet.Define<CalendarCell>(Style.DeriveFromDefault<CalendarCell>(
+    triggers:
+    [
+        new StateTrigger
+        {
+            MatchCustom = (uint)CalendarCellStates.Today,
+            Setters = [Setter.Create(Control.BorderBrushProperty, t => t.Palette.Error)],
+        },
+    ]));
+```
 
 ### 2.4 Transitions
 
@@ -295,6 +313,54 @@ innerPanel.StyleSheet.Define<Button>(accentButtonStyle);
 // outerPanel > Button → flat
 // innerPanel > Button → accent
 // outerPanel > CheckBox → unaffected (no type rule)
+```
+
+### 3.4 Style targets
+
+Any `FrameworkElement` takes a style, a `StyleName` and type rules; `Template` stays on `Control`. A `TextBlock`, `Image`, shape, panel or `GlyphElement` follows the same named-style, type-rule, trigger, transition and theme rules as a control.
+
+```csharp
+window.StyleSheet.Define<TextBlock>(new Style(typeof(TextBlock))
+{
+    Setters = [Setter.Create(TextElement.FontSizeProperty, 13.0)],
+});
+```
+
+- A setter may target a property of the element's type chain or any inherited property, so a panel or a `GlyphElement` can take `TextElement.ForegroundProperty`.
+- An element that is not a `Control` reports only `Enabled`, `Hot`, `Focused` and `FocusVisible`; a trigger on other flags or on custom states never matches it.
+- A style's `Foreground` beats the inherited one, as in WPF: a `TextBlock` rule overrides the color a container passes down to the text blocks it reaches.
+
+#### Where type rules reach
+
+An element a control created (from its template, an item template, a data template, a string content, or as a child it builds itself) records that control as its `TemplatedParent`. Type rules for such an element are looked up only from the element up to its `TemplatedParent`, including the owner's `StyleSheet`; application and window `StyleSheet`s are not consulted. Elements the application wrote, which have no `TemplatedParent`, see every scope as before.
+
+| Element | Type rules searched | Named styles searched |
+|---|---|---|
+| `Control` | up to the application | application and framework |
+| Not a `Control`, no `TemplatedParent` | up to the application | application and framework |
+| Not a `Control`, with a `TemplatedParent` | the element up to its `TemplatedParent` | application and framework |
+
+So an application `TextBlock` rule does not change a button's caption, list item text or tooltip text, and the colors that a selected row or a disabled control passes down by inheritance are kept. To change such text, use a `StyleName` or a `StyleSheet` inside the template, a `TargetName` setter on the owner's style (see [Control templates](ControlTemplate.md#target-name)), or an inherited property for the whole application. A child that an application or extension control builds in code without a template is not recorded, so type rules reach it.
+
+### 3.5 Styling the parts of built-in controls
+
+These part types are public so that type rules and named styles can reach them: `TabHeaderButton`, `MenuRow`, `MenuBarRow`, `CalendarCell`, `GridViewColumnHeader`, `ToolBarGroupPlate` and `ToolBarOverflowButton`. They are created by their owners (their constructors are internal) and expose read-only state such as `TabHeaderButton.IsSelected` and `GridViewColumnHeader.SortDirection`. `ToolBarGroupPlate` draws behind each tool bar group and around the overflow popup, and the grip dots use its `BorderBrush`; its read-only `IsOverflowOpen` and `IsOverflowFrame` tell a group whose overflow is open and the popup frame apart for property conditions. `ToolBarOverflowButton` is the button a group or band shows for what it cut, and reports `Active` while its popup is open. `GridViewColumn.HeaderTemplate` replaces a column header's content. `SegmentedItem` is the item container of `SegmentedControl` and `ButtonGroup`: a type rule for it sets a segment's background and its divider (`BorderBrush`, `BorderThickness`). The buttons a `ButtonGroup` builds take the named styles `BuiltInStyles.ButtonGroupButton` and `BuiltInStyles.ButtonGroupToggleButton`.
+
+```csharp
+grid.StyleSheet = new StyleSheet();
+grid.StyleSheet.Define<GridViewColumnHeader>(Style.DeriveFromDefault<GridViewColumnHeader>(
+    setters: [Setter.Create(Control.BackgroundProperty, t => t.Palette.ContainerBackground)]));
+```
+
+### 3.6 Attached layout values
+
+`Grid.RowProperty`, `ColumnProperty`, `RowSpanProperty`, `ColumnSpanProperty`, `DockPanel.DockProperty` and the `Canvas` position properties are attached `MewProperty` values, so setters, triggers and bindings can place an element, and the panel arranges again when they change.
+
+```csharp
+window.StyleSheet.Define("side-panel", () => new Style(typeof(Border))
+{
+    Setters = [Setter.Create(Grid.ColumnProperty, 1), Setter.Create(Grid.RowSpanProperty, 2)],
+});
 ```
 
 ---
