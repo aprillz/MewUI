@@ -2009,6 +2009,8 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
     private sealed record Win32HdcSurface(nint Hwnd, nint Hdc, nint Monitor, int PixelWidth, int PixelHeight, double DpiScale, bool TransparentComposition)
         : IWin32HdcWindowSurface
     {
+        public override string ToString() => nameof(Win32HdcSurface);
+
         public nint Handle => Hwnd;
 
         // HMONITOR identifies the display; replicate it in NativeHandle for backends that

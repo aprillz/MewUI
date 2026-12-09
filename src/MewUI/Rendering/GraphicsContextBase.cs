@@ -805,9 +805,15 @@ internal abstract partial class GraphicsContextBase : IGraphicsContext, ITextBac
     private const int MaxBoxShadowStopsCacheEntries = 32;
     private readonly Dictionary<BoxShadowStopsKey, BoxShadowStopArrays> _boxShadowStopsCache = new();
 
-    private readonly record struct BoxShadowStopsKey(Color ShadowColor, double CornerRadius, double BlurRadius);
+    private readonly record struct BoxShadowStopsKey(Color ShadowColor, double CornerRadius, double BlurRadius)
+    {
+        public override string ToString() => nameof(BoxShadowStopsKey);
+    }
 
-    private readonly record struct BoxShadowStopArrays(GradientStop[] Fade, GradientStop[] CornerStops);
+    private readonly record struct BoxShadowStopArrays(GradientStop[] Fade, GradientStop[] CornerStops)
+    {
+        public override string ToString() => nameof(BoxShadowStopArrays);
+    }
 
     public virtual void DrawBoxShadow(Rect bounds, double cornerRadius, double blurRadius,
         Color shadowColor, double offsetX = 0, double offsetY = 0)

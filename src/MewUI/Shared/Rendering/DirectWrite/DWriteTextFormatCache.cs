@@ -11,7 +11,10 @@ internal readonly record struct DWriteTextFormatKey(
     bool IsItalic,
     TextAlignment HorizontalAlignment,
     TextAlignment VerticalAlignment,
-    TextWrapping Wrapping);
+    TextWrapping Wrapping)
+{
+    public override string ToString() => nameof(DWriteTextFormatKey);
+}
 
 internal sealed unsafe class DWriteTextFormatCache
 {

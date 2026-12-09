@@ -14,4 +14,7 @@ internal readonly record struct CaptureKey(
     Rect Bounds,
     Matrix3x2 Transform,
     Rect? AmbientClip,
-    double DpiScale);
+    double DpiScale)
+{
+    public override string ToString() => nameof(CaptureKey);
+}

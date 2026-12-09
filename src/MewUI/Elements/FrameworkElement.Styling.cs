@@ -44,13 +44,19 @@ public abstract partial class FrameworkElement
         public Dictionary<TargetStyleKey, ResolvedStyleValue>? NextTargetValues { get; set; }
     }
 
-    private readonly record struct TargetStyleKey(string Name, int PropertyId);
+    private readonly record struct TargetStyleKey(string Name, int PropertyId)
+    {
+        public override string ToString() => nameof(TargetStyleKey);
+    }
 
     private readonly record struct ResolvedStyleValue(
         MewProperty Property,
         object Value,
         Style DeclaringStyle,
-        StateTrigger? Trigger);
+        StateTrigger? Trigger)
+    {
+        public override string ToString() => nameof(ResolvedStyleValue);
+    }
 
     /// <summary>
     /// Gets or sets the named style key, resolved from the nearest StyleSheet up the tree and

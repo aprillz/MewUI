@@ -194,5 +194,8 @@ internal sealed class AccessKeyManager
         _ => default,
     };
 
-    private readonly record struct AccessKeyEntry(UIElement Target, Action Activate);
+    private readonly record struct AccessKeyEntry(UIElement Target, Action Activate)
+    {
+        public override string ToString() => nameof(AccessKeyEntry);
+    }
 }

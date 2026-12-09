@@ -35,6 +35,8 @@ internal sealed class Win32KeyboardLayout
     /// <summary>What a key types in one state: its text, and whether it is a dead key (the text is then its spacing form).</summary>
     public readonly record struct Cell(string? Text, bool IsDeadKey)
     {
+        public override string ToString() => nameof(Cell);
+
         public bool TypesSomething => Text != null;
     }
 
