@@ -10,6 +10,7 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <MewUITouch>true</MewUITouch>
     <DefineConstants>$(DefineConstants);MEWUI_GALLERY_BROWSER</DefineConstants>
     <EmccExtraLDFlags>-sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sGL_ENABLE_GET_PROC_ADDRESS=1</EmccExtraLDFlags>
   </PropertyGroup>
