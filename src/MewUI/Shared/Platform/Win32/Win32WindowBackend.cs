@@ -438,7 +438,7 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
         Invalidate(erase: false);
     }
 
-    public void SetSystemBackdrop(Controls.SystemBackdrop material, SystemBackdropArea? area)
+    public void SetSystemBackdrop(Controls.SystemMaterial material, SystemBackdropArea? area)
     {
         if (Handle == 0)
         {
@@ -449,12 +449,12 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
         // instead of showing through; only a window drawn to a composition surface can stand on a material.
         if (ResolveTransparencyMode() != Win32TransparencyMode.Surface)
         {
-            material = Controls.SystemBackdrop.None;
+            material = Controls.SystemMaterial.None;
         }
 
         _requestedMaterial = material;
         _requestedMaterialArea = area;
-        if (_backdrop == null && material == Controls.SystemBackdrop.None)
+        if (_backdrop == null && material == Controls.SystemMaterial.None)
         {
             SetMaterialFillsFrame(false);
             Window.SetActualSystemBackdrop(material);
@@ -465,19 +465,33 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
         if (!_visualMaterialEffectsEnabled)
         {
             // The visual would draw black; no material lets the window draw its fallback brush instead.
-            _backdrop?.Apply(Controls.SystemBackdrop.None, null, Window.DpiScale);
+            _backdrop?.Apply(Controls.SystemMaterial.None, null, Window.DpiScale);
             SetMaterialFillsFrame(false);
-            Window.SetActualSystemBackdrop(Controls.SystemBackdrop.None);
+            Window.SetActualSystemBackdrop(Controls.SystemMaterial.None);
             return;
         }
 
         _backdrop ??= new Win32WindowBackdrop(Handle);
         var shown = _backdrop.Apply(material, area, Window.DpiScale);
         Window.SetActualSystemBackdrop(shown);
-        SetMaterialFillsFrame(shown != Controls.SystemBackdrop.None && CoversFrame(area));
+        SetMaterialFillsFrame(shown != Controls.SystemMaterial.None && CoversFrame(area));
     }
 
-    private Controls.SystemBackdrop _requestedMaterial;
+    public void ReapplySystemBackdrop(bool settingsChanged)
+    {
+        if (settingsChanged)
+        {
+            Win32WindowBackdrop.RefreshTransparencyEffects();
+            if (Win32WindowBackdrop.TransparencyEffectsEnabled == _visualMaterialEffectsEnabled)
+            {
+                return;
+            }
+        }
+
+        SetSystemBackdrop(_requestedMaterial, _requestedMaterialArea);
+    }
+
+    private Controls.SystemMaterial _requestedMaterial;
     private SystemBackdropArea? _requestedMaterialArea;
     // The transparency setting the visual material was last placed under.
     private bool _visualMaterialEffectsEnabled = true;
@@ -506,10 +520,10 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
         _extendTitleBarHeight = titleBarHeight;
         if (Handle == 0) return;
 
-        if (chromeChanged && _requestedMaterial != Controls.SystemBackdrop.None)
+        if (chromeChanged && _requestedMaterial != Controls.SystemMaterial.None)
         {
             // Whether the material may span the frame depends on the chrome, so it is placed again.
-            SetSystemBackdrop(_requestedMaterial, _requestedMaterialArea);
+            SystemBackdropRuntime.Current?.Reapply(this, settingsChanged: false);
         }
 
         double dpiScale = GetDpiForWindow(Handle) / 96.0;
@@ -953,11 +967,9 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
                 return HandleSize(wParam, lParam);
 
             case WindowMessages.WM_SETTINGCHANGE:
-                Win32WindowBackdrop.RefreshTransparencyEffects();
-                if (_requestedMaterial != Controls.SystemBackdrop.None
-                    && Win32WindowBackdrop.TransparencyEffectsEnabled != _visualMaterialEffectsEnabled)
+                if (_requestedMaterial != Controls.SystemMaterial.None)
                 {
-                    SetSystemBackdrop(_requestedMaterial, _requestedMaterialArea);
+                    SystemBackdropRuntime.Current?.Reapply(this, settingsChanged: true);
                 }
                 return User32.DefWindowProc(Handle, msg, wParam, lParam);
 
@@ -1764,7 +1776,8 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
 
         RevokeDropTarget();
         _titleBarThemeSync.Dispose();
-        _backdrop?.Dispose();
+        // Through the interface: a direct call would keep the material code in apps that never create one.
+        ((IDisposable?)_backdrop)?.Dispose();
         _backdrop = null;
         _materialFillsFrame = false;
         DestroyIcons();

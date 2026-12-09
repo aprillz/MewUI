@@ -17,7 +17,7 @@ Receiver: `DropDownButton`.
 | `MaxDropDownHeight(double value)` | `MaxDropDownHeight` | Sets an upper bound on the menu height; the default is no bound. |
 | `OnDropDownClosed(Action handler)` | `event DropDownClosed` | Subscribes handler to DropDownClosed. Occurs after the menu closed. |
 | `OnDropDownOpening(Action handler)` | `event DropDownOpening` | Subscribes handler to DropDownOpening. Occurs right before the menu opens, so items can be rebuilt. |
-| `PopupSystemBackdrop(SystemBackdrop? value)` | `PopupSystemBackdrop` | Sets the material behind the drop-down menu; null follows the popup this control is in, and then the window's PopupSystemBackdrop. |
+| `PopupSystemBackdrop(SystemBackdrop value)` | `PopupSystemBackdrop` | Sets the material behind the drop-down menu; null follows the popup this control is in, and then the window's PopupSystemBackdrop. |
 
 ### Button
 
@@ -137,7 +137,7 @@ Receiver: `SplitButton`.
 | `MaxDropDownHeight(double value)` | `MaxDropDownHeight` | Sets an upper bound on the menu height; the default is no bound. |
 | `OnDropDownClosed(Action handler)` | `event DropDownClosed` | Subscribes handler to DropDownClosed. Occurs after the menu closed. |
 | `OnDropDownOpening(Action handler)` | `event DropDownOpening` | Subscribes handler to DropDownOpening. Occurs right before the menu opens, so items can be rebuilt. |
-| `PopupSystemBackdrop(SystemBackdrop? value)` | `PopupSystemBackdrop` | Sets the material behind the drop-down menu; null follows the popup this control is in, and then the window's PopupSystemBackdrop. |
+| `PopupSystemBackdrop(SystemBackdrop value)` | `PopupSystemBackdrop` | Sets the material behind the drop-down menu; null follows the popup this control is in, and then the window's PopupSystemBackdrop. |
 
 ### ToggleButton
 

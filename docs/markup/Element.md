@@ -227,7 +227,7 @@ Receiver: `PopupOwnerBase` and derived types (`where T : PopupOwnerBase`).
 |---|---|---|
 | `IsDropDownOpen(bool value = true)` | `IsDropDownOpen` | Sets whether the popup is open. |
 | `MaxDropDownHeight(double value)` | `MaxDropDownHeight` | Sets the maximum height of the popup. |
-| `PopupSystemBackdrop(SystemBackdrop? value)` | `PopupSystemBackdrop` | Sets the material behind the drop-down; null follows the popup this control is in, and then the window's PopupSystemBackdrop. |
+| `PopupSystemBackdrop(SystemBackdrop value)` | `PopupSystemBackdrop` | Sets the material behind the drop-down; null follows the popup this control is in, and then the window's PopupSystemBackdrop. |
 
 ### SyntaxViewer
 

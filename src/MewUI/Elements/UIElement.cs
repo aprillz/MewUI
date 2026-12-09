@@ -378,7 +378,7 @@ public abstract partial class UIElement : Element
 
     /// <summary>Whether this element can have a backdrop at all, whatever host it is in at the moment.</summary>
     internal virtual bool MayDrawBackdrop
-        => BackdropFilter != null || Parent is PopupChrome { Material: not SystemBackdrop.None };
+        => BackdropFilter != null || (Parent is PopupChrome chrome && chrome.Material.Kind != SystemMaterial.None);
 
     /// <summary>
     /// Gets or sets whether the element participates in hit testing.

@@ -13,13 +13,13 @@ public partial class Window
 
     // The elements that show a material in their own box, and the material and area they ask for together.
     private readonly List<SystemBackdropElement> _backdropElements = [];
-    private SystemBackdrop _elementBackdrop;
+    private SystemBackdrop _elementBackdrop = SystemBackdrop.None;
     private SystemBackdropArea? _elementBackdropArea;
     // The area is kept in DIPs, so its device pixels change with the DPI even when it does not.
     private uint _elementBackdropDpi;
 
     /// <summary>Whether the window or one of its elements asks for a material.</summary>
-    private bool AsksForSystemBackdrop => SystemBackdrop != SystemBackdrop.None || _elementBackdrop != SystemBackdrop.None;
+    private bool AsksForSystemBackdrop => SystemBackdrop.Kind != SystemMaterial.None || _elementBackdrop.Kind != SystemMaterial.None;
 
     public static readonly MewProperty<SystemBackdrop?> PopupSystemBackdropProperty =
         MewProperty<SystemBackdrop?>.Register<Window>(nameof(PopupSystemBackdrop), null, MewPropertyOptions.None,
@@ -50,14 +50,14 @@ public partial class Window
     }
 
     /// <summary>The material the backend shows now.</summary>
-    internal SystemBackdrop ActualSystemBackdrop { get; private set; }
+    internal SystemMaterial ActualSystemBackdrop { get; private set; }
 
     /// <summary>Whether a frame fills the window with the fallback brush because the asked-for material is not showing.</summary>
     private bool DrawsBackdropFallback
-        => SystemBackdrop != SystemBackdrop.None && ActualSystemBackdrop == SystemBackdrop.None && BackdropFallbackBrush != null;
+        => SystemBackdrop.Kind != SystemMaterial.None && ActualSystemBackdrop == SystemMaterial.None && BackdropFallbackBrush != null;
 
     /// <summary>Records the material the backend applied.</summary>
-    internal void SetActualSystemBackdrop(SystemBackdrop material)
+    internal void SetActualSystemBackdrop(SystemMaterial material)
     {
         if (ActualSystemBackdrop == material)
         {
@@ -122,7 +122,7 @@ public partial class Window
         foreach (var element in _backdropElements)
         {
             var box = element.Bounds;
-            if (element.SystemBackdrop == SystemBackdrop.None || box.Width <= 0 || box.Height <= 0 || !element.IsShownInTree())
+            if (element.SystemBackdrop.Kind == SystemMaterial.None || box.Width <= 0 || box.Height <= 0 || !element.IsShownInTree())
             {
                 continue;
             }
@@ -149,7 +149,7 @@ public partial class Window
             next = new SystemBackdropArea(area, radius);
         }
 
-        if (material == _elementBackdrop && next == _elementBackdropArea && (next == null || _elementBackdropDpi == Dpi))
+        if (ReferenceEquals(material, _elementBackdrop) && next == _elementBackdropArea && (next == null || _elementBackdropDpi == Dpi))
         {
             return;
         }
@@ -163,18 +163,20 @@ public partial class Window
     private protected void PushSystemBackdrop()
     {
         // The window's own material covers its area; without one, the elements' material covers theirs.
-        bool ownMaterial = SystemBackdrop != SystemBackdrop.None;
-        var material = ownMaterial ? SystemBackdrop : _elementBackdrop;
+        bool ownMaterial = SystemBackdrop.Kind != SystemMaterial.None;
+        var material = ownMaterial ? SystemBackdrop.Kind : _elementBackdrop.Kind;
         var area = ownMaterial ? _systemBackdropArea : _elementBackdropArea;
         // Without per-pixel transparency the window covers whatever a material would show.
-        var requested = AllowsTransparency ? material : SystemBackdrop.None;
-        if (_backend is IWindowSystemBackdropBackend materialBackend)
+        var requested = AllowsTransparency ? material : SystemMaterial.None;
+        // Without a runtime no material was ever asked for, so there is nothing to place or take away.
+        var runtime = SystemBackdropRuntime.Current;
+        if (runtime != null && _backend is IWindowSystemBackdropBackend materialBackend)
         {
-            materialBackend.SetSystemBackdrop(requested, area);
+            runtime.Push(materialBackend, requested, area);
         }
         else
         {
-            SetActualSystemBackdrop(SystemBackdrop.None);
+            SetActualSystemBackdrop(SystemMaterial.None);
         }
     }
 }

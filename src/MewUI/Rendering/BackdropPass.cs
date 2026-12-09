@@ -74,6 +74,9 @@ internal readonly record struct PixelBox(int Left, int Top, int Right, int Botto
 /// </summary>
 internal static class BackdropPass
 {
+    // Set by the first filter or material an app makes, so an app with neither leaves the pass and the filter executors out.
+    private static PassRuntime? _runtime;
+
     [ThreadStatic]
     private static IImageFilterExecutor? _executor;
 
@@ -88,6 +91,28 @@ internal static class BackdropPass
     /// material shows, and filled with the fallback brush where it does not.
     /// </summary>
     internal static Prepared Prepare(
+        IGraphicsContext context,
+        IGraphicsFactory? factory,
+        in CompositionState state,
+        UIElement owner,
+        Rect box,
+        VisualNode? node,
+        Rect? dirtyRect,
+        RenderSceneStatistics? statistics)
+    {
+        var runtime = _runtime;
+        if (runtime == null)
+        {
+            return default;
+        }
+
+        return runtime.Prepare(context, factory, state, owner, box, node, dirtyRect, statistics);
+    }
+
+    /// <summary>Makes the pass available; called by the constructors of the objects that ask for a backdrop.</summary>
+    internal static void Install() => _runtime ??= new ActivePass();
+
+    private static Prepared PrepareCore(
         IGraphicsContext context,
         IGraphicsFactory? factory,
         in CompositionState state,
@@ -293,10 +318,15 @@ internal static class BackdropPass
     /// </summary>
     internal static void Draw(IGraphicsContext context, in Prepared prepared, bool erase)
     {
-        if (!prepared.HasDrawing)
+        // Only a prepared backdrop has a drawing, and only the installed pass prepares one.
+        if (prepared.HasDrawing)
         {
-            return;
+            _runtime?.Draw(context, prepared, erase);
         }
+    }
+
+    private static void DrawCore(IGraphicsContext context, in Prepared prepared, bool erase)
+    {
 
         if (prepared.IsHole)
         {
@@ -444,6 +474,39 @@ internal static class BackdropPass
     /// A backdrop read and filtered, ready to be drawn: the filtered image placed in surface coordinates, or
     /// the fallback brush. Default when there is nothing to draw.
     /// </summary>
+    private abstract class PassRuntime
+    {
+        internal abstract Prepared Prepare(
+            IGraphicsContext context,
+            IGraphicsFactory? factory,
+            in CompositionState state,
+            UIElement owner,
+            Rect box,
+            VisualNode? node,
+            Rect? dirtyRect,
+            RenderSceneStatistics? statistics);
+
+        internal abstract void Draw(IGraphicsContext context, in Prepared prepared, bool erase);
+    }
+
+    // Reached only through an instance, which Install alone creates, so the pass is compiled only into apps that install it.
+    private sealed class ActivePass : PassRuntime
+    {
+        internal override Prepared Prepare(
+            IGraphicsContext context,
+            IGraphicsFactory? factory,
+            in CompositionState state,
+            UIElement owner,
+            Rect box,
+            VisualNode? node,
+            Rect? dirtyRect,
+            RenderSceneStatistics? statistics)
+            => PrepareCore(context, factory, state, owner, box, node, dirtyRect, statistics);
+
+        internal override void Draw(IGraphicsContext context, in Prepared prepared, bool erase)
+            => DrawCore(context, prepared, erase);
+    }
+
     internal readonly record struct Prepared(CompositionState State, Rect Box, Rect SurfaceBox)
     {
         internal IImage? Image { get; init; }

@@ -56,7 +56,7 @@ public sealed class SystemBackdropElement : FrameworkElement, IVisualTreeHost, I
 
     internal override CornerRadius BackdropCornerRadius => CornerRadius;
 
-    internal override bool PunchesSystemBackdrop => SystemBackdrop != SystemBackdrop.None;
+    internal override bool PunchesSystemBackdrop => SystemBackdrop.Kind != SystemMaterial.None;
 
     /// <summary>
     /// Whether clearing the box now lets the material show: the window shows one, and nothing between the element
@@ -64,7 +64,7 @@ public sealed class SystemBackdropElement : FrameworkElement, IVisualTreeHost, I
     /// </summary>
     internal bool ShowsMaterialThrough()
     {
-        if (OwnerWindow is not Window window || window.ActualSystemBackdrop == SystemBackdrop.None || IsRenderingToCache)
+        if (OwnerWindow is not Window window || window.ActualSystemBackdrop == SystemMaterial.None || IsRenderingToCache)
         {
             return false;
         }
@@ -110,7 +110,7 @@ public sealed class SystemBackdropElement : FrameworkElement, IVisualTreeHost, I
 
     private void UpdateHoleCount()
     {
-        bool isHole = _registeredWindow != null && SystemBackdrop != SystemBackdrop.None;
+        bool isHole = _registeredWindow != null && SystemBackdrop.Kind != SystemMaterial.None;
         if (isHole != _countedAsHole)
         {
             _countedAsHole = isHole;

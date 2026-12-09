@@ -68,7 +68,7 @@ internal sealed class HeadlessWindowBackend : IWindowBackend, IWindowSystemBackd
     public void Dispose() { }
 
     /// <summary>The material the window last asked for.</summary>
-    public SystemBackdrop RequestedMaterial { get; private set; }
+    public SystemMaterial RequestedMaterial { get; private set; }
 
     /// <summary>The area the window last asked the material for; null for the whole window.</summary>
     public SystemBackdropArea? RequestedArea { get; private set; }
@@ -76,7 +76,7 @@ internal sealed class HeadlessWindowBackend : IWindowBackend, IWindowSystemBackd
     /// <summary>The window told that the material it asks for shows; with none set, no material shows.</summary>
     public Window? ShowsMaterialFor { get; set; }
 
-    public void SetSystemBackdrop(SystemBackdrop material, SystemBackdropArea? area)
+    public void SetSystemBackdrop(SystemMaterial material, SystemBackdropArea? area)
     {
         RequestedMaterial = material;
         RequestedArea = area;

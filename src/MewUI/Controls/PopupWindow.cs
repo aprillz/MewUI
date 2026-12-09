@@ -41,7 +41,7 @@ internal sealed class PopupWindow : Window
         base.OnDpiChanged(oldDpi, newDpi);
         RefreshPlacement?.Invoke();
         // The area is kept in DIPs, so its device pixels change even when it does not.
-        if (SystemBackdrop != SystemBackdrop.None)
+        if (SystemBackdrop.Kind != SystemMaterial.None)
         {
             PushSystemBackdrop();
         }

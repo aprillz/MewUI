@@ -50,8 +50,8 @@ internal sealed unsafe partial class Win32WindowBackdrop : IDisposable
     private nint _sprite;
     private bool _usesHostBackdrop;
     private bool _disposed;
-    private SystemBackdrop _requested;
-    private SystemBackdrop _shown;
+    private SystemMaterial _requested;
+    private SystemMaterial _shown;
     // In device pixels, the units of the composition target; null fills the window.
     private Rect? _areaPixels;
     private float _cornerPixels;
@@ -60,9 +60,9 @@ internal sealed unsafe partial class Win32WindowBackdrop : IDisposable
 
     /// <summary>
     /// Shows <paramref name="material"/> under the window, or the nearest lower one this system offers, and returns
-    /// the one shown, on <paramref name="area"/> or the whole window; <see cref="SystemBackdrop.None"/> removes it.
+    /// the one shown, on <paramref name="area"/> or the whole window; <see cref="SystemMaterial.None"/> removes it.
     /// </summary>
-    public SystemBackdrop Apply(SystemBackdrop material, Platform.SystemBackdropArea? area, double dpiScale)
+    public SystemMaterial Apply(SystemMaterial material, Platform.SystemBackdropArea? area, double dpiScale)
     {
         SetArea(area, dpiScale);
         if (_sprite != 0 && material == _requested)
@@ -74,13 +74,13 @@ internal sealed unsafe partial class Win32WindowBackdrop : IDisposable
 
         Clear();
         _requested = material;
-        _shown = SystemBackdrop.None;
-        if (_disposed || material == SystemBackdrop.None || !EnsureCompositor())
+        _shown = SystemMaterial.None;
+        if (_disposed || material == SystemMaterial.None || !EnsureCompositor())
         {
-            return SystemBackdrop.None;
+            return SystemMaterial.None;
         }
 
-        for (var candidate = material; candidate != SystemBackdrop.None; candidate = Lower(candidate))
+        for (var candidate = material; candidate != SystemMaterial.None; candidate = Lower(candidate))
         {
             if (TryShow(candidate))
             {
@@ -89,7 +89,7 @@ internal sealed unsafe partial class Win32WindowBackdrop : IDisposable
             }
         }
 
-        return SystemBackdrop.None;
+        return SystemMaterial.None;
     }
 
     private void SetArea(Platform.SystemBackdropArea? area, double dpiScale)
@@ -165,19 +165,19 @@ internal sealed unsafe partial class Win32WindowBackdrop : IDisposable
         Release(ref _target);
     }
 
-    private static SystemBackdrop Lower(SystemBackdrop material) => material switch
+    private static SystemMaterial Lower(SystemMaterial material) => material switch
     {
-        SystemBackdrop.Mica => SystemBackdrop.Acrylic,
-        SystemBackdrop.Acrylic => SystemBackdrop.Blur,
-        _ => SystemBackdrop.None,
+        SystemMaterial.Mica => SystemMaterial.Acrylic,
+        SystemMaterial.Acrylic => SystemMaterial.Blur,
+        _ => SystemMaterial.None,
     };
 
-    private bool TryShow(SystemBackdrop material)
+    private bool TryShow(SystemMaterial material)
     {
         nint brush = material switch
         {
-            SystemBackdrop.Mica => CreateWallpaperBrush(),
-            SystemBackdrop.Acrylic => CreateBackdropBrush(ACRYLIC_DEVIATION, ACRYLIC_SATURATION),
+            SystemMaterial.Mica => CreateWallpaperBrush(),
+            SystemMaterial.Acrylic => CreateBackdropBrush(ACRYLIC_DEVIATION, ACRYLIC_SATURATION),
             _ => CreateBackdropBrush(BLUR_DEVIATION, saturation: 0),
         };
 
@@ -209,7 +209,7 @@ internal sealed unsafe partial class Win32WindowBackdrop : IDisposable
 
             _sprite = sprite;
             // The host backdrop brush draws what is behind the window only once the window opts in; the wallpaper brush needs nothing.
-            _usesHostBackdrop = material != SystemBackdrop.Mica;
+            _usesHostBackdrop = material != SystemMaterial.Mica;
             if (_usesHostBackdrop)
             {
                 SetHostBackdropAttribute(true);

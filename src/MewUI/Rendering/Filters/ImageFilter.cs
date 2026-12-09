@@ -15,6 +15,13 @@ namespace Aprillz.MewUI.Rendering.Filters;
 /// </remarks>
 public abstract class ImageFilter
 {
+    /// <summary>Initializes a filter node.</summary>
+    protected ImageFilter()
+    {
+        // An app that makes no filter never reaches here, and so leaves the backdrop pass and the filter executors out.
+        BackdropPass.Install();
+    }
+
     /// <summary>
     /// Input filters this node consumes. A <see langword="null"/> entry means "use the
     /// executor's current source layer" - leaves of the graph that read the rendered content.

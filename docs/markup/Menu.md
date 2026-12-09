@@ -65,7 +65,7 @@ Receiver: `ContextMenu`.
 | `PlacementTarget(UIElement value)` | `PlacementTarget` | Sets the element the menu opens on. Show sets it, and it is kept after the menu closes, so a handler that runs then can still read it. |
 | `Separator()` |  | Adds a separator. |
 | `SubMenu(string text, ContextMenu subMenu, bool isEnabled = true)` |  | Adds a submenu. |
-| `SystemBackdrop(SystemBackdrop? value)` | `SystemBackdrop` | Sets the material behind the menu; null follows the popup the menu opens from, and then the window's PopupSystemBackdrop, so submenus follow their menu. A menu in its own window gets the platform's material, and a menu drawn inside its owner's surface the same look from what that surface holds. Where neither can be shown, BackdropFallbackBrush is drawn in its place. |
+| `SystemBackdrop(SystemBackdrop value)` | `SystemBackdrop` | Sets the material behind the menu; null follows the popup the menu opens from, and then the window's PopupSystemBackdrop, so submenus follow their menu. A menu in its own window gets the platform's material, and a menu drawn inside its owner's surface the same look from what that surface holds. Where neither can be shown, BackdropFallbackBrush is drawn in its place. |
 
 ### MenuBar
 
@@ -79,5 +79,5 @@ Receiver: `MenuBar`.
 | `Item(string text, Command command)` |  | Adds a command item with a presentation and access-key override. A single underscore marks the following character as the access key; use a double underscore for a literal underscore. |
 | `Item(string text, Menu menu)` |  | Adds a menu item with text and submenu. |
 | `Items(params MenuItem[] items)` | `Items` | Sets the menu items. |
-| `PopupSystemBackdrop(SystemBackdrop? value)` | `PopupSystemBackdrop` | Sets the material behind the menus; null follows the popup this control is in, and then the window's PopupSystemBackdrop. |
+| `PopupSystemBackdrop(SystemBackdrop value)` | `PopupSystemBackdrop` | Sets the material behind the menus; null follows the popup this control is in, and then the window's PopupSystemBackdrop. |
 | `Spacing(double value)` | `Spacing` | Sets the spacing between menu items. |
