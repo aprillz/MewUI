@@ -57,7 +57,7 @@ public sealed class StyleTemplateTests
         window.Content = control;
         window.PerformLayout();
 
-        Assert.IsTrue(control.HasTemplateInstance, "the style-supplied Template setter must build a template instance");
+        Assert.IsTrue(control.IsTemplateApplied, "the style-supplied Template setter must build a template instance");
         Assert.AreEqual(1, control.ApplyTemplateCount);
         Assert.IsNotNull(control.Label, "named part resolved from the style-applied template");
         Assert.AreEqual(100, control.DesiredSize.Width, "measure follows the style template root");
@@ -108,7 +108,7 @@ public sealed class StyleTemplateTests
         window.Content = control;
         window.PerformLayout();
 
-        Assert.IsFalse(control.HasTemplateInstance,
+        Assert.IsFalse(control.IsTemplateApplied,
             "an explicit local null must be stored at the Local tier and hide the style template");
         Assert.AreEqual(0, control.ApplyTemplateCount);
     }
@@ -139,7 +139,7 @@ public sealed class StyleTemplateTests
 
         control.StyleName = "B";
 
-        Assert.IsFalse(control.HasTemplateInstance, "the old template instance detaches eagerly on style swap");
+        Assert.IsFalse(control.IsTemplateApplied, "the old template instance detaches eagerly on style swap");
         Assert.IsNull(oldRoot!.Parent, "the old template root detaches eagerly on style swap");
 
         window.PerformLayout();

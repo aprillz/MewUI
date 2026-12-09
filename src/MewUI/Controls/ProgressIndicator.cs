@@ -83,7 +83,7 @@ public class ProgressIndicator : Control
         base.OnRender(context);
 
         // A template owns the control's entire visuals; the dots would draw over it.
-        if (HasTemplateInstance || !IsActive || _clock == null)
+        if (IsTemplateApplied || !IsActive || _clock == null)
         {
             return;
         }

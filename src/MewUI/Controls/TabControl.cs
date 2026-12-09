@@ -6,6 +6,7 @@ namespace Aprillz.MewUI.Controls;
 /// <summary>
 /// A tabbed control with header buttons and content display.
 /// </summary>
+[TemplatePart(PART_HEADERS_HOST, typeof(Border), IsRequired = true)]
 public partial class TabControl : Control, ISelector, IIndexedSelector, ILogicalTreeHost
     , IVisualTreeHost
     , IFocusTraversalScope
@@ -30,6 +31,8 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
     private readonly List<TabHeaderButton> _headers = new();
     private readonly TabHeaderStrip _headerStrip;
     private Border? _headersHost;
+
+    internal override Element? TemplateLayoutArea => _headersHost != null ? _headerStrip : null;
     private static DelegateControlTemplate<DropDownButton>? _overflowButtonTemplate;
 
     private static DelegateControlTemplate<DropDownButton> OverflowButtonTemplate
@@ -183,19 +186,19 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
             IsTabStop = false,
         };
         _overflowButton.DropDownOpening += RebuildOverflowMenu;
-        _headerStrip = new TabHeaderStrip(this) { Parent = this };
+        _headerStrip = new TabHeaderStrip(this);
+        RecordTemplatedParent(_headerStrip, this);
+        _headerStrip.Parent = this;
         _overflowButton.Parent = _headerStrip;
     }
 
-    private protected override MewProperty<Element?>? DefaultContentSource => SelectedContentProperty;
+    protected override MewProperty<Element?>? DefaultContentSource => SelectedContentProperty;
 
-    private protected override void OnTemplateInstanceAttached()
+    protected override void OnApplyTemplate()
     {
-        base.OnTemplateInstanceAttached();
+        base.OnApplyTemplate();
 
-        _headersHost = GetTemplateChild<Border>(PART_HEADERS_HOST)
-            ?? throw new InvalidOperationException(
-                $"The {nameof(TabControl)} template must register a {nameof(Border)} part named '{PART_HEADERS_HOST}'.");
+        _headersHost = GetRequiredTemplateChild<Border>(PART_HEADERS_HOST);
         _headerStrip.Parent = null;
         _headersHost.Child = _headerStrip;
 
@@ -207,9 +210,9 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
         }
     }
 
-    private protected override void OnTemplateInstanceDetached()
+    protected override void OnTemplateDetached()
     {
-        base.OnTemplateInstanceDetached();
+        base.OnTemplateDetached();
 
         if (_headersHost != null && ReferenceEquals(_headersHost.Child, _headerStrip))
         {
@@ -345,6 +348,9 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
         }
     }
 
+    private Element? HeaderContent(TabItem tab)
+        => tab.HeaderIsText && tab.Header != null ? Owned(tab.Header, this) : tab.Header;
+
     /// <summary>Adds a tab after the existing ones.</summary>
     public void AddTab(TabItem tab)
     {
@@ -468,7 +474,7 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
 
     protected override Size MeasureContent(Size availableSize)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return base.MeasureContent(availableSize);
         }
@@ -512,7 +518,7 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
 
     protected override void ArrangeContent(Rect bounds)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             base.ArrangeContent(bounds);
             return;
@@ -539,7 +545,7 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
     protected override void OnRender(IGraphicsContext context)
     {
         // A template owns the control's entire visuals; the drawn frame would double-render.
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return;
         }
@@ -565,7 +571,7 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
     /// <summary>Fills the seam between the selected header and the content border, over both of them.</summary>
     protected override void OnRenderOverlay(IGraphicsContext context)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return;
         }
@@ -613,7 +619,7 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
 
     protected override UIElement? OnHitTest(Point point)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return base.OnHitTest(point);
         }
@@ -652,7 +658,7 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
                 Index = i,
                 IsSelected = i == SelectedIndex,
                 IsEnabled = tab.IsEnabled,
-                Content = tab.Header!,
+                Content = HeaderContent(tab)!,
                 Placement = TabPlacement,
                 Parent = _headerStrip,
             };
@@ -752,7 +758,7 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
             case TabItemChange.Header:
                 if (index < _headers.Count)
                 {
-                    _headers[index].Content = tab.Header;
+                    _headers[index].Content = HeaderContent(tab);
                 }
                 InvalidateMeasure();
                 InvalidateVisual();
@@ -1102,7 +1108,7 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
         }
 
         SetValue(SelectedContentProperty, newContent);
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             RefreshTemplatePresenters(SelectedContentProperty);
         }

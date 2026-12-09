@@ -8,35 +8,14 @@ namespace MewUI.Test.Controls;
 
 /// <summary>
 /// Every public control either lets a template take over its measure, arrange, render, visual
-/// traversal and hit testing, or is listed here with the reason it does not yet.
+/// traversal and hit testing, or is listed here with the reason it is not a template target.
 /// </summary>
 [TestClass]
 public sealed class TemplateAcceptanceTests
 {
-    // Controls whose template is built but not used yet; the value names the control-templating plan stage.
-    private static readonly Dictionary<Type, string> _deferred = new()
-    {
-        [typeof(ScrollViewer)] = "T4",
-        [typeof(TreeView)] = "T4",
-        [typeof(GridView)] = "T4",
-        [typeof(NavigationList)] = "T4",
-        [typeof(MenuBar)] = "T5",
-        [typeof(ToolBar)] = "T5",
-        [typeof(Calendar)] = "T5",
-        [typeof(TextBox)] = "T6",
-        [typeof(PasswordBox)] = "T6",
-        [typeof(MultiLineTextBox)] = "T6",
-        [typeof(SyntaxViewer)] = "T6",
-        [typeof(NavigationView)] = "T8",
-        [typeof(ContextMenu)] = "T8",
-    };
-
     // Controls a template does not target.
     private static readonly Dictionary<Type, string> _notTargets = new()
     {
-        [typeof(ItemsControl)] = "shows its items in a host part its template must have; covered by ItemsPanelTests",
-        [typeof(SelectingItemsControl)] = "as ItemsControl",
-        [typeof(ListBox)] = "as ItemsControl",
         [typeof(Border)] = "decorator element: template material, not a template target",
         [typeof(TransitionContentControl)] = "owns two contents during a transition; there is no chrome for a template to replace",
         [typeof(Window)] = "needs a backend; covered by WindowTemplateTests",
@@ -52,9 +31,37 @@ public sealed class TemplateAcceptanceTests
             ctx.Register(SplitButton.PART_PRIMARY_BUTTON, new Button());
             ctx.Register(SplitButton.PART_DROP_DOWN_BUTTON, new Button());
         },
-        [typeof(SegmentedControl)] = ctx => ctx.Register(SegmentedBase.PART_ITEMS_HOST, new Border()),
-        [typeof(ButtonGroup)] = ctx => ctx.Register(SegmentedBase.PART_ITEMS_HOST, new Border()),
+        [typeof(SegmentedControl)] = ctx => ctx.Register(ItemsControl.PART_ITEMS_HOST, new Border()),
+        [typeof(ButtonGroup)] = ctx => ctx.Register(ItemsControl.PART_ITEMS_HOST, new Border()),
         [typeof(TabControl)] = ctx => ctx.Register(TabControl.PART_HEADERS_HOST, new Border()),
+        [typeof(ComboBox)] = ctx => ctx.Register(PopupOwnerBase.PART_POPUP, new Popup()),
+        [typeof(DatePicker)] = ctx => ctx.Register(PopupOwnerBase.PART_POPUP, new Popup()),
+        [typeof(ColorPicker)] = ctx =>
+        {
+            var editor = new ColorEditor();
+            ctx.Register(ColorPicker.PART_EDITOR, editor);
+            ctx.Register(PopupOwnerBase.PART_POPUP, new Popup { Content = editor });
+        },
+        [typeof(ItemsControl)] = ctx => ctx.Register(ItemsControl.PART_ITEMS_HOST, new Border()),
+        [typeof(SelectingItemsControl)] = ctx => ctx.Register(ItemsControl.PART_ITEMS_HOST, new Border()),
+        [typeof(ListBox)] = ctx => ctx.Register(ItemsControl.PART_ITEMS_HOST, new Border()),
+        [typeof(NavigationList)] = ctx => ctx.Register(ItemsControl.PART_ITEMS_HOST, new Border()),
+        [typeof(TreeView)] = ctx => ctx.Register(TreeView.PART_ITEMS_HOST, new Border()),
+        [typeof(GridView)] = ctx => ctx.Register(GridView.PART_ITEMS_HOST, new Border()),
+        [typeof(ScrollViewer)] = ctx => ctx.Register(ScrollViewer.PART_CONTENT_HOST, new Border()),
+        [typeof(MenuBar)] = ctx => ctx.Register(MenuBar.PART_ITEMS_HOST, new Border()),
+        [typeof(ToolBar)] = ctx => ctx.Register(ToolBar.PART_ITEMS_HOST, new Border()),
+        [typeof(ContextMenu)] = ctx => ctx.Register(ContextMenu.PART_ITEMS_HOST, new Border()),
+        [typeof(Calendar)] = ctx => ctx.Register(Calendar.PART_VIEW_HOST, new Border()),
+        [typeof(TextBox)] = ctx => ctx.Register(TextBase.PART_CONTENT_HOST, new Border()),
+        [typeof(PasswordBox)] = ctx => ctx.Register(TextBase.PART_CONTENT_HOST, new Border()),
+        [typeof(MultiLineTextBox)] = ctx => ctx.Register(TextBase.PART_CONTENT_HOST, new Border()),
+        [typeof(SyntaxViewer)] = ctx => ctx.Register(SyntaxViewer.PART_CONTENT_HOST, new Border()),
+        [typeof(NavigationView)] = ctx =>
+        {
+            ctx.Register(NavigationView.PART_PANE_HOST, new Border());
+            ctx.Register(NavigationView.PART_CONTENT_HOST, new Border());
+        },
     };
 
     private static IEnumerable<Type> PublicControls()
@@ -68,7 +75,7 @@ public sealed class TemplateAcceptanceTests
 
     public static IEnumerable<object[]> AcceptedControls()
         => PublicControls()
-            .Where(type => !_deferred.ContainsKey(type) && !_notTargets.ContainsKey(type))
+            .Where(type => !_notTargets.ContainsKey(type))
             .Select(type => new object[] { type });
 
     public static string AcceptedControlName(System.Reflection.MethodInfo method, object[] data)
@@ -78,13 +85,7 @@ public sealed class TemplateAcceptanceTests
     public void EveryPublicControlIsClassifiedOnce()
     {
         var controls = PublicControls().ToList();
-        foreach (var type in controls)
-        {
-            Assert.IsFalse(_deferred.ContainsKey(type) && _notTargets.ContainsKey(type),
-                $"{type.Name} is listed as both deferred and not a target");
-        }
-
-        foreach (var listed in _deferred.Keys.Concat(_notTargets.Keys))
+        foreach (var listed in _notTargets.Keys)
         {
             Assert.IsTrue(controls.Contains(listed), $"{listed.Name} is listed but is not a public control with a parameterless constructor");
         }
@@ -120,13 +121,13 @@ public sealed class TemplateAcceptanceTests
         Assert.IsTrue(probe.MeasureCount > 0, $"{name}: the template root was not measured");
         if (double.IsNaN(control.Width) && control.MinWidth <= 0)
         {
-            Assert.AreEqual(probe.DesiredSize.Width, control.DesiredSize.Width, 0.01,
+            Assert.AreEqual(probe.DesiredSize.Width, control.DesiredSize.Width - control.Margin.HorizontalThickness, 0.01,
                 $"{name}: the desired width does not come from the template root");
         }
 
         if (double.IsNaN(control.Height) && control.MinHeight <= 0)
         {
-            Assert.AreEqual(probe.DesiredSize.Height, control.DesiredSize.Height, 0.01,
+            Assert.AreEqual(probe.DesiredSize.Height, control.DesiredSize.Height - control.Margin.VerticalThickness, 0.01,
                 $"{name}: the desired height does not come from the template root");
         }
 
@@ -177,7 +178,7 @@ public sealed class TemplateAcceptanceTests
         }
     }
 
-    private sealed class DrawRecordingContext : NoOpGraphicsContext, IGraphicsContext
+    internal sealed class DrawRecordingContext : NoOpGraphicsContext, IGraphicsContext
     {
         private RecordingTextContext? _text;
 

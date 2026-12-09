@@ -3,6 +3,10 @@ using Aprillz.MewUI.Input;
 namespace Aprillz.MewUI.Controls;
 
 /// <summary>A numeric input with step buttons and in-place text editing of a value within a range.</summary>
+[TemplatePart(PART_TEXT_BOX, typeof(TextBox))]
+[TemplatePart(PART_DISPLAY_TEXT, typeof(TextBlock))]
+[TemplatePart(PART_INCREASE_BUTTON, typeof(Button))]
+[TemplatePart(PART_DECREASE_BUTTON, typeof(Button))]
 public sealed partial class NumericUpDown : RangeBase
 {
     private static readonly bool _defaultStyleRegistered =
@@ -11,9 +15,20 @@ public sealed partial class NumericUpDown : RangeBase
     /// <summary>Template part name for the editable text box; register a TextBox under this name to receive the edit pipeline.</summary>
     public const string PART_TEXT_BOX = "PART_TextBox";
 
-    // Default-template-only part: the TextBlock shown while not editing. Not a public contract
-    // because custom templates are free to omit it (see UpdateEditMode).
-    internal const string PART_DISPLAY_TEXT = "PART_DisplayText";
+    /// <summary>Template part name for the text shown while not editing; the control hides it during an edit.</summary>
+    public const string PART_DISPLAY_TEXT = "PART_DisplayText";
+
+    /// <summary>Template part name for the button that steps the value up.</summary>
+    public const string PART_INCREASE_BUTTON = "PART_IncreaseButton";
+
+    /// <summary>Template part name for the button that steps the value down.</summary>
+    public const string PART_DECREASE_BUTTON = "PART_DecreaseButton";
+
+    /// <summary>Name the default template gives the rule between the text and the step buttons, for style setters.</summary>
+    public const string NAME_SEPARATOR = "Separator";
+
+    /// <summary>Name the default template gives the column holding the step buttons, for style setters.</summary>
+    public const string NAME_SPINNER = "Spinner";
 
     public static readonly MewProperty<string> FormatProperty =
         MewProperty<string>.Register<NumericUpDown>(nameof(Format), "0.##", MewPropertyOptions.AffectsLayout,
@@ -73,6 +88,8 @@ public sealed partial class NumericUpDown : RangeBase
     public void StepDown() => CommitValue(Value - SmallStep);
 
     private TextBlock? _displayPart;
+    private Button? _increasePart;
+    private Button? _decreasePart;
     private TextBox? _partTextBox;
     private bool _suppressTextBoxUpdate;
     private WheelNotchAccumulator _wheelAccumulator;
@@ -550,11 +567,38 @@ public sealed partial class NumericUpDown : RangeBase
 
     private void OnPartTextBoxGotFocus() => BeginEdit();
 
-    private protected override void OnTemplateInstanceAttached()
+    private void OnIncreasePartClick() => StepFromPart(StepUp);
+
+    private void OnDecreasePartClick() => StepFromPart(StepDown);
+
+    private void StepFromPart(Action step)
     {
-        base.OnTemplateInstanceAttached();
+        // The step buttons do not take focus, so the control takes it to keep keyboard stepping working.
+        if (!IsEditing)
+        {
+            Focus();
+        }
+
+        step();
+    }
+
+    protected override void OnApplyTemplate()
+    {
+        base.OnApplyTemplate();
 
         _displayPart = GetTemplateChild<TextBlock>(PART_DISPLAY_TEXT);
+
+        _increasePart = GetTemplateChild<Button>(PART_INCREASE_BUTTON);
+        if (_increasePart != null)
+        {
+            _increasePart.Click += OnIncreasePartClick;
+        }
+
+        _decreasePart = GetTemplateChild<Button>(PART_DECREASE_BUTTON);
+        if (_decreasePart != null)
+        {
+            _decreasePart.Click += OnDecreasePartClick;
+        }
 
         var part = GetTemplateChild<TextBox>(PART_TEXT_BOX);
         if (part == null)
@@ -573,11 +617,23 @@ public sealed partial class NumericUpDown : RangeBase
         UpdateTextBoxFromValue();
     }
 
-    private protected override void OnTemplateInstanceDetached()
+    protected override void OnTemplateDetached()
     {
-        base.OnTemplateInstanceDetached();
+        base.OnTemplateDetached();
 
         _displayPart = null;
+
+        if (_increasePart != null)
+        {
+            _increasePart.Click -= OnIncreasePartClick;
+            _increasePart = null;
+        }
+
+        if (_decreasePart != null)
+        {
+            _decreasePart.Click -= OnDecreasePartClick;
+            _decreasePart = null;
+        }
 
         var part = _partTextBox;
         if (part == null)

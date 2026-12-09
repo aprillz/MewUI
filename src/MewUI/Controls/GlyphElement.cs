@@ -48,6 +48,19 @@ public sealed partial class GlyphElement : FrameworkElement
         set => SetValue(StrokeThicknessProperty, value);
     }
 
+    // A centre given by the layout that placed the glyph, drawn as is; the drop-down headers keep their arrow where it has always been drawn.
+    private Point? _exactCenter;
+
+    /// <summary>Draws the glyph centred on <paramref name="center"/> instead of the pixel-snapped centre of its bounds; null restores that.</summary>
+    internal void SetExactCenter(Point? center)
+    {
+        if (_exactCenter != center)
+        {
+            _exactCenter = center;
+            InvalidateVisual();
+        }
+    }
+
     /// <summary>
     /// Clears a locally set <see cref="Foreground"/>, reverting to the inherited value.
     /// </summary>
@@ -64,23 +77,16 @@ public sealed partial class GlyphElement : FrameworkElement
 
     protected override void OnRender(IGraphicsContext context)
     {
-        var bounds = Bounds;
-        double cx = bounds.X + bounds.Width / 2;
-        double cy = bounds.Y + bounds.Height / 2;
-
-        // Snap to pixel grid for crisp rendering.
-        double dpiScale = GetDpiScaleCached();
-        if (dpiScale > 0)
+        Point center;
+        if (_exactCenter.HasValue)
         {
-            double pixel = 1.0 / dpiScale;
-            double strokePx = Math.Round(StrokeThickness * dpiScale);
-            double halfPixelOffset = (strokePx % 2 == 1) ? 0.5 * pixel : 0;
-
-            // Snap center and apply half-pixel offset for odd strokes
-            cx = Math.Floor(cx * dpiScale) * pixel + halfPixelOffset;
-            cy = Math.Floor(cy * dpiScale) * pixel + halfPixelOffset;
+            center = _exactCenter.Value;
+        }
+        else
+        {
+            center = Glyph.SnapCenter(Bounds, StrokeThickness, GetDpiScaleCached());
         }
 
-        Glyph.Draw(context, new Point(cx, cy), GlyphSize, Foreground, Kind, StrokeThickness);
+        Glyph.Draw(context, center, GlyphSize, Foreground, Kind, StrokeThickness);
     }
 }

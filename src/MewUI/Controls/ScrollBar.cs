@@ -7,6 +7,7 @@ namespace Aprillz.MewUI.Controls;
 /// <summary>
 /// A scrollbar control used to represent and change a scroll offset.
 /// </summary>
+[TemplatePart(PART_TRACK, typeof(Track))]
 public sealed partial class ScrollBar : RangeBase
 {
     private static readonly bool _defaultStyleRegistered =
@@ -125,7 +126,7 @@ public sealed partial class ScrollBar : RangeBase
 
     protected override Size MeasureContent(Size availableSize)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return base.MeasureContent(availableSize);
         }
@@ -139,7 +140,7 @@ public sealed partial class ScrollBar : RangeBase
     protected override void OnRender(IGraphicsContext context)
     {
         // A template owns the control's entire visuals; the built-in thumb would double-render.
-        if (HasTemplateInstance || !IsEffectivelyEnabled)
+        if (IsTemplateApplied || !IsEffectivelyEnabled)
         {
             return;
         }
@@ -168,9 +169,9 @@ public sealed partial class ScrollBar : RangeBase
         }
     }
 
-    private protected override void OnTemplateInstanceAttached()
+    protected override void OnApplyTemplate()
     {
-        base.OnTemplateInstanceAttached();
+        base.OnApplyTemplate();
 
         _trackPart = GetTemplateChild<Track>(PART_TRACK);
         if (_trackPart == null)
@@ -178,7 +179,7 @@ public sealed partial class ScrollBar : RangeBase
             return;
         }
 
-        var context = TemplateContext!;
+        var context = AppliedTemplateContext!;
         context.Bind(_trackPart, Track.MinimumProperty, MinimumProperty);
         context.Bind(_trackPart, Track.MaximumProperty, MaximumProperty);
         context.Bind(_trackPart, Track.ValueProperty, ValueProperty);
@@ -205,9 +206,9 @@ public sealed partial class ScrollBar : RangeBase
         }
     }
 
-    private protected override void OnTemplateInstanceDetached()
+    protected override void OnTemplateDetached()
     {
-        base.OnTemplateInstanceDetached();
+        base.OnTemplateDetached();
 
         if (_thumbPart != null)
         {
@@ -257,7 +258,7 @@ public sealed partial class ScrollBar : RangeBase
             return;
         }
 
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             // The thumb handles its own press and a repeat button its own click; a press on a plain
             // paging region bubbles up to here.
@@ -314,7 +315,7 @@ public sealed partial class ScrollBar : RangeBase
     {
         base.OnMouseMove(e);
 
-        if (HasTemplateInstance || !IsEffectivelyEnabled || !IsDragging || !IsMouseCaptured || !e.LeftButton)
+        if (IsTemplateApplied || !IsEffectivelyEnabled || !IsDragging || !IsMouseCaptured || !e.LeftButton)
         {
             return;
         }

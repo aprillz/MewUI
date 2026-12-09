@@ -6,6 +6,7 @@ namespace Aprillz.MewUI.Controls;
 /// <summary>
 /// A slider control for selecting a numeric value within a range.
 /// </summary>
+[TemplatePart(PART_TRACK, typeof(Track))]
 public sealed partial class Slider : RangeBase
 {
     private static readonly bool _defaultStyleRegistered =
@@ -70,10 +71,10 @@ public sealed partial class Slider : RangeBase
 
     // A template sizes the slider from its own tree, so the default thickness is the built-in drawing's only.
     internal override double LayoutWidth
-        => !HasTemplateInstance && Orientation == Orientation.Vertical && !PropertyStore.HasOwnValue(WidthProperty.Id) ? DEFAULT_THICKNESS : Width;
+        => !IsTemplateApplied && Orientation == Orientation.Vertical && !PropertyStore.HasOwnValue(WidthProperty.Id) ? DEFAULT_THICKNESS : Width;
 
     internal override double LayoutHeight
-        => !HasTemplateInstance && Orientation == Orientation.Horizontal && !PropertyStore.HasOwnValue(HeightProperty.Id) ? DEFAULT_THICKNESS : Height;
+        => !IsTemplateApplied && Orientation == Orientation.Horizontal && !PropertyStore.HasOwnValue(HeightProperty.Id) ? DEFAULT_THICKNESS : Height;
 
     /// <summary>
     /// Gets or sets whether the mouse wheel changes the value by
@@ -110,7 +111,7 @@ public sealed partial class Slider : RangeBase
 
     protected override Size MeasureContent(Size availableSize)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return base.MeasureContent(availableSize);
         }
@@ -128,7 +129,7 @@ public sealed partial class Slider : RangeBase
     protected override void OnRender(IGraphicsContext context)
     {
         // A template owns the control's entire visuals; the built-in track and thumb would double-render.
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return;
         }
@@ -170,9 +171,9 @@ public sealed partial class Slider : RangeBase
 
         context.FillRoundedRectangle(trackRect, 2, 2, Background);
 
-        if (Theme.Metrics.ControlBorderThickness > 0)
+        if (BorderThickness > 0)
         {
-            context.DrawRoundedRectangle(trackRect, 2, 2, BorderBrush, Theme.Metrics.ControlBorderThickness, strokeInset: true);
+            context.DrawRoundedRectangle(trackRect, 2, 2, BorderBrush, BorderThickness, strokeInset: true);
         }
 
         if (fillRect.Width > 0 && fillRect.Height > 0)
@@ -194,9 +195,9 @@ public sealed partial class Slider : RangeBase
             area, Orientation, isDirectionReversed: Orientation == Orientation.Vertical, Minimum, Maximum, Value,
             viewportSize: double.NaN, ThumbSize, minThumbLength: 0);
 
-    private protected override void OnTemplateInstanceAttached()
+    protected override void OnApplyTemplate()
     {
-        base.OnTemplateInstanceAttached();
+        base.OnApplyTemplate();
 
         _trackPart = GetTemplateChild<Track>(PART_TRACK);
         if (_trackPart == null)
@@ -204,7 +205,7 @@ public sealed partial class Slider : RangeBase
             return;
         }
 
-        var context = TemplateContext!;
+        var context = AppliedTemplateContext!;
         context.Bind(_trackPart, Track.MinimumProperty, MinimumProperty);
         context.Bind(_trackPart, Track.MaximumProperty, MaximumProperty);
         context.Bind(_trackPart, Track.ValueProperty, ValueProperty);
@@ -220,9 +221,9 @@ public sealed partial class Slider : RangeBase
         }
     }
 
-    private protected override void OnTemplateInstanceDetached()
+    protected override void OnTemplateDetached()
     {
-        base.OnTemplateInstanceDetached();
+        base.OnTemplateDetached();
 
         if (_thumbPart != null)
         {
@@ -263,7 +264,7 @@ public sealed partial class Slider : RangeBase
         Focus();
 
         // The thumb part handles its own press; without a track part a press only takes focus.
-        if (HasTemplateInstance && (e.Handled || _trackPart == null))
+        if (IsTemplateApplied && (e.Handled || _trackPart == null))
         {
             return;
         }

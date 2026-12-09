@@ -1,5 +1,3 @@
-using Aprillz.MewUI.Rendering;
-
 namespace Aprillz.MewUI.Controls;
 
 /// <summary>
@@ -20,10 +18,23 @@ public enum ColorPickerKind
 /// <summary>
 /// A drop-down control that allows selecting a color via an HSV picker popup.
 /// </summary>
+/// <remarks>
+/// The template places the <see cref="ColorEditor"/> the drop-down shows and passes it
+/// <see cref="SelectedColor"/>, <see cref="Kind"/> and <see cref="ShowAlpha"/>; the picker takes the colors
+/// the user edits there.
+/// </remarks>
+[TemplatePart(PART_EDITOR, typeof(ColorEditor), IsRequired = true)]
 public sealed class ColorPicker : DropDownBase
 {
-    private ColorPickerPopup? _popup;
-    private bool _updatingFromPopup;
+    /// <summary>The editor the drop-down shows, as the child of <see cref="PopupOwnerBase.PART_POPUP_HOST"/> or else as the popup's content.</summary>
+    public const string PART_EDITOR = "PART_Editor";
+
+    static ColorPicker() { }
+
+    private static readonly bool _defaultStyleRegistered =
+        DefaultStyles.Register<ColorPicker>(DefaultStyles.CreateColorPickerStyle);
+
+    private ColorEditor? _editor;
 
     public static readonly MewProperty<Color> SelectedColorProperty =
         MewProperty<Color>.Register<ColorPicker>(nameof(SelectedColor), Color.FromRgb(255, 0, 0),
@@ -31,14 +42,10 @@ public sealed class ColorPicker : DropDownBase
             static (self, old, @new) => self.OnSelectedColorChanged(old, @new));
 
     public static readonly MewProperty<ColorPickerKind> KindProperty =
-        MewProperty<ColorPickerKind>.Register<ColorPicker>(nameof(Kind), ColorPickerKind.Both,
-            MewPropertyOptions.None,
-            static (self, _, _) => self.OnKindOrShowAlphaChanged());
+        MewProperty<ColorPickerKind>.Register<ColorPicker>(nameof(Kind), ColorPickerKind.Both);
 
     public static readonly MewProperty<bool> ShowAlphaProperty =
-        MewProperty<bool>.Register<ColorPicker>(nameof(ShowAlpha), false,
-            MewPropertyOptions.AffectsRender,
-            static (self, _, _) => self.OnKindOrShowAlphaChanged());
+        MewProperty<bool>.Register<ColorPicker>(nameof(ShowAlpha), false, MewPropertyOptions.AffectsRender);
 
     /// <summary>Gets or sets the selected color.</summary>
     public Color SelectedColor
@@ -68,86 +75,47 @@ public sealed class ColorPicker : DropDownBase
     public event Action<Color>? SelectedColorChanged;
 
     private void OnSelectedColorChanged(Color oldValue, Color newValue)
+        => SelectedColorChanged?.Invoke(newValue);
+
+    protected override void OnApplyTemplate()
     {
-        if (!_updatingFromPopup)
-            _popup?.SetColor(newValue);
-        SelectedColorChanged?.Invoke(newValue);
+        base.OnApplyTemplate();
+
+        _editor = GetRequiredTemplateChild<ColorEditor>(PART_EDITOR);
+        _editor.ColorChanged += OnEditorColorChanged;
     }
 
-    private void OnKindOrShowAlphaChanged()
+    protected override void OnTemplateDetached()
     {
-        _popup?.Configure(Kind, ShowAlpha);
+        if (_editor != null)
+        {
+            _editor.ColorChanged -= OnEditorColorChanged;
+            _editor = null;
+        }
+
+        base.OnTemplateDetached();
     }
+
+    private protected override UIElement? GetTemplatePopupContent() => GetRequiredTemplateChild<ColorEditor>(PART_EDITOR);
 
     protected override UIElement CreatePopupContent()
     {
-        _popup = new ColorPickerPopup(Kind, ShowAlpha);
-        _popup.ColorChanged += OnPopupColorChanged;
-        _popup.SetColor(SelectedColor);
-        return _popup;
+        // An applied template already gave its editor; without one, the missing part is reported.
+        return GetRequiredTemplateChild<ColorEditor>(PART_EDITOR);
     }
 
-    protected override void SyncPopupContent(UIElement popup)
+    private void OnEditorColorChanged(Color color)
     {
-        // Avoid overwriting HSV state while user is dragging inside the popup.
-    }
-
-    protected override void OnIsDropDownOpenChanged(bool oldValue, bool newValue)
-    {
-        if (newValue && _popup != null)
+        // The editor also reports the color the template binding gave it.
+        if (color == SelectedColor)
         {
-            _popup.SetColor(SelectedColor);
-        }
-
-        base.OnIsDropDownOpenChanged(oldValue, newValue);
-    }
-
-    protected override UIElement GetPopupFocusTarget(UIElement popup) => popup;
-
-    private void OnPopupColorChanged(Color color)
-    {
-        _updatingFromPopup = true;
-        try
-        {
-            CommitTargetValue(SelectedColorProperty, color);
-        }
-        finally
-        {
-            _updatingFromPopup = false;
-        }
-    }
-
-    protected override Size MeasureHeader(Size availableSize)
-    {
-        var headerHeight = ResolveHeaderHeight();
-        double width = 60 + ArrowAreaWidth;
-        return new Size(width, headerHeight);
-    }
-
-    protected override void RenderHeaderContent(IGraphicsContext context, Rect headerRect, Rect innerHeaderRect)
-    {
-        var swatchRect = new Rect(
-            innerHeaderRect.X,
-            innerHeaderRect.Y,
-            innerHeaderRect.Width - ArrowAreaWidth,
-            innerHeaderRect.Height).Deflate(Padding);
-
-        if (swatchRect.Width <= 0 || swatchRect.Height <= 0)
             return;
+        }
 
-        var state = CurrentVisualState;
-        var color = SelectedColor;
-
-        if (ShowAlpha && color.A != 255)
-        {
-            context.Save();
-            context.SetClipRoundedRect(swatchRect, 2, 2);
-            AlphaCheckerboard.Fill(context, swatchRect, Theme.IsDark);
-            context.Restore();
-        } 
-
-        context.FillRoundedRectangle(swatchRect, 2, 2, color);
+        CommitTargetValue(SelectedColorProperty, color);
     }
+
+    internal override double MeasureHeaderContentWidth() => 60;
 
     protected override bool PopupSizesToContent => true;
 
@@ -159,8 +127,9 @@ public sealed class ColorPicker : DropDownBase
         // Measure with unconstrained width so the popup reports its natural width
         // (otherwise inner panels with Stretch/Grid columns expand to the region width).
         popup.Measure(new Size(double.PositiveInfinity, region.Height));
-        double popupW = Math.Min(popup.DesiredSize.Width, region.Width);
-        double popupH = popup.DesiredSize.Height;
+        var chrome = PopupHostChrome;
+        double popupW = Math.Min(popup.DesiredSize.Width + chrome.Width, region.Width);
+        double popupH = popup.DesiredSize.Height + chrome.Height;
 
         double x = PopupPlacement.ClampHorizontal(bounds.X, popupW, region, floorToLeftEdge: false);
 

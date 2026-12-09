@@ -26,9 +26,9 @@ internal sealed partial class ManagedFileDialogWindow : Window
     private readonly FileDialogBreadcrumb _breadcrumb;
     private readonly TextBox _fileName;
     private readonly NavigationList _places;
-    private SegmentButton _backButton = null!;
-
-    private SegmentButton _forwardButton = null!;
+    // Built when the navigation group first lays out, so there is none before that.
+    private Button? _backButton;
+    private Button? _forwardButton;
     private Button _acceptButton = null!;
 
     private const string NAV_BACK = "back";
@@ -121,8 +121,8 @@ internal sealed partial class ManagedFileDialogWindow : Window
             buttons.Children(_acceptButton, cancelButton);
         }
 
-        // Joined nav cluster (back / forward / up): independent command segments wired via
-        // PrepareContainer. Back/forward segments are captured so their enabled state can track history.
+        // Joined nav cluster (back / forward / up): one button per action. The back and forward buttons are
+        // kept so their enabled state can track history.
         var navItems = new[]
         {
             new NavAction(NAV_BACK, GlyphKind.ChevronLeft, MewUIStrings.FileDialogNavBack.Value, () => _browser.GoBack()),
@@ -134,22 +134,45 @@ internal sealed partial class ManagedFileDialogWindow : Window
             .TabIndex(1)
             .ItemPadding(new Thickness(0))
             .Items(navItems, _ => string.Empty)
-            .ItemTemplate<NavAction>(
-                build: _ => new GlyphElement
+            .ItemTemplate<NavAction, Button>(
+                build: _ =>
                 {
-                    GlyphSize = 5,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
+                    var button = new Button
+                    {
+                        Content = new GlyphElement
+                        {
+                            GlyphSize = 5,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Center,
+                        },
+                    };
+                    button.TabIndex(1).WithTheme((theme, target) => target.Width(theme.Metrics.BaseControlHeight));
+
+                    // The button is built once and bound again, so the handler reads the item it holds now.
+                    button.Click += () =>
+                    {
+                        if (button.Parent is ItemContainer container && container.Item is NavAction action)
+                        {
+                            action.Run();
+                        }
+                    };
+                    return button;
                 },
-                bind: (view, item, _, _) => ((GlyphElement)view).Kind = item.Glyph)
-            .PrepareContainer<NavAction>((seg, item, _) =>
-            {
-                seg.TabIndex(1).ToolTip(item.Tip);
-                seg.Click += item.Run;
-                seg.WithTheme((t, c) => c.Width(t.Metrics.BaseControlHeight));
-                if (item.Id == NAV_BACK) _backButton = seg;
-                else if (item.Id == NAV_FORWARD) _forwardButton = seg;
-            });
+                bind: (button, item, _, _) =>
+                {
+                    ((GlyphElement)button.Content!).Kind = item.Glyph;
+                    button.ToolTip(item.Tip);
+                    if (item.Id == NAV_BACK)
+                    {
+                        _backButton = button;
+                    }
+                    else if (item.Id == NAV_FORWARD)
+                    {
+                        _forwardButton = button;
+                    }
+
+                    UpdateNavigationButtons();
+                });
 
         _pathBox = new TextBox().TabIndex(2).StyleName(FileDialogStyles.NullTextBox).Padding(6, 0);
         _pathBox.OnKeyDown(e =>
@@ -215,9 +238,11 @@ internal sealed partial class ManagedFileDialogWindow : Window
             .ItemTemplate<FileDialogViewMode>(
                 build: _ => new ViewModeIcon(),
                 bind: (view, mode, _, _) => ((ViewModeIcon)view).IsGrid = mode == FileDialogViewMode.Icons)
-            .PrepareContainer<FileDialogViewMode>((container, mode, _) =>
-                container.TabIndex(3).ToolTip(mode == FileDialogViewMode.Icons ? MewUIStrings.FileDialogViewGrid.Value : MewUIStrings.FileDialogViewList.Value)
-                .WithTheme((t, c) => c.Width(t.Metrics.BaseControlHeight)))
+            .PrepareContainer<FileDialogViewMode>((container, mode, _, _) =>
+            {
+                container.ToolTip(mode == FileDialogViewMode.Icons ? MewUIStrings.FileDialogViewGrid.Value : MewUIStrings.FileDialogViewList.Value);
+                container.Width = Theme.Metrics.BaseControlHeight;
+            })
             .SelectedIndex(_viewMode == FileDialogViewMode.Icons ? 1 : 0)
             .OnSelectionChanged(item => SetViewMode((FileDialogViewMode)item!));
 
@@ -233,7 +258,7 @@ internal sealed partial class ManagedFileDialogWindow : Window
                 viewToggle,
                 _pathHost);
 
-        Content = new DockPanel()
+        var root = new DockPanel()
             .Margin(8)
             .Spacing(12)
             .Children(
@@ -241,6 +266,8 @@ internal sealed partial class ManagedFileDialogWindow : Window
                 buttons.DockBottom(),
                 bottom.DockBottom(),
                 new SplitPanel() { MinFirst = 180, FirstLength = 180 }.Horizontal().First(_places.DockLeft()).Second(_viewHost));
+        RecordTemplatedParent(root, this);
+        Content = root;
 
         _browser.Changed += OnBrowserChanged;
         _browser.Navigating += OnBrowserNavigating;
@@ -484,11 +511,23 @@ internal sealed partial class ManagedFileDialogWindow : Window
         UpdateAcceptEnabled();
     }
 
+    private void UpdateNavigationButtons()
+    {
+        if (_backButton != null)
+        {
+            _backButton.IsEnabled = _browser.CanGoBack;
+        }
+
+        if (_forwardButton != null)
+        {
+            _forwardButton.IsEnabled = _browser.CanGoForward;
+        }
+    }
+
     private void OnBrowserChanged()
     {
         RefreshActiveView();
-        _backButton.IsEnabled = _browser.CanGoBack;
-        _forwardButton.IsEnabled = _browser.CanGoForward;
+        UpdateNavigationButtons();
         RebuildBreadcrumb();
         SyncPlacesSelection();
         UpdateAcceptEnabled();

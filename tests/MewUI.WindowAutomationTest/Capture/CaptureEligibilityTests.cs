@@ -112,12 +112,12 @@ public sealed class CaptureEligibilityTests
         var list = new ItemsControl { Height = 200, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(20) }
             .ItemsLayout(new RowsLayout { ItemHeight = 28 })
             .ItemTemplate(new DelegateTemplate<string>(
-                static _ => new SegmentButton(),
+                static _ => new Button(),
                 static (_, _, _, _) => { }))
             .ItemsSource(ItemsView.Create(items));
         var window = await scene.ShowAsync(list);
 
-        var firstRow = (SegmentButton)VisualTree.Find(list, static element => element is SegmentButton)!;
+        var firstRow = (Button)VisualTree.Find(list, static element => element is Button)!;
         var center = CaptureScene.Center(firstRow);
         await scene.Input.MoveAsync(window, center);
         await scene.Input.PressAsync(window, center);

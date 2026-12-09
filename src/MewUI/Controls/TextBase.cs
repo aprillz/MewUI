@@ -13,6 +13,8 @@ namespace Aprillz.MewUI.Controls;
 /// </summary>
 // Rebuilt hierarchy (agent/textBase/plan.md). Text-surface exposure is deferred to leaves:
 // the base owns document/session/IME/clipboard machinery but no public Text/SelectedText.
+[TemplatePart(PART_CONTENT_HOST, typeof(Border), IsRequired = true)]
+[TemplatePart(PART_PLACEHOLDER, typeof(UIElement))]
 public abstract partial class TextBase : Control, ITextCompositionClient, ITextCompositionEditor, ITextInputClient
 {
     private static readonly bool _defaultStyleRegistered =
@@ -33,7 +35,94 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
 
     public static readonly MewProperty<string> PlaceholderProperty =
         MewProperty<string>.Register<TextBase>(nameof(Placeholder), string.Empty,
-            MewPropertyOptions.AffectsLayout | MewPropertyOptions.AffectsRender);
+            MewPropertyOptions.AffectsLayout | MewPropertyOptions.AffectsRender,
+            static (self, _, _) => self.SyncPlaceholderPart());
+
+    /// <summary>
+    /// The host part of a template: a <see cref="Border"/> the control puts its text into. The text is drawn and edited
+    /// by the control itself, so a template without this part cannot show it.
+    /// </summary>
+    public const string PART_CONTENT_HOST = "PART_ContentHost";
+
+    /// <summary>
+    /// The optional placeholder of a template, which the control shows only while the text is empty. Without it the
+    /// control draws <see cref="Placeholder"/> itself.
+    /// </summary>
+    public const string PART_PLACEHOLDER = "PART_Placeholder";
+
+    private TextContentArea? _textArea;
+
+    internal override Element? TemplateLayoutArea => _textArea;
+    private Border? _contentHost;
+    private UIElement? _placeholderPart;
+
+    /// <summary>The element the text is drawn in under a template; null without one.</summary>
+    private protected TextContentArea? TextArea => _textArea;
+
+    /// <summary>Whether a template supplies the placeholder, so the control does not draw it.</summary>
+    private protected bool HasPlaceholderPart => _placeholderPart != null;
+
+    protected override void OnApplyTemplate()
+    {
+        base.OnApplyTemplate();
+
+        _contentHost = GetRequiredTemplateChild<Border>(PART_CONTENT_HOST);
+        _textArea = new TextContentArea((ITextContentAreaOwner)this);
+        MoveTextChildrenTo(_textArea);
+        _contentHost.Child = _textArea;
+        _placeholderPart = GetTemplateChild<UIElement>(PART_PLACEHOLDER);
+        SyncPlaceholderPart();
+    }
+
+    protected override void OnTemplateDetached()
+    {
+        base.OnTemplateDetached();
+        if (_contentHost == null || _textArea == null)
+        {
+            return;
+        }
+
+        MoveTextChildrenTo(null);
+        if (ReferenceEquals(_contentHost.Child, _textArea))
+        {
+            _contentHost.Child = null;
+        }
+
+        _textArea = null;
+        _contentHost = null;
+        _placeholderPart = null;
+        MoveTextChildrenTo(this);
+        InvalidateMeasure();
+    }
+
+    /// <summary>Moves the control's child visuals, such as scroll bars, to <paramref name="parent"/>.</summary>
+    private protected virtual void MoveTextChildrenTo(Element? parent) { }
+
+    /// <summary>Shows the template's placeholder only while the text is empty.</summary>
+    private void SyncPlaceholderPart()
+    {
+        if (_placeholderPart != null)
+        {
+            _placeholderPart.IsVisible = _document.TextLength == 0 && !string.IsNullOrEmpty(Placeholder);
+        }
+    }
+
+    /// <summary>The control's border box, or the content host's area under a template, in which the text sits.</summary>
+    private protected Rect GetTextFrame()
+    {
+        if (_textArea != null)
+        {
+            return _textArea.Bounds;
+        }
+
+        return GetSnappedBorderBounds(Bounds).Deflate(new Thickness(GetBorderVisualInset()));
+    }
+
+    public override void InvalidateVisual()
+    {
+        base.InvalidateVisual();
+        _textArea?.InvalidateVisual();
+    }
 
     public static readonly MewProperty<bool> IsReadOnlyProperty =
         MewProperty<bool>.Register<TextBase>(nameof(IsReadOnly), false,
@@ -619,6 +708,7 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
         {
             (AutomationPeerIfCreated as Automation.TextBoxAutomationPeer)?.OnOwnerTextChanged();
         }
+        SyncPlaceholderPart();
         InvalidateMeasure();
         InvalidateVisual();
     }

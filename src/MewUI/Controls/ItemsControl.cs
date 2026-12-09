@@ -6,6 +6,7 @@ namespace Aprillz.MewUI.Controls;
 /// <summary>
 /// A scrollable items host without built-in selection semantics.
 /// </summary>
+[TemplatePart(PART_ITEMS_HOST, typeof(Border), IsRequired = true)]
 public partial class ItemsControl : ScrollableItemsBase
 {
     static ItemsControl() { }
@@ -174,22 +175,20 @@ public partial class ItemsControl : ScrollableItemsBase
 
     private protected override Element? TemplateItemsArea => _itemsArea;
 
-    private protected override void OnTemplateInstanceAttached()
+    protected override void OnApplyTemplate()
     {
-        base.OnTemplateInstanceAttached();
+        base.OnApplyTemplate();
 
-        _itemsHost = GetTemplateChild<Border>(PART_ITEMS_HOST)
-            ?? throw new InvalidOperationException(
-                $"The {GetType().Name} template must register a {nameof(Border)} part named '{PART_ITEMS_HOST}'.");
+        _itemsHost = GetRequiredTemplateChild<Border>(PART_ITEMS_HOST);
         ScrollHost.Parent = null;
         _itemsArea = new ItemsArea(this);
         _itemsHost.Child = _itemsArea;
         _itemsHostCorner = _itemsHost.ObserveProperty(CornerRadiusProperty, _ => _itemsArea?.InvalidateArrange());
     }
 
-    private protected override void OnTemplateInstanceDetached()
+    protected override void OnTemplateDetached()
     {
-        base.OnTemplateInstanceDetached();
+        base.OnTemplateDetached();
         if (_itemsHost == null || _itemsArea == null)
         {
             return;
@@ -268,7 +267,7 @@ public partial class ItemsControl : ScrollableItemsBase
     }
 
     protected override Size MeasureContent(Size availableSize)
-        => HasTemplateInstance ? base.MeasureContent(availableSize) : MeasureItemsArea(availableSize, GetBorderVisualInset());
+        => IsTemplateApplied ? base.MeasureContent(availableSize) : MeasureItemsArea(availableSize, GetBorderVisualInset());
 
     private Size MeasureItemsArea(Size availableSize, double borderInset)
     {
@@ -392,7 +391,7 @@ public partial class ItemsControl : ScrollableItemsBase
     protected override void ArrangeContent(Rect bounds)
     {
         base.ArrangeContent(bounds);
-        if (!HasTemplateInstance)
+        if (!IsTemplateApplied)
         {
             ArrangeItemsArea(GetSnappedBorderBounds(Bounds).Deflate(new Thickness(GetBorderVisualInset())));
         }
@@ -448,7 +447,7 @@ public partial class ItemsControl : ScrollableItemsBase
     protected override void OnRender(IGraphicsContext context)
     {
         // A template owns the control's entire visuals.
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return;
         }
@@ -690,6 +689,12 @@ public partial class ItemsControl : ScrollableItemsBase
 
     private protected virtual void InitializePresenter(IItemsPresenter presenter)
     {
+        if (presenter is PanelItemsPresenter panelPresenter)
+        {
+            // The panel comes from a template, so a type rule of the application stops at it as at a control template.
+            RecordTemplatedParent(panelPresenter, this);
+        }
+
         presenter.ItemsSource = _itemsSource;
         presenter.ItemTemplate = WrapItemTemplate(ItemTemplate ?? _defaultItemTemplate);
         presenter.ItemBindingGeneration = ItemBindingGeneration;

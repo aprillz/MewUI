@@ -27,6 +27,27 @@ public enum GlyphKind
 
 public static class Glyph
 {
+    /// <summary>
+    /// Returns the centre of <paramref name="bounds"/> moved onto the pixel grid, half a pixel in when the
+    /// stroke covers an odd number of pixels, so the strokes of a glyph drawn there stay crisp.
+    /// </summary>
+    internal static Point SnapCenter(Rect bounds, double strokeThickness, double dpiScale)
+    {
+        double centerX = bounds.X + bounds.Width / 2;
+        double centerY = bounds.Y + bounds.Height / 2;
+        if (dpiScale <= 0)
+        {
+            return new Point(centerX, centerY);
+        }
+
+        double pixel = 1.0 / dpiScale;
+        double strokePixels = Math.Round(strokeThickness * dpiScale);
+        double halfPixelOffset = (strokePixels % 2 == 1) ? 0.5 * pixel : 0;
+        return new Point(
+            Math.Floor(centerX * dpiScale) * pixel + halfPixelOffset,
+            Math.Floor(centerY * dpiScale) * pixel + halfPixelOffset);
+    }
+
     [ThreadStatic]
     private static PathGeometry? _cachedPath;
 

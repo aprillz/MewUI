@@ -34,6 +34,16 @@ internal sealed class DropDownFaceButton : Button
         MewProperty<DropDownFaceSide>.Register<DropDownFaceButton>(nameof(FaceSide),
             DropDownFaceSide.Whole, MewPropertyOptions.AffectsRender);
 
+    /// <summary>Whether the owner's chrome is filled with the accent, which the face's hover and press stay within.</summary>
+    internal static readonly MewProperty<bool> IsOnAccentProperty =
+        MewProperty<bool>.Register<DropDownFaceButton>(nameof(IsOnAccent), false);
+
+    internal bool IsOnAccent
+    {
+        get => GetValue(IsOnAccentProperty);
+        set => SetValue(IsOnAccentProperty, value);
+    }
+
     internal DropDownFaceSide FaceSide
     {
         get => GetValue(FaceSideProperty);
@@ -42,7 +52,7 @@ internal sealed class DropDownFaceButton : Button
 
     protected override void OnRender(IGraphicsContext context)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return;
         }

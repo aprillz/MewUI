@@ -5,9 +5,10 @@ using MewUI.Test.Infrastructure;
 namespace MewUI.Test.Controls;
 
 /// <summary>
-/// The selected item in a ComboBox header is presented through SelectedItemTemplate (falling back to
-/// ItemTemplate): the view is built once, rebound as the selection moves, kept out of hit testing,
-/// and never changes the control's own size.
+/// The selected item in a ComboBox header is presented through SelectionBoxItem and
+/// SelectionBoxItemTemplate (SelectedItemTemplate, falling back to ItemTemplate): the default template's
+/// presenter builds the view once, rebinds it as the selection moves, keeps it out of hit testing, and the
+/// view never changes the control's own size.
 /// </summary>
 [TestClass]
 public sealed class ComboBoxSelectedItemTemplateTests
@@ -37,62 +38,72 @@ public sealed class ComboBoxSelectedItemTemplateTests
     private static ComboBox CreateComboBox()
         => new() { ItemsSource = ItemsView.Create(new[] { "Alpha", "Beta", "Gamma" }) };
 
-    private static List<Element> VisitedChildren(ComboBox comboBox)
+    private static (ComboBox ComboBox, Window Window) CreateInWindow()
     {
-        var children = new List<Element>();
-        ((IVisualTreeHost)comboBox).VisitChildren(child =>
-        {
-            children.Add(child);
-            return true;
-        });
-        return children;
+        var window = HeadlessWindow.Create();
+        var comboBox = CreateComboBox();
+        window.Content = new StackPanel().Children(comboBox);
+        window.PerformLayout();
+        return (comboBox, window);
     }
 
     [TestMethod]
     public void SelectedItemTemplate_BuildsOnceAndRebindsAsSelectionMoves()
     {
-        var counter = new CountingTemplate();
-        var comboBox = CreateComboBox();
-        comboBox.SelectedItemTemplate = counter.Create();
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("GDI backend is Windows-only.");
+            return;
+        }
 
-        Assert.AreEqual(1, counter.Builds, "the header view is built when the template is set");
+        var counter = new CountingTemplate();
+        var (comboBox, window) = CreateInWindow();
+        comboBox.SelectedItemTemplate = counter.Create();
+        window.PerformLayout();
+
         Assert.AreEqual(0, counter.Binds, "nothing is bound while there is no selection");
 
         comboBox.SelectedIndex = 0;
         comboBox.SelectedIndex = 1;
         comboBox.SelectedIndex = -1;
         comboBox.SelectedIndex = 2;
+        window.PerformLayout();
 
         Assert.AreEqual(1, counter.Builds, "changing the selection rebinds the existing view instead of rebuilding it");
-        Assert.AreEqual(3, counter.Binds);
         Assert.AreEqual("Gamma", counter.LastItem);
+        Assert.AreEqual("Gamma", comboBox.SelectionBoxItem);
     }
 
     [TestMethod]
-    public void NoTemplate_HostsNoHeaderView()
+    public void NoTemplate_PresentsTheItemText()
     {
-        var comboBox = CreateComboBox();
-        comboBox.SelectedIndex = 0;
+        var comboBox = new ComboBox
+        {
+            ItemsSource = ItemsView.Create(new[] { 1, 2, 3 }, number => $"Item {number}"),
+        };
+        comboBox.SelectedIndex = 1;
 
-        Assert.IsEmpty(VisitedChildren(comboBox), "without a template the header keeps drawing text and hosts nothing");
+        Assert.IsNull(comboBox.SelectionBoxItemTemplate);
+        Assert.AreEqual("Item 2", comboBox.SelectionBoxItem, "without a template the header shows the item text");
+
+        comboBox.SelectedIndex = -1;
+        Assert.IsNull(comboBox.SelectionBoxItem);
     }
 
     [TestMethod]
     public void SelectedItemTemplate_FallsBackToItemTemplate()
     {
-        var itemCounter = new CountingTemplate();
-        var selectedCounter = new CountingTemplate();
+        var itemTemplate = new CountingTemplate().Create();
+        var selectedTemplate = new CountingTemplate().Create();
         var comboBox = CreateComboBox();
 
-        comboBox.ItemTemplate = itemCounter.Create();
+        comboBox.ItemTemplate = itemTemplate;
         comboBox.SelectedIndex = 0;
-        Assert.AreEqual(1, itemCounter.Builds, "with no SelectedItemTemplate the header is built from ItemTemplate");
-        Assert.HasCount(1, VisitedChildren(comboBox));
+        Assert.AreSame(itemTemplate, comboBox.SelectionBoxItemTemplate, "with no SelectedItemTemplate the header uses ItemTemplate");
+        Assert.AreEqual("Alpha", comboBox.SelectionBoxItem, "a template presents the item itself");
 
-        comboBox.SelectedItemTemplate = selectedCounter.Create();
-        Assert.AreEqual(1, selectedCounter.Builds, "setting SelectedItemTemplate replaces the fallback view");
-        Assert.AreEqual(1, itemCounter.Unbinds, "the fallback view is unbound when it is replaced");
-        Assert.HasCount(1, VisitedChildren(comboBox), "only one header view is hosted at a time");
+        comboBox.SelectedItemTemplate = selectedTemplate;
+        Assert.AreSame(selectedTemplate, comboBox.SelectionBoxItemTemplate, "SelectedItemTemplate takes over from ItemTemplate");
     }
 
     [TestMethod]
@@ -127,35 +138,55 @@ public sealed class ComboBoxSelectedItemTemplateTests
             return;
         }
 
-        var window = HeadlessWindow.Create();
-        var comboBox = CreateComboBox();
+        var (comboBox, window) = CreateInWindow();
         comboBox.SelectedItemTemplate = new CountingTemplate().Create(() => new Button().Content("inside"));
         comboBox.SelectedIndex = 0;
-
-        window.Content = new StackPanel().Children(comboBox);
         window.PerformLayout();
 
-        var probe = new Point(comboBox.Bounds.X + 4, comboBox.Bounds.Y + comboBox.Bounds.Height / 2);
-        Assert.AreSame(comboBox, comboBox.HitTest(probe), "a click on the presented item must reach the ComboBox, not the view");
+        var probe = new Point(comboBox.Bounds.X + 12, comboBox.Bounds.Y + comboBox.Bounds.Height / 2);
+        var hit = comboBox.HitTest(probe);
+        Assert.IsFalse(hit is Button, "a click on the presented item must not reach the view");
+        Assert.IsTrue(hit == comboBox || (hit != null && IsInside(hit, comboBox)), "a click on the presented item must reach the ComboBox");
+    }
+
+    private static bool IsInside(Element element, Element ancestor)
+    {
+        for (var current = element.Parent; current != null; current = current.Parent)
+        {
+            if (ReferenceEquals(current, ancestor))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     [TestMethod]
     public void ReplacingItemsSource_RebindsHeaderView()
     {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("GDI backend is Windows-only.");
+            return;
+        }
+
         var counter = new CountingTemplate();
-        var comboBox = CreateComboBox();
+        var (comboBox, window) = CreateInWindow();
         comboBox.SelectedItemTemplate = counter.Create();
         comboBox.SelectedIndex = 1;
+        window.PerformLayout();
         Assert.AreEqual("Beta", counter.LastItem);
 
         comboBox.ItemsSource = ItemsView.Create(new[] { "One", "Two", "Three" });
+        window.PerformLayout();
 
         Assert.AreEqual(1, counter.Builds, "a new source rebinds the view rather than rebuilding it");
         Assert.AreEqual("Two", counter.LastItem, "the same index in the new source is a different item");
     }
 
     [TestMethod]
-    public void ControlTemplate_SuppressesHeaderView()
+    public void AUserTemplateWithoutTheContentPartStillOpens()
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -165,29 +196,20 @@ public sealed class ComboBoxSelectedItemTemplateTests
 
         var window = HeadlessWindow.Create();
         var comboBox = CreateComboBox();
-        comboBox.SelectedItemTemplate = new CountingTemplate().Create();
         comboBox.SelectedIndex = 0;
-        comboBox.Template = new DelegateControlTemplate<ComboBox>(static (_, _) => new Border { Width = 150, Height = 60 });
+        comboBox.Template = new DelegateControlTemplate<ComboBox>(static (_, ctx) =>
+        {
+            var popup = new Popup { Content = new Border() };
+            ctx.Register(PopupOwnerBase.PART_POPUP, popup);
+            return new Grid { Width = 150, Height = 60 }.Children(popup);
+        });
 
         window.Content = new StackPanel().Children(comboBox);
         window.PerformLayout();
+        comboBox.IsDropDownOpen = true;
+        window.PerformLayout();
 
-        var children = VisitedChildren(comboBox);
-        Assert.HasCount(1, children);
-        Assert.AreSame(comboBox.TemplateVisualRoot, children[0], "under a control template only the template root is hosted");
-    }
-
-    [TestMethod]
-    public void Dispose_UnbindsHeaderView()
-    {
-        var counter = new CountingTemplate();
-        var comboBox = CreateComboBox();
-        comboBox.SelectedItemTemplate = counter.Create();
-        comboBox.SelectedIndex = 0;
-
-        comboBox.Dispose();
-
-        Assert.AreEqual(1, counter.Unbinds);
-        Assert.IsEmpty(VisitedChildren(comboBox));
+        Assert.AreEqual(1, window.OpenPopupCount, "the popup part opens without a content part");
+        Assert.AreEqual("Alpha", comboBox.SelectionBoxItem);
     }
 }

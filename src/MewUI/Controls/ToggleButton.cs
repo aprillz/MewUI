@@ -21,7 +21,7 @@ public partial class ToggleButton : ToggleBase
 
     protected override Size MeasureContent(Size availableSize)
     {
-        if (HasTemplateInstance || EffectiveContent != null)
+        if (IsTemplateApplied || EffectiveContent != null)
         {
             return base.MeasureContent(availableSize);
         }
@@ -33,7 +33,7 @@ public partial class ToggleButton : ToggleBase
     protected override void OnRender(IGraphicsContext context)
     {
         // A template owns the control's entire visuals; the built-in chrome would double-render.
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return;
         }

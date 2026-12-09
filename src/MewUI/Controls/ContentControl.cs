@@ -43,7 +43,7 @@ public class ContentControl : Control
     /// </summary>
     public Element? EffectiveContent => GetValue(EffectiveContentProperty);
 
-    private protected override MewProperty<Element?>? DefaultContentSource => EffectiveContentProperty;
+    protected override MewProperty<Element?>? DefaultContentSource => EffectiveContentProperty;
 
     /// <summary>
     /// Chooses the element to display. The default is <see cref="Content"/>; override to supply a
@@ -86,7 +86,7 @@ public class ContentControl : Control
 
         SetValue(EffectiveContentPropertyKey, next);
 
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             RefreshTemplatePresenters(EffectiveContentProperty);
         }
@@ -162,9 +162,9 @@ public class ContentControl : Control
         }
     }
 
-    private protected override void OnTemplateInstanceAttached()
+    private protected override void ReleaseSlotVisuals()
     {
-        base.OnTemplateInstanceAttached();
+        base.ReleaseSlotVisuals();
 
         // Release the compat visual link when no presenter took the content over;
         // the logical child stays owned without a visual position (invariant).
@@ -175,9 +175,9 @@ public class ContentControl : Control
         }
     }
 
-    private protected override void OnTemplateInstanceDetached()
+    private protected override void RestoreSlotVisuals()
     {
-        base.OnTemplateInstanceDetached();
+        base.RestoreSlotVisuals();
 
         // Back on the non-template path: the control hosts its content visually again.
         var displayed = EffectiveContent;
@@ -189,7 +189,7 @@ public class ContentControl : Control
 
     protected override Size MeasureContent(Size availableSize)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return base.MeasureContent(availableSize);
         }
@@ -211,7 +211,7 @@ public class ContentControl : Control
 
     protected override void ArrangeContent(Rect bounds)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             base.ArrangeContent(bounds);
             return;

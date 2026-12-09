@@ -128,6 +128,34 @@ internal sealed class BusyIndicatorSession : IBusyIndicator
 /// </summary>
 internal sealed class BusyIndicatorPresenter : Control, IVisualTreeHost
 {
+    private const string SURFACE_STYLE = "busy-indicator-surface";
+
+    // Without a static constructor the type is beforefieldinit, and nothing reads the fields below,
+    // so the registrations can still be pending when the presenter resolves its styles.
+    static BusyIndicatorPresenter() { }
+
+    private static readonly bool _defaultStyleRegistered =
+        DefaultStyles.Register<BusyIndicatorPresenter>(static () => new Style(typeof(BusyIndicatorPresenter))
+        {
+            Setters =
+            [
+                Setter.Create(BackgroundProperty, theme => ThemeColors.BusyScrim(theme)),
+
+                // The overlay paints its own background, so the text on it takes the matching theme color.
+                Setter.Create(ForegroundProperty, theme => theme.Palette.WindowText),
+            ],
+        });
+
+    private static readonly bool _surfaceStyleRegistered =
+        FrameworkNamedStyles.Register(SURFACE_STYLE, static () => new Style(typeof(Control))
+        {
+            Setters =
+            [
+                Setter.Create(BackgroundProperty, theme => theme.Palette.ControlBackground),
+                Setter.Create(CornerRadiusProperty, theme => theme.Metrics.ControlCornerRadius),
+            ],
+        });
+
     private const int FadeDurationMs = 250;
 
     private readonly ProgressIndicator _ring;
@@ -191,12 +219,12 @@ internal sealed class BusyIndicatorPresenter : Control, IVisualTreeHost
 
         _messageLabel = new Label
         {
+            StyleName = SURFACE_STYLE,
             HorizontalAlignment = HorizontalAlignment.Center,
             Padding = new Thickness(8, 4),
             Margin = new Thickness(0, 8, 0, 0),
             IsVisible = message != null,
         };
-        _messageLabel.WithTheme((t, c) => c.Background = t.Palette.ControlBackground);
 
         if (message != null)
         {
@@ -279,15 +307,11 @@ internal sealed class BusyIndicatorPresenter : Control, IVisualTreeHost
             // Border wraps abort message area
             _abortArea = new Border
             {
+                StyleName = SURFACE_STYLE,
                 Child = _abortingLabel,
                 Padding = new(8, 4),
                 HorizontalAlignment = HorizontalAlignment.Center
             };
-            _abortArea.WithTheme((t, c) =>
-            {
-                c.Background = t.Palette.ControlBackground;
-                c.CornerRadius = t.Metrics.ControlCornerRadius;
-            });
 
             // Container that switches between the three states
             _abortPanel = new StackPanel
@@ -316,8 +340,6 @@ internal sealed class BusyIndicatorPresenter : Control, IVisualTreeHost
         _child.Parent = this;
         IsHitTestVisible = true; // block input to controls behind the overlay
 
-        // The overlay paints its own background, so the text on it takes the matching theme color.
-        this.WithTheme((t, c) => c.Foreground = t.Palette.WindowText);
 
         // Nothing shows until the fade starts.
         Opacity = 0;
@@ -354,15 +376,6 @@ internal sealed class BusyIndicatorPresenter : Control, IVisualTreeHost
         };
         _fadeClock.CompletedCallback = onCompleted;
         _fadeClock.Start();
-    }
-
-    protected override void OnRender(IGraphicsContext context)
-    {
-        // Dim the entire window with a semi-transparent background
-        var bg = Theme.Palette.ControlBackground;
-        context.FillRectangle(Bounds, Color.FromArgb(Theme.IsDark ? (byte)192 : (byte)160, bg.R, bg.G, bg.B)); // ~75% opacity
-
-        base.OnRender(context);
     }
 
     protected override Size MeasureContent(Size availableSize)

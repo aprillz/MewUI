@@ -105,16 +105,29 @@ public partial class CheckBox : CommandSourceControl
 
     private const double BoxSize = 14;
     private const double Spacing = 6;
+    private const double MarkStrokeThickness = 2;
+
+    // Half the side of the square the mark is drawn in.
+    private const double MarkSize = (BoxSize - 6) / 2;
+
+    // Whole device pixels, each rounded on its own as layout rounds a size and a margin, so the
+    // indicator keeps one size wherever it lands and a template of the same lengths draws the same pixels.
+    private double RoundLength(double value)
+    {
+        double scale = LayoutRoundingScale;
+        return scale > 0 ? LayoutRounding.RoundToPixel(value, scale) : value;
+    }
 
     protected override Size MeasureContent(Size availableSize)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return base.MeasureContent(availableSize);
         }
 
-        double width = BoxSize + Spacing;
-        double height = BoxSize;
+        double boxSize = RoundLength(BoxSize);
+        double width = boxSize + RoundLength(Spacing);
+        double height = boxSize;
 
         var displayed = EffectiveContent;
         if (displayed != null)
@@ -132,7 +145,7 @@ public partial class CheckBox : CommandSourceControl
 
     protected override void ArrangeContent(Rect bounds)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             base.ArrangeContent(bounds);
             return;
@@ -145,10 +158,11 @@ public partial class CheckBox : CommandSourceControl
         }
 
         var contentBounds = bounds.Deflate(Padding);
+        double indicatorWidth = RoundLength(BoxSize) + RoundLength(Spacing);
         var textBounds = new Rect(
-            contentBounds.X + BoxSize + Spacing,
+            contentBounds.X + indicatorWidth,
             contentBounds.Y,
-            Math.Max(0, contentBounds.Width - BoxSize - Spacing),
+            Math.Max(0, contentBounds.Width - indicatorWidth),
             contentBounds.Height);
         displayed.Arrange(textBounds);
     }
@@ -163,7 +177,7 @@ public partial class CheckBox : CommandSourceControl
     protected override void OnRender(IGraphicsContext context)
     {
         // A template owns the control's entire visuals; the built-in box would double-render.
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return;
         }
@@ -172,8 +186,10 @@ public partial class CheckBox : CommandSourceControl
         var contentBounds = bounds.Deflate(Padding);
         var state = CurrentVisualState;
 
-        double boxY = contentBounds.Y + (contentBounds.Height - BoxSize) / 2;
-        var boxRect = new Rect(contentBounds.X, boxY, BoxSize, BoxSize);
+        double boxSize = RoundLength(BoxSize);
+        double boxY = contentBounds.Y + (contentBounds.Height - boxSize) / 2;
+        // On whole pixels, where the box is drawn, so the mark sits at the centre of what is drawn.
+        var boxRect = GetSnappedBorderBounds(new Rect(contentBounds.X, boxY, boxSize, boxSize));
 
         var fill = GetValue(BackgroundProperty);
         var radius = Math.Max(0, CornerRadius * 0.5);
@@ -185,16 +201,21 @@ public partial class CheckBox : CommandSourceControl
 
         if (IsChecked == true)
         {
-            var center = new Point(boxRect.X + boxRect.Width / 2, boxRect.Y + boxRect.Height / 2);
-            double glyphSize = (BoxSize - 6) / 2;
-            Glyph.Draw(context, center, glyphSize, markColor, GlyphKind.CheckMark, 2);
+            Glyph.Draw(context, GetMarkCenter(boxRect), MarkSize, markColor, GlyphKind.CheckMark, MarkStrokeThickness);
         }
         else if (IsChecked == null)
         {
-            var center = new Point(boxRect.X + boxRect.Width / 2, boxRect.Y + boxRect.Height / 2);
-            double glyphSize = (BoxSize - 6) / 2;
-            Glyph.Draw(context, center, glyphSize, markColor, GlyphKind.IndeterminateMark, 2);
+            Glyph.Draw(context, GetMarkCenter(boxRect), MarkSize, markColor, GlyphKind.IndeterminateMark, MarkStrokeThickness);
         }
+    }
+
+    private Point GetMarkCenter(Rect boxRect)
+    {
+        // The mark's own square, placed the way layout would centre an element of that size in the box.
+        double extent = RoundLength(MarkSize * 2);
+        double offset = RoundLength((boxRect.Width - extent) / 2);
+        var markRect = new Rect(boxRect.X + offset, boxRect.Y + offset, extent, extent);
+        return Glyph.SnapCenter(markRect, MarkStrokeThickness, GetDpi() / 96.0);
     }
 
     protected override void OnMouseDown(MouseEventArgs e)

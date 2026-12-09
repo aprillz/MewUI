@@ -3,7 +3,7 @@ using Aprillz.MewUI.Controls;
 namespace Aprillz.MewUI;
 
 /// <summary>
-/// Provides the names of the built-in styles that <see cref="Control.StyleName"/> can reference.
+/// Provides the names of the built-in styles that <see cref="FrameworkElement.StyleName"/> can reference.
 /// </summary>
 /// <remarks>
 /// These styles are registered in the application-level <see cref="StyleSheet"/> automatically.
@@ -93,6 +93,26 @@ public static class BuiltInStyles
         }
     }
 
+    /// <summary>Gets the style name of a button in a <see cref="ButtonGroup"/>.</summary>
+    public static string ButtonGroupButton
+    {
+        get
+        {
+            FrameworkNamedStyles.Register(ButtonGroup.BUTTON_STYLE_NAME, DefaultStyles.CreateButtonGroupButtonStyle);
+            return ButtonGroup.BUTTON_STYLE_NAME;
+        }
+    }
+
+    /// <summary>Gets the style name of a toggle button in a <see cref="ButtonGroup"/>.</summary>
+    public static string ButtonGroupToggleButton
+    {
+        get
+        {
+            FrameworkNamedStyles.Register(ButtonGroup.TOGGLE_BUTTON_STYLE_NAME, DefaultStyles.CreateButtonGroupToggleButtonStyle);
+            return ButtonGroup.TOGGLE_BUTTON_STYLE_NAME;
+        }
+    }
+
     private static readonly (string Name, Func<Style> Factory)[] _all =
     [
         ("flat-button", CreateFlatButtonStyle),
@@ -103,6 +123,8 @@ public static class BuiltInStyles
         ("toolbar-button", DefaultStyles.CreateToolBarButtonStyle),
         ("toolbar-toggle-button", DefaultStyles.CreateToolBarToggleButtonStyle),
         ("toolbar-label", DefaultStyles.CreateToolBarLabelStyle),
+        (ButtonGroup.BUTTON_STYLE_NAME, DefaultStyles.CreateButtonGroupButtonStyle),
+        (ButtonGroup.TOGGLE_BUTTON_STYLE_NAME, DefaultStyles.CreateButtonGroupToggleButtonStyle),
     ];
 
     internal static void Register(StyleSheet sheet)
@@ -125,7 +147,7 @@ public static class BuiltInStyles
             ],
             setters:
             [
-                Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonHoverBackground.WithAlpha(0)),
+                Setter.Create(Control.BackgroundProperty, t => ThemeColors.TransparentHoverBackground(t)),
                 Setter.Create(Control.BorderThicknessProperty, 0.0),
             ],
             triggers:
@@ -135,7 +157,7 @@ public static class BuiltInStyles
                     Match = VisualStateFlags.Hot,
                     Setters =
                     [
-                        Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonHoverBackground.WithAlpha(128)),
+                        Setter.Create(Control.BackgroundProperty, t => ThemeColors.FlatHotBackground(t)),
                     ],
                 },
                 // Keyboard focus: a flat button has no chrome, so an accent-tinted face is its focus signal.
@@ -144,7 +166,7 @@ public static class BuiltInStyles
                     Match = VisualStateFlags.FocusVisible,
                     Setters =
                     [
-                        Setter.Create(Control.BackgroundProperty, t => t.Palette.Accent.WithAlpha(56)),
+                        Setter.Create(Control.BackgroundProperty, t => ThemeColors.FlatFocusBackground(t)),
                     ],
                 },
                 new StateTrigger
@@ -152,7 +174,7 @@ public static class BuiltInStyles
                     Match = VisualStateFlags.FocusVisible | VisualStateFlags.Hot,
                     Setters =
                     [
-                        Setter.Create(Control.BackgroundProperty, t => t.Palette.Accent.WithAlpha(88)),
+                        Setter.Create(Control.BackgroundProperty, t => ThemeColors.FlatFocusHotBackground(t)),
                     ],
                 },
                 new StateTrigger
@@ -169,7 +191,7 @@ public static class BuiltInStyles
                     Exclude = VisualStateFlags.Enabled,
                     Setters =
                     [
-                        Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonDisabledBackground.WithAlpha(128)),
+                        Setter.Create(Control.BackgroundProperty, t => ThemeColors.FlatDisabledBackground(t)),
                         Setter.Create(TextElement.ForegroundProperty, t => t.Palette.DisabledText),
                     ],
                 },
@@ -184,8 +206,9 @@ public static class BuiltInStyles
         return Style.DeriveFromRegisteredDefault(typeof(ListBox),
             setters:
             [
-                Setter.Create(Control.BorderBrushProperty, t => t.Palette.ControlBorder.Lerp(t.Palette.Accent, 0.5)),
-            ]);
+                Setter.Create(Control.BorderBrushProperty, t => ThemeColors.AccentTintedBorder(t)),
+            ],
+            triggers: [DefaultStyles.CreateMaterialTintTrigger(t => t.Palette.ControlBackground)]);
     }
 
     internal static Style CreateDatePickerPopupStyle()
@@ -195,8 +218,9 @@ public static class BuiltInStyles
         return Style.DeriveFromRegisteredDefault(typeof(Calendar),
             setters:
             [
-                Setter.Create(Control.BorderBrushProperty, t => t.Palette.ControlBorder.Lerp(t.Palette.Accent, 0.5)),
-            ]);
+                Setter.Create(Control.BorderBrushProperty, t => ThemeColors.AccentTintedBorder(t)),
+            ],
+            triggers: [DefaultStyles.CreateMaterialTintTrigger(t => t.Palette.ControlBackground)]);
     }
 
     internal static Style CreateAccentSplitButtonStyle()
@@ -216,66 +240,14 @@ public static class BuiltInStyles
                 Setter.Create(TextElement.ForegroundProperty, t => t.Palette.AccentText),
                 Setter.Create(Control.BorderThicknessProperty, 0.0),
 
-                // The template carries the face look: the two faces are controls of their own, and this is
-                // how a chrome color reaches them without a style key anyone else could take.
-                Setter.Create(
-                    Control.TemplateProperty,
-                    (ControlTemplate?)SplitButtonTemplate.WithFaceStyle(
-                        CreateAccentSplitFaceStyle(),
-                        static t => t.AccentText.WithAlpha(64))),
+                // The two faces are controls of their own; naming them is how the chrome color reaches their
+                // hover and press, which their own style keeps within the accent.
+                Setter.ForTarget(SplitButton.PART_PRIMARY_BUTTON, DropDownFaceButton.IsOnAccentProperty, true),
+                Setter.ForTarget(SplitButton.PART_DROP_DOWN_BUTTON, DropDownFaceButton.IsOnAccentProperty, true),
+                Setter.ForTarget(SplitButton.NAME_SEPARATOR, Control.BackgroundProperty, t => ThemeColors.AccentSplitLine(t)),
             ],
             triggers:
             [
-                new StateTrigger
-                {
-                    Match = VisualStateFlags.None,
-                    Exclude = VisualStateFlags.Enabled,
-                    Setters =
-                    [
-                        Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonDisabledBackground),
-                        Setter.Create(TextElement.ForegroundProperty, t => t.Palette.DisabledText),
-                    ],
-                },
-            ]);
-    }
-
-    internal static Style CreateAccentSplitFaceStyle()
-    {
-        DefaultStyles.EnsureRegistered<Control>(DefaultStyles.CreateControlBaseStyle);
-        DefaultStyles.EnsureRegistered<Button>(DefaultStyles.CreateButtonStyle);
-        return Style.DeriveFromRegisteredDefault(typeof(Button),
-            transitions: [Transition.Create(Control.BackgroundProperty)],
-            setters:
-            [
-                // The hover hue at zero alpha rather than Color.Transparent, which is white and would
-                // flash bright over the accent on the way in and out.
-                Setter.Create(Control.BackgroundProperty,
-                    t => t.Palette.Accent.Lerp(t.Palette.WindowBackground, 0.15).WithAlpha(0)),
-                Setter.Create(TextElement.ForegroundProperty, t => t.Palette.AccentText),
-                Setter.Create(Control.BorderThicknessProperty, 0.0),
-            ],
-            triggers:
-            [
-                // Only the hovered half reacts, and it reacts within the accent rather than reverting to
-                // the button face the default drop-down face would paint.
-                new StateTrigger
-                {
-                    Match = VisualStateFlags.Hot,
-                    Setters =
-                    [
-                        Setter.Create(Control.BackgroundProperty,
-                            t => t.Palette.Accent.Lerp(t.Palette.WindowBackground, 0.15)),
-                    ],
-                },
-                new StateTrigger
-                {
-                    Match = VisualStateFlags.Pressed,
-                    Setters =
-                    [
-                        Setter.Create(Control.BackgroundProperty,
-                            t => t.Palette.Accent.Lerp(t.Palette.WindowBackground, 0.25)),
-                    ],
-                },
                 new StateTrigger
                 {
                     Match = VisualStateFlags.None,
@@ -312,7 +284,7 @@ public static class BuiltInStyles
                     Match = VisualStateFlags.Hot,
                     Setters =
                     [
-                        Setter.Create(Control.BackgroundProperty, t => t.Palette.Accent.Lerp(t.Palette.WindowBackground, 0.15)),
+                        Setter.Create(Control.BackgroundProperty, t => ThemeColors.AccentHotBackground(t)),
                     ],
                 },
                 new StateTrigger
@@ -320,7 +292,7 @@ public static class BuiltInStyles
                     Match = VisualStateFlags.Pressed,
                     Setters =
                     [
-                        Setter.Create(Control.BackgroundProperty, t => t.Palette.Accent.Lerp(t.Palette.WindowBackground, 0.25)),
+                        Setter.Create(Control.BackgroundProperty, t => ThemeColors.AccentPressedBackground(t)),
                     ],
                 },
                 new StateTrigger

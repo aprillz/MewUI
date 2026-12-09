@@ -20,7 +20,14 @@ internal static class TextViewLayerVisuals
         var visuals = new TextViewLayerVisual[anchors.Length];
         for (int index = 0; index < anchors.Length; index++)
         {
-            visuals[index] = new TextViewLayerVisual(host, anchors[index]) { Parent = host };
+            var visual = new TextViewLayerVisual(host, anchors[index]);
+            if (host is FrameworkElement owner)
+            {
+                FrameworkElement.RecordTemplatedParent(visual, owner);
+            }
+
+            visual.Parent = host;
+            visuals[index] = visual;
         }
 
         return visuals;

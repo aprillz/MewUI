@@ -6,47 +6,45 @@ namespace Aprillz.MewUI.Controls;
 /// <summary>
 /// Tab header presenter used by <see cref="TabControl"/> to render and interact with individual tab headers.
 /// </summary>
-internal sealed partial class TabHeaderButton : ContentControl
+public sealed partial class TabHeaderButton : ContentControl
 {
     static TabHeaderButton() { }
 
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<TabHeaderButton>(DefaultStyles.CreateTabHeaderButtonStyle);
 
-    private TabPlacement _placement;
-
-    public static readonly MewProperty<bool> IsSelectedProperty =
-        MewProperty<bool>.Register<TabHeaderButton>(nameof(IsSelected), false,
+    private static readonly MewPropertyKey<bool> IsSelectedPropertyKey =
+        MewProperty<bool>.RegisterReadOnly<TabHeaderButton>(nameof(IsSelected), false,
             MewPropertyOptions.AffectsRender | MewPropertyOptions.AffectsVisualState,
             static (self, _, _) => self.OnIsSelectedChanged());
 
+    /// <summary>Identifies <see cref="IsSelected"/>, for a style condition.</summary>
+    public static readonly MewProperty<bool> IsSelectedProperty = IsSelectedPropertyKey.Property;
+
+    private static readonly MewPropertyKey<TabPlacement> PlacementPropertyKey =
+        MewProperty<TabPlacement>.RegisterReadOnly<TabHeaderButton>(nameof(Placement), TabPlacement.Top,
+            MewPropertyOptions.AffectsRender);
+
+    /// <summary>Identifies <see cref="Placement"/>, for a style condition.</summary>
+    public static readonly MewProperty<TabPlacement> PlacementProperty = PlacementPropertyKey.Property;
+
     private void OnIsSelectedChanged() => RefreshVisualState();
 
-    /// <summary>Gets or sets the tab index this header represents.</summary>
-    public int Index { get; set; }
+    /// <summary>Gets the index of the tab this header stands for.</summary>
+    public int Index { get; internal set; }
 
-    /// <summary>
-    /// Gets or sets whether this tab is currently selected.
-    /// </summary>
+    /// <summary>Gets whether the tab this header stands for is the selected one.</summary>
     public bool IsSelected
     {
         get => GetValue(IsSelectedProperty);
-        set => SetValue(IsSelectedProperty, value);
+        internal set => SetValue(IsSelectedPropertyKey, value);
     }
 
-    internal TabPlacement Placement
+    /// <summary>Gets the side of the tab control the header row sits on.</summary>
+    public TabPlacement Placement
     {
-        get => _placement;
-        set
-        {
-            if (_placement == value)
-            {
-                return;
-            }
-
-            _placement = value;
-            InvalidateVisual();
-        }
+        get => GetValue(PlacementProperty);
+        internal set => SetValue(PlacementPropertyKey, value);
     }
 
     /// <summary>
@@ -57,7 +55,7 @@ internal sealed partial class TabHeaderButton : ContentControl
 
     private readonly PressCaptureHelper _pressCapture;
 
-    public TabHeaderButton()
+    internal TabHeaderButton()
     {
         _pressCapture = new PressCaptureHelper(this, SetPressed);
     }
@@ -105,7 +103,7 @@ internal sealed partial class TabHeaderButton : ContentControl
     protected override void OnRender(IGraphicsContext context)
     {
         // A template owns the header's entire visuals; the placement-shaped chrome would double-render.
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return;
         }
@@ -139,7 +137,7 @@ internal sealed partial class TabHeaderButton : ContentControl
     {
         base.ArrangeContent(bounds);
 
-        if (HasTemplateInstance || Content == null)
+        if (IsTemplateApplied || Content == null)
         {
             return;
         }

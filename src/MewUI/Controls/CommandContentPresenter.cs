@@ -36,7 +36,7 @@ internal sealed class CommandContentPresenter : StackPanel
 
         if (showText && presentation.AccessText is string accessText)
         {
-            Add(new AccessText
+            Add(Owned(new AccessText
             {
                 RawText = accessText,
                 IsHitTestVisible = false,
@@ -45,7 +45,7 @@ internal sealed class CommandContentPresenter : StackPanel
                 VerticalAlignment = VerticalAlignment.Center,
                 TextAlignment = TextAlignment.Center,
                 VerticalTextAlignment = TextAlignment.Center,
-            });
+            }, this));
         }
     }
 }

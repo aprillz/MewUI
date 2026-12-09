@@ -11,28 +11,47 @@ namespace Aprillz.MewUI.Controls;
 /// collapses/expands the inline pane between Expanded and Compact. In Minimal the top-bar hamburger opens
 /// the pane as an overlay flyout (item pick or outside click dismisses it).
 /// </summary>
+/// <remarks>
+/// Under a template the control sets the pane host's width and margin and the content host's margin, so
+/// the template overlaps the three parts at the top-left of one panel.
+/// </remarks>
+[TemplatePart(PART_PANE_HOST, typeof(Border), IsRequired = true)]
+[TemplatePart(PART_CONTENT_HOST, typeof(Border), IsRequired = true)]
+[TemplatePart(PART_PANE_TOGGLE, typeof(Button))]
 public sealed partial class NavigationView : Control, IVisualTreeHost
 {
+    /// <summary>Name of the required template part that holds the pane lists.</summary>
+    public const string PART_PANE_HOST = "PART_PaneHost";
+
+    /// <summary>Name of the required template part that holds the selected content.</summary>
+    public const string PART_CONTENT_HOST = "PART_ContentHost";
+
+    /// <summary>Name of the optional template part that opens and closes the pane.</summary>
+    public const string PART_PANE_TOGGLE = "PART_PaneToggle";
+
     static NavigationView() { }
 
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<NavigationView>(DefaultStyles.CreateNavigationViewStyle);
 
-    // One square slot size shared by the item height, the compact rail width, the Minimal top bar, and the
-    // toggle, so compact rows are square and the hamburger has an identical footprint across modes.
-    private const double CompactSlot = 40;
+    // One square slot shared by the item height, the toggle, and the compact rail inside its inset, so compact rows
+    // are square and the hamburger has an identical footprint across modes.
+    internal const double CompactSlot = 40;
     private const double ToggleSize = CompactSlot;
     // Below this available width the pane collapses to Minimal (overlay); above it the toggle chooses
     // between Expanded and Compact.
     private const double MinimalThreshold = 1000;
-    // Top bar reserved in Minimal for the hamburger, so content sits below it (no left rail).
-    private const double MinimalBarHeight = CompactSlot;
 
     private readonly NavigationList _pane;
     private readonly NavigationList _footerPane;
     private readonly ContentControl _contentHost;
     private readonly Border _paneHost;
+    private readonly PaneShadow _paneShadow;
     private readonly Button _paneToggle;
+    private readonly DockPanel _paneLayout;
+    private Border? _paneHostPart;
+    private Border? _contentHostPart;
+    private Button? _paneTogglePart;
     private readonly Dictionary<object, Element?> _contentCache = new();
     private Func<object?, Element?>? _contentSelector;
     private Func<object?, Element?>? _footerContentSelector;
@@ -45,6 +64,8 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
     private bool _inlineOpenPreference = true;
     private Rect _paneRect;
     private Rect _contentRect;
+    // The material behind the default pane: the window's popup material while the pane overlays the content, else none.
+    private SystemBackdrop _paneMaterial;
 
     // Animated inline pane width, tweened on Expanded <-> Compact transitions.
     private double _inlineWidth = double.NaN;
@@ -59,11 +80,13 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
     private AnimationClock? _overlayClock;
 
     public static readonly MewProperty<double> PaneWidthProperty =
-        MewProperty<double>.Register<NavigationView>(nameof(PaneWidth), 220.0, MewPropertyOptions.AffectsLayout);
+        MewProperty<double>.Register<NavigationView>(nameof(PaneWidth), 220.0, MewPropertyOptions.AffectsLayout,
+            static (self, _, _) => self.OnInlineTargetWidthChanged());
 
     // Matches the item height so a compact row is square.
     public static readonly MewProperty<double> CompactPaneWidthProperty =
-        MewProperty<double>.Register<NavigationView>(nameof(CompactPaneWidth), CompactSlot, MewPropertyOptions.AffectsLayout);
+        MewProperty<double>.Register<NavigationView>(nameof(CompactPaneWidth), CompactSlot, MewPropertyOptions.AffectsLayout,
+            static (self, _, _) => self.OnInlineTargetWidthChanged());
 
     public static readonly MewProperty<PaneDisplayMode> PaneDisplayModeProperty =
         MewProperty<PaneDisplayMode>.Register<NavigationView>(nameof(PaneDisplayMode), PaneDisplayMode.Auto,
@@ -75,32 +98,104 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
 
     public static readonly MewProperty<bool> IsPaneToggleButtonVisibleProperty =
         MewProperty<bool>.Register<NavigationView>(nameof(IsPaneToggleButtonVisible), true,
-            MewPropertyOptions.AffectsLayout, static (self, _, newValue) => self._paneToggle.IsVisible = newValue);
+            MewPropertyOptions.AffectsLayout, static (self, _, _) => self.SyncToggleVisibility());
 
     private static readonly string _itemStyleName = NavigationList.RegisterItemStyle("navigation-view-item", static _ => CompactSlot);
+    private static readonly string _paneListStyleName = RegisterPaneListStyle("navigation-view-pane-list");
+    private static readonly string _inlinePaneStyleName = RegisterPaneStyle("navigation-view-pane", overlay: false, onMaterial: false);
+    private static readonly string _overlayPaneStyleName = RegisterPaneStyle("navigation-view-pane-overlay", overlay: true, onMaterial: false);
+    private static readonly string _materialPaneStyleName = RegisterPaneStyle("navigation-view-pane-material", overlay: true, onMaterial: true);
 
     public NavigationView()
     {
-        _pane = new NavigationList { BorderThickness = 0, Background = Color.Transparent, ItemContainerStyleName = _itemStyleName };
+        _pane = new NavigationList { StyleName = _paneListStyleName, ItemContainerStyleName = _itemStyleName };
         _pane.SelectionChanged += OnMainSelectionChanged;
 
-        _footerPane = new NavigationList { BorderThickness = 0, Background = Color.Transparent, ItemContainerStyleName = _itemStyleName };
+        _footerPane = new NavigationList { StyleName = _paneListStyleName, ItemContainerStyleName = _itemStyleName };
         _footerPane.SelectionChanged += OnFooterSelectionChanged;
 
         // The hamburger is a standalone element pinned to the top-left in every mode, so the pane can slide
         // (Minimal overlay) or resize (Expanded/Compact) underneath it without the toggle ever moving.
         _paneToggle = MakeToggle();
+        RecordTemplatedParent(_paneToggle, this);
         _paneToggle.Parent = this;
 
         // Pane: scrolling main list fills, footer list pinned at the bottom; a top inset clears the toggle.
-        var paneLayout = new DockPanel();
-        paneLayout.Children(_footerPane.DockBottom(), _pane);
-        _paneHost = new Border { Child = paneLayout, Padding = new Thickness(0, CompactSlot, 0, 0) };
-        _paneHost.WithTheme((t, b) => b.Background = t.Palette.ContainerBackground);
+        _paneShadow = new PaneShadow { IsHitTestVisible = false };
+        RecordTemplatedParent(_paneShadow, this);
+        _paneShadow.Parent = this;
+
+        _paneLayout = new DockPanel();
+        _paneLayout.Children(_footerPane.DockBottom(), _pane);
+        _paneHost = new Border { Child = _paneLayout, StyleName = _inlinePaneStyleName };
+        _paneHost.WithTheme((t, _) => ApplyPaneLook(t));
+        RecordTemplatedParent(_paneHost, this);
         _paneHost.Parent = this;
 
         _contentHost = new ContentControl { BorderThickness = 0 };
+        RecordTemplatedParent(_contentHost, this);
         _contentHost.Parent = this;
+    }
+
+    protected override void OnApplyTemplate()
+    {
+        base.OnApplyTemplate();
+
+        _paneHostPart = GetRequiredTemplateChild<Border>(PART_PANE_HOST);
+        _contentHostPart = GetRequiredTemplateChild<Border>(PART_CONTENT_HOST);
+        _paneTogglePart = GetTemplateChild<Button>(PART_PANE_TOGGLE);
+
+        _paneHost.Child = null;
+        _paneHostPart.Child = _paneLayout;
+        _contentHost.Parent = null;
+        _contentHostPart.Child = _contentHost;
+        if (_paneTogglePart != null)
+        {
+            _paneTogglePart.Click += OnToggle;
+        }
+
+        SyncToggleVisibility();
+    }
+
+    protected override void OnTemplateDetached()
+    {
+        base.OnTemplateDetached();
+        if (_paneHostPart == null || _contentHostPart == null)
+        {
+            return;
+        }
+
+        if (ReferenceEquals(_paneHostPart.Child, _paneLayout))
+        {
+            _paneHostPart.Child = null;
+        }
+
+        if (ReferenceEquals(_contentHostPart.Child, _contentHost))
+        {
+            _contentHostPart.Child = null;
+        }
+
+        if (_paneTogglePart != null)
+        {
+            _paneTogglePart.Click -= OnToggle;
+        }
+
+        _paneHostPart = null;
+        _contentHostPart = null;
+        _paneTogglePart = null;
+        _paneHost.Child = _paneLayout;
+        _contentHost.Parent = this;
+        InvalidateMeasure();
+    }
+
+    private void SyncToggleVisibility()
+    {
+        bool visible = IsPaneToggleButtonVisible;
+        _paneToggle.IsVisible = visible;
+        if (_paneTogglePart != null)
+        {
+            _paneTogglePart.IsVisible = visible;
+        }
     }
 
     private Button MakeToggle()
@@ -355,6 +450,13 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         return IsPaneOpen ? PaneWidth : CompactPaneWidth;
     }
 
+    private void OnInlineTargetWidthChanged()
+    {
+        // A new size is not a transition: the pane takes it at once, on the next measure.
+        _widthClock?.Stop();
+        _inlineWidth = double.NaN;
+    }
+
     // Tweens the inline width toward the current target (Expanded <-> Compact); snaps on first layout.
     private void AnimateInlineWidth()
     {
@@ -409,19 +511,24 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         clock.TickCallback = progress =>
         {
             _overlayProgress = _overlayFrom + (_overlayTo - _overlayFrom) * progress;
-            InvalidateArrange();
+            // Under a template the slide is the pane host's margin, which takes a measure.
+            if (_paneHostPart != null)
+            {
+                InvalidateMeasure();
+            }
+            else
+            {
+                InvalidateArrange();
+            }
+
             InvalidateVisual();
         };
         return clock;
     }
 
-    protected override Size MeasureContent(Size availableSize)
+    private void ResolveLayoutMode(double width)
     {
-        var borderInset = GetBorderVisualInset();
-        var border = borderInset > 0 ? new Thickness(borderInset) : Thickness.Zero;
-        var inner = availableSize.Deflate(border).Deflate(Padding);
-
-        var mode = ResolveMode(inner.Width);
+        var mode = ResolveMode(width);
         if (mode != _effectiveMode)
         {
             _effectiveMode = mode;
@@ -470,6 +577,119 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         {
             _inlineWidth = InlinePaneWidth();
         }
+    }
+
+    /// <summary>
+    /// Gives the default pane, while it overlays the content, the material the window's popups take, drawn from what
+    /// the content shows under it.
+    /// </summary>
+    internal void UpdatePaneMaterial()
+    {
+        var material = _effectiveMode == PaneDisplayMode.Overlay && FindVisualRoot() is Window window
+            ? window.DefaultPopupMaterial
+            : SystemBackdrop.None;
+        if (material == _paneMaterial)
+        {
+            return;
+        }
+
+        _paneMaterial = material;
+        _paneHost.BackdropFilter = PopupChrome.OverlayFilterFor(material);
+        ApplyPaneLook(Theme);
+    }
+
+    private void ApplyPaneLook(Theme theme)
+    {
+        // The look itself lives in the named styles, so a theme or a style sheet can restyle each placement.
+        if (_effectiveMode != PaneDisplayMode.Overlay)
+        {
+            _paneHost.StyleName = _inlinePaneStyleName;
+        }
+        else if (_paneMaterial == SystemBackdrop.None)
+        {
+            _paneHost.StyleName = _overlayPaneStyleName;
+        }
+        else
+        {
+            _paneHost.StyleName = _materialPaneStyleName;
+        }
+
+        _paneShadow.SetLook(theme.Metrics.ControlCornerRadius, Color.FromArgb(theme.IsDark ? (byte)128 : (byte)64, 0, 0, 0),
+            _paneMaterial != SystemBackdrop.None);
+    }
+
+    private static string RegisterPaneListStyle(string name)
+    {
+        // The lists lie on the pane's own surface, so they draw no chrome of their own.
+        FrameworkNamedStyles.Register(name, static () => Style.DeriveFromRegisteredDefault(typeof(NavigationList),
+            setters:
+            [
+                Setter.Create(BackgroundProperty, Color.Transparent),
+                Setter.Create(BorderThicknessProperty, 0.0),
+            ]));
+        return name;
+    }
+
+    private static string RegisterPaneStyle(string name, bool overlay, bool onMaterial)
+    {
+        FrameworkNamedStyles.Register(name, () =>
+        {
+            DefaultStyles.EnsureRegistered<Border>(DefaultStyles.CreateBorderStyle);
+            // The top inset clears the toggle; as a card the pane is rounded and outlined.
+            var setters = new List<SetterBase> { Setter.Create(PaddingProperty, new Thickness(0, CompactSlot, 0, 0)) };
+            if (overlay)
+            {
+                setters.Add(Setter.Create(CornerRadiusProperty, static theme => theme.Metrics.ControlCornerRadius));
+                setters.Add(Setter.Create(BorderThicknessProperty, static theme => theme.Metrics.ControlBorderThickness));
+                setters.Add(Setter.Create(BorderBrushProperty, static theme => ThemeColors.AccentTintedBorder(theme)));
+            }
+
+            if (onMaterial)
+            {
+                setters.Add(Setter.Create(BackgroundProperty, static theme => ThemeColors.MaterialTint(theme, theme.Palette.ContainerBackground)));
+                // Where the surface cannot be read the pane stays as solid as it is without a material.
+                setters.Add(Setter.Create<Brush?>(BackdropFallbackBrushProperty, static theme => theme.Palette.ContainerBackground));
+            }
+            else
+            {
+                setters.Add(Setter.Create(BackgroundProperty, static theme => theme.Palette.ContainerBackground));
+            }
+
+            return Style.DeriveFromRegisteredDefault(typeof(Border), setters: setters);
+        });
+        return name;
+    }
+
+    // Lays out the template's parts through their size and margin, the same geometry ArrangeContent produces.
+    private void PlaceParts(Border paneHost, Border contentHost, double width)
+    {
+        double inlinePane = double.IsPositiveInfinity(width) ? _inlineWidth : Math.Min(_inlineWidth, width);
+        bool minimal = _effectiveMode == PaneDisplayMode.Overlay;
+        double paneWidth = minimal ? PaneWidth : Math.Max(0, inlinePane);
+        double paneX = minimal ? -(1 - _overlayProgress) * PaneWidth : 0;
+        paneHost.Width = paneWidth;
+        paneHost.Margin = new Thickness(paneX, 0, 0, 0);
+        paneHost.IsHeldOutOfView = !IsPaneDrawn;
+        contentHost.Margin = new Thickness(minimal ? 0 : inlinePane, minimal ? MinimalBarHeight : 0, 0, 0);
+    }
+
+    protected override Size MeasureContent(Size availableSize)
+    {
+        if (_paneHostPart != null && _contentHostPart != null)
+        {
+            ResolveLayoutMode(availableSize.Width);
+            PlaceParts(_paneHostPart, _contentHostPart, availableSize.Width);
+            return base.MeasureContent(availableSize);
+        }
+
+        var borderInset = GetBorderVisualInset();
+        var border = borderInset > 0 ? new Thickness(borderInset) : Thickness.Zero;
+        var inner = availableSize.Deflate(border).Deflate(Padding);
+
+        ResolveLayoutMode(inner.Width);
+        UpdatePaneMaterial();
+        // The card look follows the placement, which only measure resolves.
+        ApplyPaneLook(Theme);
 
         double inlinePane = double.IsPositiveInfinity(inner.Width) ? _inlineWidth : Math.Min(_inlineWidth, inner.Width);
         bool minimal = _effectiveMode == PaneDisplayMode.Overlay;
@@ -481,7 +701,9 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         double contentHeight = double.IsPositiveInfinity(inner.Height) ? double.PositiveInfinity : Math.Max(0, inner.Height - topInset);
 
         _paneToggle.Measure(new Size(CompactSlot, CompactSlot));
-        _paneHost.Measure(new Size(minimal ? PaneWidth : Math.Max(0, inlinePane), inner.Height));
+        _paneHost.Measure(new Size(minimal ? PaneWidth : Math.Max(0, inlinePane),
+            minimal ? Math.Max(0, inner.Height - SlotInset.VerticalThickness) : inner.Height));
+        _paneShadow.Measure(Size.Empty);
         _contentHost.Measure(new Size(contentWidth, contentHeight));
 
         double desiredWidth = double.IsPositiveInfinity(inner.Width) ? inlinePane + _contentHost.DesiredSize.Width : inner.Width;
@@ -494,6 +716,15 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
 
     protected override void ArrangeContent(Rect bounds)
     {
+        if (_paneHostPart != null)
+        {
+            base.ArrangeContent(bounds);
+            _paneRect = _paneHostPart.Bounds;
+            _paneHostPart.IsHeldOutOfView = !IsPaneDrawn;
+            ReportModeChange();
+            return;
+        }
+
         var borderInset = GetBorderVisualInset();
         var border = borderInset > 0 ? new Thickness(borderInset) : Thickness.Zero;
         var inner = bounds.Deflate(border).Deflate(Padding);
@@ -506,18 +737,31 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
             Math.Max(0, inner.Width - leftInset), Math.Max(0, inner.Height - topInset));
         _contentHost.Arrange(_contentRect);
 
-        // Minimal slides the full-width pane in from the left (progress 0 = off-screen); others sit inline.
-        double paneWidth = minimal ? PaneWidth : inlinePane;
-        double paneX = minimal ? inner.X - (1 - _overlayProgress) * PaneWidth : inner.X;
-        _paneRect = new Rect(paneX, inner.Y, paneWidth, inner.Height);
+        // Minimal slides the card in from the left (progress 0 = off-screen) inset from the edges; others sit inline.
+        if (minimal)
+        {
+            var margin = SlotInset;
+            double paneX = inner.X + margin.Left - (1 - _overlayProgress) * (PaneWidth + margin.Left);
+            _paneRect = new Rect(paneX, inner.Y + margin.Top, PaneWidth, Math.Max(0, inner.Height - margin.VerticalThickness));
+        }
+        else
+        {
+            _paneRect = new Rect(inner.X, inner.Y, inlinePane, inner.Height);
+        }
 
         // A closed overlay keeps its off-screen place, so toggling does not re-lay out every row at zero size.
         _paneHost.Arrange(_paneRect);
         _paneHost.IsHeldOutOfView = !IsPaneDrawn;
+        _paneShadow.Arrange(minimal && IsPaneDrawn ? _paneRect.Inflate(PopupChrome.ShadowPadding) : Rect.Empty);
 
         // The hamburger stays pinned to the top-left in every mode.
-        _paneToggle.Arrange(new Rect(inner.X, inner.Y, CompactSlot, CompactSlot));
+        _paneToggle.Arrange(new Rect(inner.X + SlotInset.Left, inner.Y + SlotInset.Top, CompactSlot, CompactSlot));
 
+        ReportModeChange();
+    }
+
+    private void ReportModeChange()
+    {
         // Measure resolved a new placement. Report it only now that the pass is over, so a handler is
         // free to invalidate layout without re-entering the pass that produced the change.
         if (_effectiveModeChangedPending)
@@ -529,17 +773,31 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
 
     protected override void OnRender(IGraphicsContext context)
     {
+        // A template owns the chrome and the pane separator.
+        if (IsTemplateApplied)
+        {
+            return;
+        }
+
         var bounds = GetSnappedBorderBounds(Bounds);
         DrawBackgroundAndBorder(context, bounds, GetValue(BackgroundProperty), GetValue(BorderBrushProperty),
             BorderThickness, CornerRadius);
     }
+
+    // How far the toggle and the overlay card stand in from the edges, the same inset a list gives its rows, so the
+    // toggle lines up with the rail's rows.
+    private Thickness SlotInset => Theme.Metrics.ItemsContainerPadding;
+
+    // Top bar reserved in Minimal for the hamburger, so content sits below it (no left rail).
+    private double MinimalBarHeight => CompactSlot + SlotInset.VerticalThickness;
 
     /// <summary>Whether the pane is on screen: an inline pane, or the Minimal overlay while it is (partly) slid in.</summary>
     private bool IsPaneDrawn => _effectiveMode != PaneDisplayMode.Overlay || _overlayProgress > 0.001;
 
     protected override void OnRenderOverlay(IGraphicsContext context)
     {
-        if (IsPaneDrawn)
+        // The overlay card has its own outline.
+        if (!IsTemplateApplied && IsPaneDrawn && _effectiveMode != PaneDisplayMode.Overlay)
         {
             DrawPaneSeparator(context);
         }
@@ -552,7 +810,7 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
             return;
         }
         double x = _paneRect.Right;
-        context.DrawLine(new Point(x, _paneRect.Top), new Point(x, _paneRect.Bottom), Theme.Palette.ControlBorder, Theme.Metrics.ControlBorderThickness, true);
+        context.DrawLine(new Point(x, _paneRect.Top), new Point(x, _paneRect.Bottom), BorderBrush, Theme.Metrics.ControlBorderThickness, true);
     }
 
     protected override UIElement? OnHitTest(Point point)
@@ -560,6 +818,19 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         if (!IsVisible || !IsHitTestVisible || !IsEffectivelyEnabled)
         {
             return null;
+        }
+
+        if (_paneHostPart != null)
+        {
+            // An open overlay grabs its hits; anywhere else light-dismisses it (handled in OnMouseDown).
+            if (_effectiveMode == PaneDisplayMode.Overlay && IsPaneOpen)
+            {
+                return _paneTogglePart?.HitTest(point)
+                    ?? _paneHostPart.HitTest(point)
+                    ?? (Bounds.Contains(point) ? this : null);
+            }
+
+            return base.OnHitTest(point);
         }
 
         // The pinned hamburger is top-most in every mode.
@@ -597,7 +868,59 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
 
     /// <summary>Visits in drawing order: the pane lies over the content, and the pinned hamburger over both.</summary>
     bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor)
-        => visitor(_contentHost) && visitor(_paneHost) && visitor(_paneToggle);
+        => TemplateVisualRoot is Element root
+            ? visitor(root)
+            : visitor(_contentHost) && visitor(_paneShadow) && visitor(_paneHost) && visitor(_paneToggle);
+
+    /// <summary>The overlay card's drop shadow, drawn around the box it is arranged about and kept out of that box.</summary>
+    private sealed class PaneShadow : FrameworkElement
+    {
+        private double _radius;
+        private Color _color;
+        // A material reads through the box, where the shadow's fill would show as a dark sheet.
+        private bool _keepsBoxClear;
+
+        internal void SetLook(double radius, Color color, bool keepsBoxClear)
+        {
+            if (radius == _radius && color == _color && keepsBoxClear == _keepsBoxClear)
+            {
+                return;
+            }
+
+            _radius = radius;
+            _color = color;
+            _keepsBoxClear = keepsBoxClear;
+            InvalidateVisual();
+        }
+
+        protected override Size MeasureContent(Size availableSize) => Size.Empty;
+
+        protected override void OnRender(IGraphicsContext context)
+        {
+            var box = Bounds.Deflate(PopupChrome.ShadowPadding);
+            if (box.Width <= 0 || box.Height <= 0)
+            {
+                return;
+            }
+
+            double radius = LayoutRounding.RoundToPixel(_radius, GetDpi() / 96.0);
+            var shadowBounds = new Rect(box.X, box.Y + PopupChrome.ShadowOffsetY, box.Width, box.Height - PopupChrome.ShadowOffsetY);
+            if (_keepsBoxClear)
+            {
+                context.Save();
+                var outsideBox = new PathGeometry { FillRule = FillRule.EvenOdd };
+                outsideBox.AddPath(PathGeometry.FromRect(Bounds));
+                outsideBox.AddPath(PathGeometry.FromRoundedRect(box, radius));
+                context.SetClipPath(outsideBox);
+            }
+
+            context.DrawBoxShadow(shadowBounds, radius, PopupChrome.ShadowBlurRadius, _color);
+            if (_keepsBoxClear)
+            {
+                context.Restore();
+            }
+        }
+    }
 }
 
 /// <summary>

@@ -2,7 +2,7 @@ namespace Aprillz.MewUI.Controls;
 
 /// <summary>
 /// Shared press/mouse-capture sequence for clickable controls (Button, ToggleButton, CheckBox,
-/// RadioButton, ToggleSwitch, TabHeaderButton, SegmentButton). These controls derive from
+/// RadioButton, ToggleSwitch, TabHeaderButton). These controls derive from
 /// different base classes, so this is composed (a field on each control) rather than a common
 /// base class. Each control still owns its own guard conditions (button/enabled checks),
 /// e.Handled assignment and click/toggle commit logic; this helper owns the mouse press itself:

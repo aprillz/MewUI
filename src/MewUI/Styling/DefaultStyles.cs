@@ -16,8 +16,13 @@ public static class DefaultStyles
     private static readonly Dictionary<Type, Func<Style>> _styleFactories = [];
     // Types whose static constructor this class already forced, so a type without a style costs one runtime call.
     private static readonly HashSet<Type> _classConstructorRun = [];
+    // The default style each concrete type resolves through its base chain, null included.
+    private static readonly Dictionary<Type, Style?> _typeChainStyles = [];
+    private static int _typeChainVersion;
+    private static volatile bool _nonControlStylesExist;
 
-    private const double INACTIVE_SELECTION_SHARE = 0.16;
+    // Whether a default style targets a type that is not a control; until one does, such elements skip the lookup.
+    internal static bool NonControlStylesExist => _nonControlStylesExist;
 
     private static Transition[] ColorTransitions =>
         field ??=
@@ -63,24 +68,81 @@ public static class DefaultStyles
     /// returns true, so the call can initialize the field.
     /// </remarks>
     /// <exception cref="InvalidOperationException">On lookup, when the factory's style does not target the control type.</exception>
-    public static bool Register<TControl>(Func<Style> factory) where TControl : Control
+    public static bool Register<TControl>(Func<Style> factory) where TControl : FrameworkElement
     {
         ArgumentNullException.ThrowIfNull(factory);
         lock (_stylesLock)
         {
             _styleFactories[typeof(TControl)] = factory;
+            _typeChainStyles.Clear();
+            _typeChainVersion++;
+            NoteTargetNoLock(typeof(TControl));
         }
 
         return true;
     }
 
-    internal static void EnsureRegistered<TControl>(Func<Style> factory) where TControl : Control
+    internal static void EnsureRegistered<TControl>(Func<Style> factory) where TControl : FrameworkElement
     {
         ArgumentNullException.ThrowIfNull(factory);
         lock (_stylesLock)
         {
-            _styleFactories.TryAdd(typeof(TControl), factory);
+            if (_styleFactories.TryAdd(typeof(TControl), factory))
+            {
+                _typeChainStyles.Clear();
+            _typeChainVersion++;
+                NoteTargetNoLock(typeof(TControl));
+            }
         }
+    }
+
+    private static void NoteTargetNoLock(Type targetType)
+    {
+        if (!typeof(Control).IsAssignableFrom(targetType))
+        {
+            _nonControlStylesExist = true;
+        }
+    }
+
+    /// <summary>
+    /// Gets the default style of the nearest type in the base chain of <paramref name="elementType"/> that
+    /// has one, or null when none has.
+    /// </summary>
+    internal static Style? GetStyleForTypeChain(Type elementType)
+    {
+        int version;
+        lock (_stylesLock)
+        {
+            if (_typeChainStyles.TryGetValue(elementType, out var cached))
+            {
+                return cached;
+            }
+
+            version = _typeChainVersion;
+        }
+
+        Style? style = null;
+        for (Type? type = elementType;
+             type != null && typeof(FrameworkElement).IsAssignableFrom(type);
+             type = type.BaseType)
+        {
+            style = GetStyle(type);
+            if (style != null)
+            {
+                break;
+            }
+        }
+
+        lock (_stylesLock)
+        {
+            // A registration or reset that ran during the walk may have changed the answer.
+            if (version == _typeChainVersion)
+            {
+                _typeChainStyles[elementType] = style;
+            }
+        }
+
+        return style;
     }
 
     /// <summary>
@@ -151,6 +213,8 @@ public static class DefaultStyles
         lock (_stylesLock)
         {
             _styles = null;
+            _typeChainStyles.Clear();
+            _typeChainVersion++;
         }
     }
 
@@ -206,7 +270,7 @@ public static class DefaultStyles
                 new StateTrigger
                 {
                     Match = VisualStateFlags.Hot,
-                    Setters = [Setter.Create(Control.BorderBrushProperty, t => Color.Composite(t.Palette.ControlBorder, t.Palette.AccentBorderHotOverlay))],
+                    Setters = [Setter.Create(Control.BorderBrushProperty, t => ThemeColors.HotBorder(t))],
                 },
                 new StateTrigger
                 {
@@ -240,7 +304,9 @@ public static class DefaultStyles
         => CreateValidationControlBasedStyle(typeof(NumericUpDown),
             Setter.Create(Control.PaddingProperty, new Thickness(4, 2, 4, 2)),
             Setter.Create(FrameworkElement.MinHeightProperty, t => t.Metrics.BaseControlHeight),
-            Setter.Create(Control.TemplateProperty, (ControlTemplate?)NumericUpDownTemplate.Instance));
+            Setter.Create(Control.TemplateProperty, (ControlTemplate?)NumericUpDownTemplate.Instance),
+            Setter.ForTarget(NumericUpDown.NAME_SPINNER, FrameworkElement.WidthProperty,
+                t => t.Metrics.BaseControlHeight - t.Metrics.ControlBorderThickness * 2));
 
     internal static Style CreateItemsControlStyle()
         => CreateControlBasedStyle(typeof(ItemsControl));
@@ -254,8 +320,22 @@ public static class DefaultStyles
         return new(typeof(ListBox))
         {
             BasedOn = GetStyle(typeof(ScrollableItemsBase)),
-            Setters = [Setter.Create(Control.PaddingProperty, t => t.Metrics.ItemsContainerPadding)],
+            Setters =
+            [
+                Setter.Create(Control.PaddingProperty, t => t.Metrics.ItemsContainerPadding),
+                Setter.Create(ListBox.ZebraStripingProperty, t => t.Metrics.ZebraStriping),
+            ],
             Triggers = [CreateValidationBorderTrigger()],
+        };
+    }
+
+    internal static Style CreateNavigationListStyle()
+    {
+        EnsureRegistered<ItemsControl>(CreateItemsControlStyle);
+        return new(typeof(NavigationList))
+        {
+            BasedOn = GetStyle(typeof(ItemsControl)),
+            Setters = [Setter.Create(Control.PaddingProperty, t => t.Metrics.ItemsContainerPadding)],
         };
     }
 
@@ -264,7 +344,8 @@ public static class DefaultStyles
             Setter.Create(Control.PaddingProperty, t => t.Metrics.ItemsContainerPadding));
 
     internal static Style CreateGridViewStyle()
-        => CreateControlBasedStyle(typeof(GridView));
+        => CreateControlBasedStyle(typeof(GridView),
+            Setter.Create(GridView.ZebraStripingProperty, t => t.Metrics.ZebraStriping));
 
     internal static Style CreateNavigationViewStyle() =>
         new(typeof(NavigationView))
@@ -272,8 +353,11 @@ public static class DefaultStyles
             Setters =
             [
                 Setter.Create(Control.BackgroundProperty, t => t.Palette.ControlBackground),
+                Setter.Create(Control.BorderBrushProperty, t => t.Palette.ControlBorder),
                 Setter.Create(Control.BorderThicknessProperty, 0.0),
                 Setter.Create(Control.CornerRadiusProperty, 0.0),
+                // The rail holds a square row inside the inset its lists give their rows.
+                Setter.Create(NavigationView.CompactPaneWidthProperty, t => NavigationView.CompactSlot + t.Metrics.ItemsContainerPadding.HorizontalThickness),
             ],
         };
 
@@ -288,15 +372,25 @@ public static class DefaultStyles
                 Setter.Create(TextElement.FontFamilyProperty, t => t.Metrics.FontFamily),
                 Setter.Create(TextElement.FontSizeProperty, t => t.Metrics.FontSize),
                 Setter.Create(TextElement.FontWeightProperty, t => t.Metrics.FontWeight),
-                Setter.Create(Control.BorderBrushProperty, t => t.Palette.ControlBorder.Lerp(t.Palette.Accent, 0.5)),
+                Setter.Create(Control.BorderBrushProperty, t => ThemeColors.AccentTintedBorder(t)),
                 Setter.Create(Control.CornerRadiusProperty, t => t.Metrics.ControlCornerRadius),
                 Setter.Create(Control.BorderThicknessProperty, t => t.Metrics.ControlBorderThickness),
                 Setter.Create(Control.PaddingProperty, t => t.Metrics.ItemsContainerPadding),
             ],
+            Triggers = [CreateMaterialTintTrigger(t => t.Palette.ControlBackground)],
+        };
+
+    /// <summary>The trigger that turns a popup's <paramref name="background"/> into the tint shown over a system material.</summary>
+    internal static StateTrigger CreateMaterialTintTrigger(Func<Theme, Color> background)
+        => new()
+        {
+            Match = VisualStateFlags.OnBackdrop,
+            Setters = [Setter.Create(Control.BackgroundProperty, t => ThemeColors.MaterialTint(t, background(t)))],
         };
 
     internal static Style CreateToolTipStyle()
-        => CreateControlBasedStyle(typeof(ToolTip),
+    {
+        var style = CreateControlBasedStyle(typeof(ToolTip),
             Setter.Create(Control.PaddingProperty, new Thickness(8, 4, 8, 4)),
             Setter.Create(TextElement.ForegroundProperty, t => t.Palette.WindowText),
             Setter.Create(TextElement.FontFamilyProperty, t => t.Metrics.FontFamily),
@@ -304,6 +398,14 @@ public static class DefaultStyles
             Setter.Create(TextElement.FontWeightProperty, t => t.Metrics.FontWeight),
             Setter.Create(Control.CornerRadiusProperty, t => t.Metrics.ControlCornerRadius),
             Setter.Create(Control.BorderThicknessProperty, t => t.Metrics.ControlBorderThickness));
+        return new Style(typeof(ToolTip))
+        {
+            BasedOn = style.BasedOn,
+            Transitions = style.Transitions,
+            Setters = style.Setters,
+            Triggers = [.. style.Triggers, CreateMaterialTintTrigger(t => t.Palette.ControlBackground)],
+        };
+    }
 
     internal static Style CreateGroupBoxStyle()
         => CreateContainerStyle(typeof(GroupBox));
@@ -359,7 +461,7 @@ public static class DefaultStyles
             Setters =
             [
                 Setter.Create(Control.BackgroundProperty, Color.Transparent),
-                Setter.Create(Control.BorderBrushProperty, t => t.Palette.ControlBorder.Lerp(t.Palette.Accent, 0.15)),
+                Setter.Create(Control.BorderBrushProperty, t => ThemeColors.SplitterThumbBorder(t)),
             ],
             Triggers =
             [
@@ -368,8 +470,8 @@ public static class DefaultStyles
                     Match = VisualStateFlags.Hot,
                     Setters =
                     [
-                        Setter.Create(Control.BackgroundProperty, t => t.Palette.Accent.WithAlpha(26)),
-                        Setter.Create(Control.BorderBrushProperty, t => t.Palette.ControlBorder.Lerp(t.Palette.Accent, 0.35)),
+                        Setter.Create(Control.BackgroundProperty, t => ThemeColors.SplitterThumbHotBackground(t)),
+                        Setter.Create(Control.BorderBrushProperty, t => ThemeColors.SplitterThumbHotBorder(t)),
                     ],
                 },
                 new StateTrigger
@@ -377,8 +479,8 @@ public static class DefaultStyles
                     Match = VisualStateFlags.Pressed,
                     Setters =
                     [
-                        Setter.Create(Control.BackgroundProperty, t => t.Palette.Accent.WithAlpha(48)),
-                        Setter.Create(Control.BorderBrushProperty, t => t.Palette.ControlBorder.Lerp(t.Palette.Accent, 0.65)),
+                        Setter.Create(Control.BackgroundProperty, t => ThemeColors.SplitterThumbPressedBackground(t)),
+                        Setter.Create(Control.BorderBrushProperty, t => ThemeColors.SplitterThumbPressedBorder(t)),
                     ],
                 },
             ],
@@ -441,28 +543,28 @@ public static class DefaultStyles
                     Exclude = VisualStateFlags.Checked,
                     Setters =
                     [
-                        Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonFace.Lerp(t.Palette.Accent, 0.08)),
-                        Setter.Create(Control.BorderBrushProperty, t => Color.Composite(t.Palette.ControlBorder, t.Palette.AccentBorderHotOverlay)),
+                        Setter.Create(Control.BackgroundProperty, t => ThemeColors.ToggleSwitchHotBackground(t)),
+                        Setter.Create(Control.BorderBrushProperty, t => ThemeColors.HotBorder(t)),
                     ],
                 },
                 // Hot + Checked
                 new StateTrigger
                 {
                     Match = VisualStateFlags.Hot | VisualStateFlags.Checked,
-                    Setters = [Setter.Create(Control.BackgroundProperty, t => t.Palette.Accent.Lerp(t.Palette.ControlBackground, 0.10))],
+                    Setters = [Setter.Create(Control.BackgroundProperty, t => ThemeColors.ToggleSwitchCheckedHotBackground(t))],
                 },
                 // Pressed (unchecked)
                 new StateTrigger
                 {
                     Match = VisualStateFlags.Pressed,
                     Exclude = VisualStateFlags.Checked,
-                    Setters = [Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonFace.Lerp(t.Palette.Accent, 0.12))],
+                    Setters = [Setter.Create(Control.BackgroundProperty, t => ThemeColors.ToggleSwitchPressedBackground(t))],
                 },
                 // Pressed + Checked
                 new StateTrigger
                 {
                     Match = VisualStateFlags.Pressed | VisualStateFlags.Checked,
-                    Setters = [Setter.Create(Control.BackgroundProperty, t => t.Palette.Accent.Lerp(t.Palette.ControlBackground, 0.06))],
+                    Setters = [Setter.Create(Control.BackgroundProperty, t => ThemeColors.ToggleSwitchCheckedPressedBackground(t))],
                 },
                 // Focused (unchecked)
                 new StateTrigger
@@ -523,7 +625,7 @@ public static class DefaultStyles
                 new StateTrigger
                 {
                     Match = VisualStateFlags.Hot,
-                    Setters = [Setter.Create(Slider.ThumbBorderBrushProperty, t => Color.Composite(t.Palette.ControlBorder, t.Palette.AccentBorderHotOverlay))],
+                    Setters = [Setter.Create(Slider.ThumbBorderBrushProperty, t => ThemeColors.HotBorder(t))],
                 },
                 new StateTrigger
                 {
@@ -568,7 +670,7 @@ public static class DefaultStyles
                 new StateTrigger
                 {
                     Match = VisualStateFlags.Hot,
-                    Setters = [Setter.Create(Control.BorderBrushProperty, t => Color.Composite(t.Palette.ControlBorder, t.Palette.AccentBorderHotOverlay))],
+                    Setters = [Setter.Create(Control.BorderBrushProperty, t => ThemeColors.HotBorder(t))],
                 },
                 new StateTrigger
                 {
@@ -616,7 +718,7 @@ public static class DefaultStyles
         {
             Setters =
             [
-                Setter.Create(Control.BackgroundProperty, t => t.Palette.ControlBorder.WithAlpha(128)),
+                Setter.Create(Control.BackgroundProperty, t => ThemeColors.ProgressRingTrack(t)),
                 Setter.Create(ProgressRing.FillProperty, t => t.Palette.Accent),
             ],
             Triggers =
@@ -635,6 +737,7 @@ public static class DefaultStyles
         {
             Setters =
             [
+                Setter.Create(Control.TemplateProperty, (ControlTemplate?)ExpanderTemplate.Instance),
                 Setter.Create(Control.BackgroundProperty, Color.Transparent),
                 Setter.Create(Control.BorderBrushProperty, Color.Transparent),
                 Setter.Create(Control.CornerRadiusProperty, t => t.Metrics.ControlCornerRadius),
@@ -672,7 +775,7 @@ public static class DefaultStyles
                 new StateTrigger
                 {
                     Match = VisualStateFlags.Focused,
-                    Setters = [Setter.Create(Control.BorderBrushProperty, t => t.Palette.ControlBorder.Lerp(t.Palette.Accent, 0.5))],
+                    Setters = [Setter.Create(Control.BorderBrushProperty, t => ThemeColors.AccentTintedBorder(t))],
                 },
             ],
         };
@@ -703,17 +806,18 @@ public static class DefaultStyles
             ],
         };
 
-    internal static Style CreateSegmentButtonStyle() =>
-        new(typeof(SegmentButton))
+    internal static Style CreateSegmentedItemStyle() =>
+        new(typeof(SegmentedItem))
         {
             Transitions = ColorTransitions,
             Setters =
             [
-                // Matches the other button-like controls; the container shares the same face.
-                // Padding comes from SegmentedControl.ItemPadding; height follows the control.
-                Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonFace),
+                // The idle fill carries the hover hue at zero alpha, so the fill does not ramp from white.
+                Setter.Create(Control.BackgroundProperty, t => ThemeColors.TransparentHoverBackground(t)),
+                // The divider on the leading edge: it takes no space from the content.
+                Setter.Create(Control.BorderBrushProperty, t => t.Palette.ControlBorder),
+                Setter.Create(Control.BorderThicknessProperty, t => t.Metrics.ControlBorderThickness),
                 Setter.Create(Control.CornerRadiusProperty, 0.0),
-                Setter.Create(Control.BorderThicknessProperty, 0.0),
             ],
             Triggers =
             [
@@ -722,36 +826,18 @@ public static class DefaultStyles
                     Match = VisualStateFlags.Hot,
                     Setters = [Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonHoverBackground)],
                 },
-                // Keyboard focus marks the focused segment with an accent-tinted face. Only ButtonGroup
-                // makes segments focusable; SegmentedControl segments are non-focusable so this never shows.
-                new StateTrigger
-                {
-                    Match = VisualStateFlags.FocusVisible,
-                    Setters = [Setter.Create(Control.BackgroundProperty, t => Color.Composite(t.Palette.ButtonFace, t.Palette.Accent.WithAlpha(72)))],
-                },
-                new StateTrigger
-                {
-                    Match = VisualStateFlags.FocusVisible | VisualStateFlags.Hot,
-                    Setters = [Setter.Create(Control.BackgroundProperty, t => Color.Composite(t.Palette.ButtonHoverBackground, t.Palette.Accent.WithAlpha(72)))],
-                },
-                new StateTrigger
-                {
-                    Match = VisualStateFlags.Pressed,
-                    Setters = [Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonPressedBackground)],
-                },
                 // Selected: accent-tinted face, matching ToggleButton's Checked state
                 // (a segmented control is a mutually exclusive toggle group). The foreground does not change.
                 new StateTrigger
                 {
                     Match = VisualStateFlags.Selected,
-                    Setters = [Setter.Create(Control.BackgroundProperty, t => Color.Composite(t.Palette.ButtonFace, t.Palette.Accent.WithAlpha(96)))],
+                    Setters = [Setter.Create(Control.BackgroundProperty, t => ThemeColors.CheckedBackground(t))],
                 },
                 new StateTrigger
                 {
                     Match = VisualStateFlags.Selected | VisualStateFlags.Hot,
-                    Setters = [Setter.Create(Control.BackgroundProperty, t => Color.Composite(t.Palette.ButtonHoverBackground, t.Palette.Accent.WithAlpha(96)))],
+                    Setters = [Setter.Create(Control.BackgroundProperty, t => ThemeColors.CheckedHotBackground(t))],
                 },
-                // Disabled (non-selected).
                 new StateTrigger
                 {
                     Match = VisualStateFlags.None,
@@ -762,15 +848,102 @@ public static class DefaultStyles
                         Setter.Create(TextElement.ForegroundProperty, t => t.Palette.DisabledText),
                     ],
                 },
-                // Disabled + Selected ??mirror ToggleButton's disabled-checked face.
                 new StateTrigger
                 {
                     Match = VisualStateFlags.Selected,
                     Exclude = VisualStateFlags.Enabled,
-                    Setters = [Setter.Create(Control.BackgroundProperty, t => Color.Composite(t.Palette.ButtonFace, t.Palette.WindowText.WithAlpha(48)))],
+                    Setters = [Setter.Create(Control.BackgroundProperty, t => ThemeColors.CheckedDisabledBackground(t))],
                 },
             ],
         };
+
+    internal static Style CreateButtonGroupButtonStyle()
+    {
+        EnsureRegistered<Control>(CreateControlBaseStyle);
+        EnsureRegistered<Button>(CreateButtonStyle);
+        return Style.DeriveFromRegisteredDefault(typeof(Button),
+            transitions: [Transition.Create(Control.BackgroundProperty)],
+            setters: CreateButtonGroupButtonBaseSetters(),
+            triggers: CreateButtonGroupButtonTriggers());
+    }
+
+    internal static Style CreateButtonGroupToggleButtonStyle()
+    {
+        EnsureRegistered<Control>(CreateControlBaseStyle);
+        EnsureRegistered<ToggleButton>(CreateToggleButtonStyle);
+        return Style.DeriveFromRegisteredDefault(typeof(ToggleButton),
+            transitions: [Transition.Create(Control.BackgroundProperty)],
+            setters: CreateButtonGroupButtonBaseSetters(),
+            triggers:
+            [
+                .. CreateButtonGroupButtonTriggers(),
+                new StateTrigger
+                {
+                    Match = VisualStateFlags.Checked | VisualStateFlags.Enabled,
+                    Setters = [Setter.Create(Control.BackgroundProperty, t => ThemeColors.CheckedBackground(t))],
+                },
+                new StateTrigger
+                {
+                    Match = VisualStateFlags.Checked | VisualStateFlags.Hot | VisualStateFlags.Enabled,
+                    Setters = [Setter.Create(Control.BackgroundProperty, t => ThemeColors.CheckedHotBackground(t))],
+                },
+                new StateTrigger
+                {
+                    Match = VisualStateFlags.Checked,
+                    Exclude = VisualStateFlags.Enabled,
+                    Setters =
+                    [
+                        Setter.Create(Control.BackgroundProperty, t => ThemeColors.CheckedDisabledBackground(t)),
+                        Setter.Create(TextElement.ForegroundProperty, t => t.Palette.DisabledText),
+                    ],
+                },
+            ]);
+    }
+
+    // The group draws the frame and its containers the dividers, so a button contributes only its own fill and
+    // takes the height of the group.
+    private static SetterBase[] CreateButtonGroupButtonBaseSetters() =>
+        [
+            Setter.Create(Control.BackgroundProperty, t => ThemeColors.TransparentHoverBackground(t)),
+            Setter.Create(Control.BorderThicknessProperty, 0.0),
+            Setter.Create(Control.CornerRadiusProperty, 0.0),
+            Setter.Create(FrameworkElement.MinHeightProperty, 0.0),
+        ];
+
+    private static StateTrigger[] CreateButtonGroupButtonTriggers() =>
+        [
+            new StateTrigger
+            {
+                Match = VisualStateFlags.Hot,
+                Setters = [Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonHoverBackground)],
+            },
+            // Without a border, keyboard focus marks the button with an accent-tinted face.
+            new StateTrigger
+            {
+                Match = VisualStateFlags.FocusVisible,
+                Setters = [Setter.Create(Control.BackgroundProperty, t => ThemeColors.SegmentFocusBackground(t))],
+            },
+            new StateTrigger
+            {
+                Match = VisualStateFlags.FocusVisible | VisualStateFlags.Hot,
+                Setters = [Setter.Create(Control.BackgroundProperty, t => ThemeColors.SegmentFocusHotBackground(t))],
+            },
+            new StateTrigger
+            {
+                Match = VisualStateFlags.Pressed,
+                Setters = [Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonPressedBackground)],
+            },
+            new StateTrigger
+            {
+                Match = VisualStateFlags.None,
+                Exclude = VisualStateFlags.Enabled,
+                Setters =
+                [
+                    Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonDisabledBackground),
+                    Setter.Create(TextElement.ForegroundProperty, t => t.Palette.DisabledText),
+                ],
+            },
+        ];
 
     internal static Style CreateButtonGroupStyle() =>
         new(typeof(ButtonGroup))
@@ -785,9 +958,9 @@ public static class DefaultStyles
                 Setter.Create(Control.CornerRadiusProperty, t => t.Metrics.ControlCornerRadius),
                 Setter.Create(Control.BorderThicknessProperty, t => t.Metrics.ControlBorderThickness),
             ],
-            // No container focus trigger: each segment is its own Tab stop and marks its own focus
+            // No container focus trigger: each button is its own Tab stop and marks its own focus
             // (accent-tinted face). A container border ring would double-indicate and hide which
-            // segment is focused.
+            // button is focused.
         };
 
     internal static Style CreateMenuBarStyle() =>
@@ -826,7 +999,7 @@ public static class DefaultStyles
                     Setters =
                     [
                         Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonHoverBackground),
-                        Setter.Create(Control.BorderBrushProperty, t => Color.Composite(t.Palette.ControlBorder, t.Palette.AccentBorderHotOverlay)),
+                        Setter.Create(Control.BorderBrushProperty, t => ThemeColors.HotBorder(t)),
                     ],
                 },
                 // Focused (border only)
@@ -866,16 +1039,18 @@ public static class DefaultStyles
     {
         EnsureRegistered<Control>(CreateControlBaseStyle);
         EnsureRegistered<Button>(CreateButtonStyle);
-        return Style.DeriveFromRegisteredDefault(typeof(Button),
-            transitions: [Transition.Create(Control.BackgroundProperty)],
-            setters:
+        return new Style(typeof(DropDownFaceButton))
+        {
+            BasedOn = GetStyle(typeof(Button)),
+            Transitions = [Transition.Create(Control.BackgroundProperty)],
+            Setters =
             [
                 // The hover hue at zero alpha, not Color.Transparent: that constant is white, so the fill
                 // would ramp from white and flash bright over dark chrome on the way in and out again.
-                Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonHoverBackground.WithAlpha(0)),
+                Setter.Create(Control.BackgroundProperty, t => ThemeColors.TransparentHoverBackground(t)),
                 Setter.Create(Control.BorderThicknessProperty, 0.0),
             ],
-            triggers:
+            Triggers =
             [
                 new StateTrigger
                 {
@@ -887,6 +1062,30 @@ public static class DefaultStyles
                     Match = VisualStateFlags.Pressed,
                     Setters = [Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonPressedBackground)],
                 },
+
+                // On an accent chrome the half under the pointer reacts within the accent instead of
+                // reverting to the button face. The owner's style turns this on by naming the face.
+                new StateTrigger
+                {
+                    Conditions = [PropertyCondition.When(DropDownFaceButton.IsOnAccentProperty, true)],
+                    Setters =
+                    [
+                        Setter.Create(Control.BackgroundProperty, t => ThemeColors.AccentHotBackgroundTransparent(t)),
+                        Setter.Create(TextElement.ForegroundProperty, t => t.Palette.AccentText),
+                    ],
+                },
+                new StateTrigger
+                {
+                    Match = VisualStateFlags.Hot,
+                    Conditions = [PropertyCondition.When(DropDownFaceButton.IsOnAccentProperty, true)],
+                    Setters = [Setter.Create(Control.BackgroundProperty, t => ThemeColors.AccentHotBackground(t))],
+                },
+                new StateTrigger
+                {
+                    Match = VisualStateFlags.Pressed,
+                    Conditions = [PropertyCondition.When(DropDownFaceButton.IsOnAccentProperty, true)],
+                    Setters = [Setter.Create(Control.BackgroundProperty, t => ThemeColors.AccentPressedBackground(t))],
+                },
                 new StateTrigger
                 {
                     Match = VisualStateFlags.None,
@@ -897,7 +1096,8 @@ public static class DefaultStyles
                         Setter.Create(TextElement.ForegroundProperty, t => t.Palette.DisabledText),
                     ],
                 },
-            ]);
+            ],
+        };
     }
 
     internal static Style CreateToolBarStyle() =>
@@ -939,14 +1139,17 @@ public static class DefaultStyles
         };
 
     internal static Style CreateToolBarGroupPlateStyle() =>
-        new(typeof(ToolBar.ToolBarGroupPlate))
+        new(typeof(ToolBarGroupPlate))
         {
             Setters =
             [
                 Setter.Create(Control.BackgroundProperty, t => t.Palette.ContainerBackground),
+                Setter.Create(Control.BorderBrushProperty, t => t.Palette.ControlBorder),
                 Setter.Create(Control.CornerRadiusProperty, t => t.Metrics.ControlCornerRadius),
                 Setter.Create(Control.BorderThicknessProperty, 0.0),
             ],
+            // The plate is also the frame of the overflow popup, which may stand on a material.
+            Triggers = [CreateMaterialTintTrigger(t => t.Palette.ContainerBackground)],
         };
 
     internal static Style CreateToolBarButtonStyle()
@@ -975,12 +1178,12 @@ public static class DefaultStyles
                 new StateTrigger
                 {
                     Match = VisualStateFlags.Active | VisualStateFlags.Enabled,
-                    Setters = [Setter.Create(Control.BackgroundProperty, t => Color.Composite(t.Palette.ContainerBackground, t.Palette.Accent.WithAlpha(96)))],
+                    Setters = [Setter.Create(Control.BackgroundProperty, t => ThemeColors.ToolBarCheckedBackground(t))],
                 },
                 new StateTrigger
                 {
                     Match = VisualStateFlags.Active | VisualStateFlags.Hot | VisualStateFlags.Enabled,
-                    Setters = [Setter.Create(Control.BackgroundProperty, t => Color.Composite(t.Palette.ButtonHoverBackground, t.Palette.Accent.WithAlpha(96)))],
+                    Setters = [Setter.Create(Control.BackgroundProperty, t => ThemeColors.CheckedHotBackground(t))],
                 },
             ]);
     }
@@ -1003,12 +1206,12 @@ public static class DefaultStyles
                 new StateTrigger
                 {
                     Match = VisualStateFlags.Checked | VisualStateFlags.Enabled,
-                    Setters = [Setter.Create(Control.BackgroundProperty, t => Color.Composite(t.Palette.ContainerBackground, t.Palette.Accent.WithAlpha(96)))],
+                    Setters = [Setter.Create(Control.BackgroundProperty, t => ThemeColors.ToolBarCheckedBackground(t))],
                 },
                 new StateTrigger
                 {
                     Match = VisualStateFlags.Checked | VisualStateFlags.Hot | VisualStateFlags.Enabled,
-                    Setters = [Setter.Create(Control.BackgroundProperty, t => Color.Composite(t.Palette.ButtonHoverBackground, t.Palette.Accent.WithAlpha(96)))],
+                    Setters = [Setter.Create(Control.BackgroundProperty, t => ThemeColors.CheckedHotBackground(t))],
                 },
 
                 // The tint a disabled ToggleButton keeps, over this surface.
@@ -1019,7 +1222,7 @@ public static class DefaultStyles
                     Setters =
                     [
                         Setter.Create(Control.BackgroundProperty,
-                            t => Color.Composite(t.Palette.ContainerBackground, t.Palette.WindowText.WithAlpha(48))),
+                            t => ThemeColors.ToolBarCheckedDisabledBackground(t)),
                         Setter.Create(TextElement.ForegroundProperty, t => t.Palette.DisabledText),
                     ],
                 },
@@ -1031,7 +1234,7 @@ public static class DefaultStyles
     // from white and flash bright over a dark toolbar.
     private static SetterBase[] CreateToolBarButtonBaseSetters() =>
         [
-            Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonHoverBackground.WithAlpha(0)),
+            Setter.Create(Control.BackgroundProperty, t => ThemeColors.TransparentHoverBackground(t)),
             Setter.Create(Control.BorderThicknessProperty, 0.0),
             Setter.Create(Control.PaddingProperty, new Thickness(6, 2, 6, 2)),
         ];
@@ -1056,7 +1259,7 @@ public static class DefaultStyles
                 [
                     // No fill at all, only dimmed content: an entry that cannot run contributes nothing to
                     // the row, and a disabled colour would sit on the group's plate as a solid block.
-                    Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonHoverBackground.WithAlpha(0)),
+                    Setter.Create(Control.BackgroundProperty, t => ThemeColors.TransparentHoverBackground(t)),
                     Setter.Create(TextElement.ForegroundProperty, t => t.Palette.DisabledText),
                 ],
             },
@@ -1074,7 +1277,11 @@ public static class DefaultStyles
         new(typeof(SplitButton))
         {
             Transitions = ColorTransitions,
-            Setters = CreateDropDownButtonChromeSetters(SplitButtonTemplate.Instance),
+            Setters =
+            [
+                .. CreateDropDownButtonChromeSetters(SplitButtonTemplate.Instance),
+                Setter.ForTarget(SplitButton.NAME_SEPARATOR, Control.BackgroundProperty, t => t.Palette.ControlBorder),
+            ],
             Triggers = CreateDropDownButtonChromeTriggers(),
         };
 
@@ -1099,7 +1306,7 @@ public static class DefaultStyles
                 Match = VisualStateFlags.Hot,
                 Setters =
                 [
-                    Setter.Create(Control.BorderBrushProperty, t => Color.Composite(t.Palette.ControlBorder, t.Palette.AccentBorderHotOverlay)),
+                    Setter.Create(Control.BorderBrushProperty, t => ThemeColors.HotBorder(t)),
                 ],
             },
             new StateTrigger
@@ -1149,7 +1356,7 @@ public static class DefaultStyles
                     Setters =
                     [
                         Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonHoverBackground),
-                        Setter.Create(Control.BorderBrushProperty, t => Color.Composite(t.Palette.ControlBorder, t.Palette.AccentBorderHotOverlay)),
+                        Setter.Create(Control.BorderBrushProperty, t => ThemeColors.HotBorder(t)),
                     ],
                 },
                 new StateTrigger
@@ -1170,15 +1377,15 @@ public static class DefaultStyles
                 new StateTrigger
                 {
                     Match = VisualStateFlags.Checked,
-                    Setters = [Setter.Create(Control.BackgroundProperty, t => Color.Composite(t.Palette.ButtonFace, t.Palette.Accent.WithAlpha(96)))],
+                    Setters = [Setter.Create(Control.BackgroundProperty, t => ThemeColors.CheckedBackground(t))],
                 },
                 new StateTrigger
                 {
                     Match = VisualStateFlags.Checked | VisualStateFlags.Hot,
                     Setters =
                     [
-                        Setter.Create(Control.BackgroundProperty, t => Color.Composite(t.Palette.ButtonHoverBackground, t.Palette.Accent.WithAlpha(96))),
-                        Setter.Create(Control.BorderBrushProperty, t => Color.Composite(t.Palette.ControlBorder, t.Palette.AccentBorderHotOverlay)),
+                        Setter.Create(Control.BackgroundProperty, t => ThemeColors.CheckedHotBackground(t)),
+                        Setter.Create(Control.BorderBrushProperty, t => ThemeColors.HotBorder(t)),
                     ],
                 },
                 new StateTrigger
@@ -1191,7 +1398,7 @@ public static class DefaultStyles
                     Match = VisualStateFlags.Checked | VisualStateFlags.Pressed,
                     Setters =
                     [
-                        Setter.Create(Control.BackgroundProperty, t => Color.Composite(t.Palette.ButtonPressedBackground, t.Palette.Accent.WithAlpha(96))),
+                        Setter.Create(Control.BackgroundProperty, t => ThemeColors.CheckedPressedBackground(t)),
                         Setter.Create(Control.BorderBrushProperty, t => t.Palette.Accent),
                     ],
                 },
@@ -1210,7 +1417,7 @@ public static class DefaultStyles
                 {
                     Match = VisualStateFlags.Checked,
                     Exclude = VisualStateFlags.Enabled,
-                    Setters = [Setter.Create(Control.BackgroundProperty, t => Color.Composite(t.Palette.ButtonFace, t.Palette.WindowText.WithAlpha(48)))],
+                    Setters = [Setter.Create(Control.BackgroundProperty, t => ThemeColors.CheckedDisabledBackground(t))],
                 },
                 CreateValidationBorderTrigger(),
             ],
@@ -1239,14 +1446,14 @@ public static class DefaultStyles
                 Setter.Create(Control.CornerRadiusProperty, t => t.Metrics.ControlCornerRadius),
                 Setter.Create(Control.BorderThicknessProperty, t => t.Metrics.ControlBorderThickness),
                 // A neutral tint while unfocused keeps the selection visible without reading as the active one.
-                Setter.Create(selectionBackground, t => t.Palette.ControlBackground.Lerp(t.Palette.WindowText, INACTIVE_SELECTION_SHARE)),
+                Setter.Create(selectionBackground, t => ThemeColors.InactiveSelectionBackground(t)),
             ],
             Triggers =
             [
                 new StateTrigger
                 {
                     Match = VisualStateFlags.Hot,
-                    Setters = [Setter.Create(Control.BorderBrushProperty, t => Color.Composite(t.Palette.ControlBorder, t.Palette.AccentBorderHotOverlay))],
+                    Setters = [Setter.Create(Control.BorderBrushProperty, t => ThemeColors.HotBorder(t))],
                 },
                 new StateTrigger
                 {
@@ -1285,6 +1492,7 @@ public static class DefaultStyles
                 Setter.Create(FrameworkElement.MinHeightProperty, t => t.Metrics.BaseControlHeight),
                 Setter.Create(Control.CornerRadiusProperty, t => t.Metrics.ControlCornerRadius),
                 Setter.Create(Control.BorderThicknessProperty, t => t.Metrics.ControlBorderThickness),
+                Setter.ForTarget(DropDownBase.NAME_PLACEHOLDER, TextElement.ForegroundProperty, t => t.Palette.PlaceholderText),
             ],
             Triggers =
             [
@@ -1294,18 +1502,27 @@ public static class DefaultStyles
                     Setters =
                     [
                         Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonHoverBackground),
-                        Setter.Create(Control.BorderBrushProperty, t => Color.Composite(t.Palette.ControlBorder, t.Palette.AccentBorderHotOverlay)),
+                        Setter.Create(Control.BorderBrushProperty, t => ThemeColors.HotBorder(t)),
                     ],
                 },
                 new StateTrigger
                 {
                     Match = VisualStateFlags.Focused,
-                    Setters = [Setter.Create(Control.BorderBrushProperty, t => t.Palette.Accent)],
+                    Setters =
+                    [
+                        Setter.Create(Control.BorderBrushProperty, t => t.Palette.Accent),
+                        // The placeholder gives way while the control has the keyboard.
+                        Setter.ForTarget(DropDownBase.NAME_PLACEHOLDER, UIElement.IsVisibleProperty, false),
+                    ],
                 },
                 new StateTrigger
                 {
                     Match = VisualStateFlags.Active,
-                    Setters = [Setter.Create(Control.BorderBrushProperty, t => t.Palette.Accent)],
+                    Setters =
+                    [
+                        Setter.Create(Control.BorderBrushProperty, t => t.Palette.Accent),
+                        Setter.ForTarget(DropDownBase.NAME_CHEVRON, GlyphElement.KindProperty, GlyphKind.ChevronUp),
+                    ],
                 },
                 new StateTrigger
                 {
@@ -1331,6 +1548,27 @@ public static class DefaultStyles
             ],
         };
 
+    internal static Style CreateComboBoxStyle()
+    {
+        var style = CreateDropDownStyle(typeof(ComboBox), DropDownTemplates.ComboBox);
+        return new(typeof(ComboBox))
+        {
+            BasedOn = style.BasedOn,
+            Setters = [.. style.Setters, Setter.Create(ComboBox.ZebraStripingProperty, t => t.Metrics.ZebraStriping)],
+        };
+    }
+
+    internal static Style CreateDatePickerStyle() => CreateDropDownStyle(typeof(DatePicker), DropDownTemplates.DatePicker);
+
+    internal static Style CreateColorPickerStyle() => CreateDropDownStyle(typeof(ColorPicker), DropDownTemplates.ColorPicker);
+
+    private static Style CreateDropDownStyle(Type targetType, ControlTemplate template) =>
+        new(targetType)
+        {
+            BasedOn = GetStyle(typeof(DropDownBase)),
+            Setters = [Setter.Create(Control.TemplateProperty, (ControlTemplate?)template)],
+        };
+
     internal static Style CreateTabHeaderButtonStyle() =>
         new(typeof(TabHeaderButton))
         {
@@ -1353,7 +1591,7 @@ public static class DefaultStyles
                     Setters =
                     [
                         Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonHoverBackground),
-                        Setter.Create(Control.BorderBrushProperty, t => Color.Composite(t.Palette.ControlBorder, t.Palette.AccentBorderHotOverlay)),
+                        Setter.Create(Control.BorderBrushProperty, t => ThemeColors.HotBorder(t)),
                     ],
                 },
                 // Selected
@@ -1377,7 +1615,7 @@ public static class DefaultStyles
                     Match = VisualStateFlags.Selected | VisualStateFlags.Focused,
                     Setters =
                     [
-                        Setter.Create(Control.BorderBrushProperty, t => t.Palette.ControlBorder.Lerp(t.Palette.Accent, 0.5)),
+                        Setter.Create(Control.BorderBrushProperty, t => ThemeColors.AccentTintedBorder(t)),
 
                     ],
                 },

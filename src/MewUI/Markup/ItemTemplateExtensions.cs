@@ -296,4 +296,34 @@ public static class ItemTemplateExtensions
         control.ItemTemplate = Typed(build, bind);
         return control;
     }
+
+    /// <summary>Sets the data the presenter shows when it shows no slot of its templated parent.</summary>
+    public static ContentPresenter Content(this ContentPresenter presenter, object? content)
+    {
+        ArgumentNullException.ThrowIfNull(presenter);
+        presenter.Content = content;
+        return presenter;
+    }
+
+    /// <summary>Sets the template that builds the view for the presenter's data.</summary>
+    public static ContentPresenter ContentTemplate(this ContentPresenter presenter, IDataTemplate? template)
+    {
+        ArgumentNullException.ThrowIfNull(presenter);
+        presenter.ContentTemplate = template;
+        return presenter;
+    }
+
+    /// <summary>Sets the template for the presenter's data from a root element and a bind callback that needs only the data.</summary>
+    /// <typeparam name="TItem">Data type.</typeparam>
+    /// <typeparam name="TElement">Template root element type.</typeparam>
+    public static ContentPresenter ContentTemplate<TItem, TElement>(
+        this ContentPresenter presenter,
+        Func<TemplateContext, TElement> build,
+        Action<TElement, TItem> bind)
+        where TElement : FrameworkElement
+    {
+        ArgumentNullException.ThrowIfNull(presenter);
+        presenter.ContentTemplate = Typed(build, bind);
+        return presenter;
+    }
 }

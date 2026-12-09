@@ -46,7 +46,7 @@ public class HeaderedContentControl : ContentControl
 
     protected virtual void OnHeaderChanged(Element? oldValue, Element? newValue)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             if (oldValue != null)
             {
@@ -74,9 +74,9 @@ public class HeaderedContentControl : ContentControl
         }
     }
 
-    private protected override void OnTemplateInstanceAttached()
+    private protected override void ReleaseSlotVisuals()
     {
-        base.OnTemplateInstanceAttached();
+        base.ReleaseSlotVisuals();
 
         var header = Header;
         if (header != null && header.Parent == this)
@@ -85,9 +85,9 @@ public class HeaderedContentControl : ContentControl
         }
     }
 
-    private protected override void OnTemplateInstanceDetached()
+    private protected override void RestoreSlotVisuals()
     {
-        base.OnTemplateInstanceDetached();
+        base.RestoreSlotVisuals();
 
         var header = Header;
         if (header != null && header.Parent == null)
@@ -111,7 +111,7 @@ public class HeaderedContentControl : ContentControl
 
     protected override Size MeasureContent(Size availableSize)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return base.MeasureContent(availableSize);
         }
@@ -146,7 +146,7 @@ public class HeaderedContentControl : ContentControl
 
     protected override void ArrangeContent(Rect bounds)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             base.ArrangeContent(bounds);
             return;

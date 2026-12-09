@@ -9,6 +9,10 @@ namespace Aprillz.MewUI.Controls;
 /// A calendar control that displays a month/year/decade view for date selection.
 /// Can be used standalone or as popup content for a DatePicker.
 /// </summary>
+[TemplatePart(PART_VIEW_HOST, typeof(Border), IsRequired = true)]
+[TemplatePart(PART_HEADER_BUTTON, typeof(Button))]
+[TemplatePart(PART_PREVIOUS_BUTTON, typeof(Button))]
+[TemplatePart(PART_NEXT_BUTTON, typeof(Button))]
 public sealed partial class Calendar : Control, IVisualTreeHost
 {
     private static readonly bool _defaultStyleRegistered =
@@ -31,6 +35,28 @@ public sealed partial class Calendar : Control, IVisualTreeHost
     private readonly Button _prevButton;
     private readonly Button _nextButton;
     private readonly Button _headerButton; // "March 2026" - click to switch mode
+    private readonly TextBlock _headerLabel;
+
+    /// <summary>
+    /// The host part of a template: a <see cref="Border"/> the calendar puts its grid of days, months or years into.
+    /// The grid is the calendar's own working element, so a template without this part cannot show it.
+    /// </summary>
+    public const string PART_VIEW_HOST = "PART_ViewHost";
+
+    /// <summary>The optional button of a template that shows the month or year and switches to the wider view.</summary>
+    public const string PART_HEADER_BUTTON = "PART_HeaderButton";
+
+    /// <summary>The optional button of a template that moves to the previous month, year or decade.</summary>
+    public const string PART_PREVIOUS_BUTTON = "PART_PreviousButton";
+
+    /// <summary>The optional button of a template that moves to the next month, year or decade.</summary>
+    public const string PART_NEXT_BUTTON = "PART_NextButton";
+
+    private ViewArea? _viewArea;
+    private Border? _viewHost;
+    private Button? _headerPart;
+    private Button? _previousPart;
+    private Button? _nextPart;
 
     // Cached header text
     private DateTime _cachedHeaderDate;
@@ -40,6 +66,7 @@ public sealed partial class Calendar : Control, IVisualTreeHost
     private Rect[] _cellRects = Array.Empty<Rect>();
     private int _hotCellIndex = -1;
     private readonly List<CalendarCell> _cells = new();
+    private readonly CalendarCell[] _dayNameCells = new CalendarCell[DaysPerWeek];
 
     // Culture-formatted digit strings for day-of-month cells (index 0 = day 1). Native digits
     // (e.g. Arabic-indic) depend on culture, so the table is rebuilt only when culture changes.
@@ -108,6 +135,7 @@ public sealed partial class Calendar : Control, IVisualTreeHost
         };
         _prevButton.StyleName = BuiltInStyles.FlatButton;
         _prevButton.Click += OnPrevClick;
+        RecordTemplatedParent(_prevButton, this);
         _prevButton.Parent = this;
 
         _nextButton = new Button
@@ -119,21 +147,32 @@ public sealed partial class Calendar : Control, IVisualTreeHost
         };
         _nextButton.StyleName = BuiltInStyles.FlatButton;
         _nextButton.Click += OnNextClick;
+        RecordTemplatedParent(_nextButton, this);
         _nextButton.Parent = this;
 
+        _headerLabel = new TextBlock
+        {
+            FontWeight = FontWeight.SemiBold,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalTextAlignment = TextAlignment.Center,
+        };
         _headerButton = new Button
         {
-            Content = new TextBlock
-            {
-                FontWeight = FontWeight.SemiBold,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalTextAlignment = TextAlignment.Center,
-            },
+            Content = _headerLabel,
             MinHeight = HeaderHeight,
         };
         _headerButton.StyleName = BuiltInStyles.FlatButton;
         _headerButton.Click += OnHeaderClick;
+        RecordTemplatedParent(_headerButton, this);
         _headerButton.Parent = this;
+
+        for (int index = 0; index < _dayNameCells.Length; index++)
+        {
+            var cell = new CalendarCell();
+            RecordTemplatedParent(cell, this);
+            cell.Parent = CellParent;
+            _dayNameCells[index] = cell;
+        }
         UpdateHeaderText();
     }
 
@@ -202,10 +241,138 @@ public sealed partial class Calendar : Control, IVisualTreeHost
 
     #region Layout
 
-    protected override Size MeasureContent(Size availableSize)
+    private Element CellParent => _viewArea != null ? _viewArea : this;
+
+    internal override Element? TemplateLayoutArea => _viewArea;
+
+    // The header row is the calendar's own only without a template; a template lays out its own header parts.
+    private double ViewHeaderHeight => _viewArea != null ? 0 : HeaderHeight;
+
+    protected override void OnApplyTemplate()
     {
-        var border = BorderThickness > 0 ? new Thickness(BorderThickness) : Thickness.Zero;
+        base.OnApplyTemplate();
+
+        _viewHost = GetRequiredTemplateChild<Border>(PART_VIEW_HOST);
+        _viewArea = new ViewArea(this);
+        _prevButton.Parent = null;
+        _nextButton.Parent = null;
+        _headerButton.Parent = null;
+        MoveCellsTo(_viewArea);
+        _viewHost.Child = _viewArea;
+
+        _headerPart = GetTemplateChild<Button>(PART_HEADER_BUTTON);
+        _previousPart = GetTemplateChild<Button>(PART_PREVIOUS_BUTTON);
+        _nextPart = GetTemplateChild<Button>(PART_NEXT_BUTTON);
+        if (_headerPart != null)
+        {
+            _headerButton.Content = null;
+            _headerPart.Content = _headerLabel;
+            _headerPart.Click += OnHeaderClick;
+        }
+
+        if (_previousPart != null)
+        {
+            _previousPart.Click += OnPrevClick;
+        }
+
+        if (_nextPart != null)
+        {
+            _nextPart.Click += OnNextClick;
+        }
+    }
+
+    protected override void OnTemplateDetached()
+    {
+        base.OnTemplateDetached();
+        if (_viewHost == null || _viewArea == null)
+        {
+            return;
+        }
+
+        if (_headerPart != null)
+        {
+            _headerPart.Click -= OnHeaderClick;
+            if (ReferenceEquals(_headerPart.Content, _headerLabel))
+            {
+                _headerPart.Content = null;
+            }
+
+            _headerButton.Content = _headerLabel;
+        }
+
+        if (_previousPart != null)
+        {
+            _previousPart.Click -= OnPrevClick;
+        }
+
+        if (_nextPart != null)
+        {
+            _nextPart.Click -= OnNextClick;
+        }
+
+        _headerPart = null;
+        _previousPart = null;
+        _nextPart = null;
+
+        MoveCellsTo(null);
+        if (ReferenceEquals(_viewHost.Child, _viewArea))
+        {
+            _viewHost.Child = null;
+        }
+
+        _viewArea = null;
+        _viewHost = null;
+        MoveCellsTo(this);
+        _prevButton.Parent = this;
+        _nextButton.Parent = this;
+        _headerButton.Parent = this;
+        InvalidateMeasure();
+    }
+
+    private void MoveCellsTo(Element? parent)
+    {
+        foreach (var cell in _dayNameCells)
+        {
+            cell.Parent = parent;
+        }
+
+        foreach (var cell in _cells)
+        {
+            cell.Parent = parent;
+        }
+    }
+
+    /// <summary>Holds the grid of cells in the host part, laying it out as the calendar does without a template.</summary>
+    private sealed class ViewArea : FrameworkElement, IVisualTreeHost
+    {
+        private readonly Calendar _owner;
+
+        public ViewArea(Calendar owner) => _owner = owner;
+
+        protected override Size MeasureContent(Size availableSize) => _owner.MeasureView(availableSize, Thickness.Zero);
+
+        protected override void ArrangeContent(Rect bounds) => _owner.ArrangeView();
+
+        protected override UIElement? OnHitTest(Point point)
+            => IsVisible && IsHitTestVisible && IsEffectivelyEnabled && Bounds.Contains(point) ? _owner : null;
+
+        bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor) => _owner.VisitCells(visitor);
+    }
+
+    protected override Size MeasureContent(Size availableSize)
+        => IsTemplateApplied
+            ? base.MeasureContent(availableSize)
+            : MeasureView(availableSize, BorderThickness > 0 ? new Thickness(BorderThickness) : Thickness.Zero);
+
+    private Size MeasureView(Size availableSize, Thickness border)
+    {
         var slot = availableSize.Deflate(border).Deflate(Padding);
+        if (_viewArea != null)
+        {
+            double gridWidth = CellSpacing + (CellHeight + CellSpacing) * DaysPerWeek;
+            double gridHeight = DayOfWeekHeaderHeight + (CellHeight + CellSpacing) * MonthRows + CellSpacing;
+            return new Size(gridWidth, gridHeight).Inflate(Padding);
+        }
 
         double width = CellSpacing + (CellHeight + CellSpacing) * DaysPerWeek;
         double height = HeaderHeight + DayOfWeekHeaderHeight + (CellHeight + CellSpacing) * MonthRows + CellSpacing;
@@ -225,6 +392,11 @@ public sealed partial class Calendar : Control, IVisualTreeHost
 
     private Rect GetInnerBounds()
     {
+        if (_viewArea != null)
+        {
+            return _viewArea.Bounds.Deflate(Padding);
+        }
+
         var snapped = GetSnappedBorderBounds(Bounds);
         var border = BorderThickness > 0 ? new Thickness(BorderThickness) : Thickness.Zero;
         return snapped.Deflate(border).Deflate(Padding);
@@ -232,6 +404,12 @@ public sealed partial class Calendar : Control, IVisualTreeHost
 
     protected override void ArrangeContent(Rect bounds)
     {
+        if (IsTemplateApplied)
+        {
+            base.ArrangeContent(bounds);
+            return;
+        }
+
         var inner = GetInnerBounds();
         double x = inner.X;
         double y = inner.Y;
@@ -243,8 +421,12 @@ public sealed partial class Calendar : Control, IVisualTreeHost
         _prevButton.Arrange(new Rect(x + w - navTotal, y, NavButtonWidth, HeaderHeight));
         _nextButton.Arrange(new Rect(x + w - NavButtonWidth, y, NavButtonWidth, HeaderHeight));
 
-        // Compute cell rects
-        ComputeCellRects(inner);
+        ArrangeView();
+    }
+
+    private void ArrangeView()
+    {
+        ComputeCellRects(GetInnerBounds());
         UpdateCells();
     }
 
@@ -330,6 +512,36 @@ public sealed partial class Calendar : Control, IVisualTreeHost
             cell.Measure(rect.Size);
             cell.Arrange(rect);
         }
+
+        UpdateDayNameCells(culture);
+    }
+
+    private void UpdateDayNameCells(CultureInfo culture)
+    {
+        bool show = DisplayMode == CalendarMode.Month && _cellRects.Length == MonthCells;
+        var dayNames = show ? GetDayNames(culture, FirstDayOfWeek) : null;
+        var inner = GetInnerBounds();
+        double headerY = inner.Y + ViewHeaderHeight;
+        double cellWidth = show ? _cellRects[0].Width : 0;
+
+        for (int index = 0; index < _dayNameCells.Length; index++)
+        {
+            var cell = _dayNameCells[index];
+            cell.IsVisible = show;
+            if (dayNames == null)
+            {
+                continue;
+            }
+
+            var rect = new Rect(
+                inner.X + CellSpacing + index * (cellWidth + CellSpacing),
+                headerY,
+                cellWidth,
+                DayOfWeekHeaderHeight);
+            cell.UpdateDayOfWeek(dayNames[index], culture, DowFontSize);
+            cell.Measure(rect.Size);
+            cell.Arrange(rect);
+        }
     }
 
     private void SyncCellCount(int count)
@@ -344,7 +556,8 @@ public sealed partial class Calendar : Control, IVisualTreeHost
         while (_cells.Count < count)
         {
             var cell = new CalendarCell();
-            cell.Parent = this;
+            RecordTemplatedParent(cell, this);
+            cell.Parent = CellParent;
             _cells.Add(cell);
         }
     }
@@ -383,7 +596,7 @@ public sealed partial class Calendar : Control, IVisualTreeHost
             _cellRects = new Rect[total];
 
         double dpiScale = GetDpi() / 96.0;
-        double gridTop = bounds.Y + HeaderHeight + (mode == CalendarMode.Month ? DayOfWeekHeaderHeight : 0);
+        double gridTop = bounds.Y + ViewHeaderHeight + (mode == CalendarMode.Month ? DayOfWeekHeaderHeight : 0);
         double cellW = (bounds.Width - CellSpacing * (cols + 1)) / cols;
         double cellH = mode == CalendarMode.Month ? CellHeight : CellHeight * 2;
 
@@ -405,34 +618,13 @@ public sealed partial class Calendar : Control, IVisualTreeHost
 
     protected override void OnRender(IGraphicsContext context)
     {
+        // A template owns the calendar's entire visuals.
+        if (IsTemplateApplied)
+        {
+            return;
+        }
+
         DrawBackgroundAndBorder(context, Bounds, Background, BorderBrush, BorderThickness, Math.Max(0, CornerRadius));
-
-        if (DisplayMode == CalendarMode.Month && _cellRects.Length == MonthCells)
-        {
-            RenderDayOfWeekHeaders(context);
-        }
-    }
-
-    private void RenderDayOfWeekHeaders(IGraphicsContext context)
-    {
-        var palette = Theme.Palette;
-        var inner = GetInnerBounds();
-        double headerY = inner.Y + HeaderHeight;
-        double cellW = _cellRects[0].Width;
-        var culture = CultureInfo.CurrentCulture;
-        var dayNames = GetDayNames(culture, FirstDayOfWeek);
-        var factory = GetGraphicsFactory();
-
-        for (int index = 0; index < DaysPerWeek; index++)
-        {
-            var rect = new Rect(
-                inner.X + CellSpacing + index * (cellW + CellSpacing),
-                headerY,
-                cellW,
-                DayOfWeekHeaderHeight);
-
-            DrawCalendarText(context, this, factory, dayNames[index], rect, DowFontSize, palette.PlaceholderText, culture);
-        }
     }
 
     private void UpdateHeaderText()
@@ -447,8 +639,7 @@ public sealed partial class Calendar : Control, IVisualTreeHost
         _cachedHeaderDate = display;
         _cachedHeaderMode = mode;
 
-        var label = (TextBlock)_headerButton.Content!;
-        label.Text = mode switch
+        _headerLabel.Text = mode switch
         {
             CalendarMode.Month => display.ToString("Y", CultureInfo.CurrentCulture),
             CalendarMode.Year => display.ToString("yyyy", CultureInfo.CurrentCulture),
@@ -646,6 +837,11 @@ public sealed partial class Calendar : Control, IVisualTreeHost
 
     protected override UIElement? OnHitTest(Point point)
     {
+        if (IsTemplateApplied)
+        {
+            return base.OnHitTest(point);
+        }
+
         if (!IsVisible || !IsHitTestVisible || !IsEffectivelyEnabled)
             return null;
 
@@ -829,9 +1025,27 @@ public sealed partial class Calendar : Control, IVisualTreeHost
 
     bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor)
     {
+        if (TemplateVisualRoot is Element root)
+        {
+            return visitor(root);
+        }
+
         if (!visitor(_prevButton) || !visitor(_headerButton) || !visitor(_nextButton))
         {
             return false;
+        }
+
+        return VisitCells(visitor);
+    }
+
+    private bool VisitCells(Func<Element, bool> visitor)
+    {
+        foreach (var cell in _dayNameCells)
+        {
+            if (!visitor(cell))
+            {
+                return false;
+            }
         }
 
         foreach (var cell in _cells)

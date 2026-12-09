@@ -173,7 +173,7 @@ internal sealed class InSurfaceDialogHost : UIElement, IVisualTreeHost
     // had: an opaque surface, a border, rounded corners and a shadow to lift it off the owner.
     private ShadowDecorator BuildChrome(Window dialog, UIElement content)
     {
-        var body = new Border { Padding = dialog.Padding, Child = content };
+        var body = new Border { Padding = dialog.Padding };
         var stack = new DockPanel();
         if (BuildCaption(dialog) is UIElement caption)
         {
@@ -196,7 +196,7 @@ internal sealed class InSurfaceDialogHost : UIElement, IVisualTreeHost
         frame.Transitions = [Transition.Create(Control.BorderBrushProperty, SCRIM_FADE_IN_MS)];
         _frame = frame;
 
-        return new ShadowDecorator
+        var chrome = new ShadowDecorator
         {
             BlurRadius = SHADOW_BLUR,
             OffsetY = SHADOW_OFFSET_Y,
@@ -204,6 +204,11 @@ internal sealed class InSurfaceDialogHost : UIElement, IVisualTreeHost
             Child = frame,
         }.WithTheme((theme, shadow) =>
             shadow.ShadowColor = Color.FromArgb((byte)(theme.IsDark ? 128 : 56), 0, 0, 0));
+
+        // The chrome is recorded before the dialog's content joins it, so the content stays the application's.
+        FrameworkElement.RecordTemplatedParent(chrome, dialog);
+        body.Child = content;
+        return chrome;
     }
 
     private static UIElement? BuildCaption(Window dialog)

@@ -88,6 +88,19 @@ public sealed class AccentSplitButtonStyleTests
     }
 
     [TestMethod]
+    public void TheSplitLineTakesItsColorFromTheStyle()
+    {
+        var line = VisualTree.FindAll(_button, static element => element is Separator).Cast<Separator>().Single();
+        Assert.AreEqual(Palette.AccentText.WithAlpha(64), line.Background, "the accent style did not reach the split line");
+
+        var plain = new SplitButton { Content = new TextBlock { Text = "Save" } };
+        _window.Content = plain;
+        _window.PerformLayout();
+        var plainLine = VisualTree.FindAll(plain, static element => element is Separator).Cast<Separator>().Single();
+        Assert.AreEqual(Palette.ControlBorder, plainLine.Background, "the default style did not reach the split line");
+    }
+
+    [TestMethod]
     public void OnlyTheHoveredHalfLightsUp_AndItStaysInTheAccent()
     {
         var primary = PrimaryFace;

@@ -11,43 +11,12 @@ internal static class SplitButtonTemplate
     // The width a ComboBox reserves for its arrow, so both controls place the glyph alike.
     private const double GLYPH_AREA_WIDTH = 22;
 
-    private static readonly Func<Palette, Color> _defaultSplitLine = static palette => palette.ControlBorder;
-
     private static DelegateControlTemplate<SplitButton>? _instance;
 
     /// <summary>Gets the shared template definition; each control that applies it builds its own tree.</summary>
-    public static DelegateControlTemplate<SplitButton> Instance
-        => _instance ??= Create(faceStyle: null, _defaultSplitLine);
+    public static DelegateControlTemplate<SplitButton> Instance => _instance ??= new(Build);
 
-    /// <summary>
-    /// The same tree dressed for a chrome of another color: the faces take the given style, and the split
-    /// line the given color. A style rather than a style name, because the template hands it to the faces
-    /// through a sheet of their own scope: nothing outside this control can reach or take that look.
-    /// </summary>
-    public static DelegateControlTemplate<SplitButton> WithFaceStyle(
-        Style faceStyle,
-        Func<Palette, Color> splitLineColorSelector)
-    {
-        ArgumentNullException.ThrowIfNull(faceStyle);
-        ArgumentNullException.ThrowIfNull(splitLineColorSelector);
-        return Create(faceStyle, splitLineColorSelector);
-    }
-
-    private static DelegateControlTemplate<SplitButton> Create(
-        Style? faceStyle,
-        Func<Palette, Color> splitLineColorSelector)
-        => new((owner, ctx) => Build(owner, ctx, faceStyle, splitLineColorSelector))
-        {
-            // The hairline width is snapped to device pixels when the theme callback runs, which a
-            // scale change alone does not trigger.
-            RebuildOnDpiChange = true,
-        };
-
-    private static Element Build(
-        SplitButton owner,
-        ControlTemplateContext ctx,
-        Style? faceStyle,
-        Func<Palette, Color> splitLineColorSelector)
+    private static Element Build(SplitButton owner, ControlTemplateContext ctx)
     {
         // Only the outer corners round; the shared edge stays square so the two fills meet flush and
         // the pair still reads as one button.
@@ -62,26 +31,18 @@ internal static class SplitButtonTemplate
         ctx.Bind(primary, Control.PaddingProperty);
         ctx.Bind(primary, Control.CornerRadiusProperty);
 
-        // The hairline is what tells a split button from a plain drop-down button: it marks where the
+        // The rule is what tells a split button from a plain drop-down button: it marks where the
         // primary action ends and the menu begins. It rides the right edge of the primary column rather
-        // than holding a column of its own, so neither its colour nor its width reaches the grid
-        // definition, where a value read at build time would freeze the theme and scale it was built at.
-        // Whole device pixels: a fractional width puts the hairline on a half pixel, where it can
-        // collapse to nothing or render two pixels wide.
-        var splitter = new Border
+        // than holding a column of its own, so the two faces stay flush. Its colour and width come from
+        // its own style and from the owner's style, which names it.
+        var splitter = new Separator
         {
             Margin = new(0, 4),
             HorizontalAlignment = HorizontalAlignment.Right,
             // It overlays the primary face, which owns the pointer along that edge.
             IsHitTestVisible = false,
-        }
-            .WithTheme((t, border) =>
-            {
-                border.Background = splitLineColorSelector(t.Palette);
-                border.Width = LayoutRounding.SnapThicknessToPixels(
-                    t.Metrics.ControlBorderThickness, border.GetDpi() / 96.0, 1);
-            })
-            .Column(0);
+        }.Column(0);
+        ctx.Register(SplitButton.NAME_SEPARATOR, splitter);
 
         var dropDown = new DropDownFaceButton
         {
@@ -102,15 +63,6 @@ internal static class SplitButtonTemplate
             ClipToBounds = true,
         };
         ctx.BindChrome(chrome);
-
-        if (faceStyle != null)
-        {
-            // A type rule on the chrome: the faces resolve from the nearest sheet up their context chain,
-            // so this dresses them without a name anyone outside this control could reach.
-            var sheet = new StyleSheet();
-            sheet.Define<DropDownFaceButton>(faceStyle);
-            chrome.StyleSheet = sheet;
-        }
 
         return chrome;
     }

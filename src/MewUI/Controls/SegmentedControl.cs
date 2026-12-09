@@ -1,220 +1,87 @@
 namespace Aprillz.MewUI.Controls;
 
 /// <summary>
-/// A horizontal strip of mutually exclusive segments (iOS UISegmentedControl / WinUI Segmented style).
-/// Single selection highlights the chosen segment with the accent color. Use for a small fixed set of
-/// options (view-mode switches, filters) where a <see cref="ComboBox"/> is too indirect and a
-/// <see cref="RadioButton"/> group too large. For independent segments (toolbar / toggle cluster) use
-/// <see cref="ButtonGroup"/>.
+/// A strip of mutually exclusive segments: an items control that lays its items out in one row of equal widths and
+/// selects one of them. Use it for a small fixed set of options (view-mode switches, filters) where a
+/// <see cref="ComboBox"/> is too indirect and a <see cref="RadioButton"/> group too large. For independent
+/// buttons joined into one frame use <see cref="ButtonGroup"/>.
 /// </summary>
-public partial class SegmentedControl : SegmentedBase, ISelector, IIndexedSelector
+/// <remarks>
+/// Each item sits in a <see cref="SegmentedItem"/>, whose style draws the selected and hovered background and the
+/// divider. <see cref="ItemsControl.ItemsLayout"/> replaces the row with another panel.
+/// </remarks>
+public partial class SegmentedControl : SelectingItemsControl
 {
+    // Removes beforefieldinit so the registration below does not depend on some other static field being read.
+    static SegmentedControl() { }
+
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<SegmentedControl>(DefaultStyles.CreateSegmentedControlStyle);
 
-    private readonly SelectionSync _selection;
-
-    public static readonly MewProperty<int> SelectedIndexProperty =
-        MewProperty<int>.Register<SegmentedControl>(nameof(SelectedIndex), -1,
-            MewPropertyOptions.BindsTwoWayByDefault,
-            static (self, _, newVal) => self.OnSelectedIndexPropertyChanged(newVal));
-
-    public static readonly MewProperty<object?> SelectedItemProperty =
-        MewProperty<object?>.Register<SegmentedControl>(nameof(SelectedItem), null,
-            MewPropertyOptions.BindsTwoWayByDefault,
-            static (self, _, newVal) => self.OnSelectedItemPropertyChanged(newVal));
-
-    static SegmentedControl()
-    {
-        FocusableProperty.OverrideDefaultValue<SegmentedControl>(true);
-        // Segments share an equal width; selection is a mutually exclusive choice.
-        SizingProperty.OverrideDefaultValue<SegmentedControl>(SegmentSizing.Uniform);
-    }
+    private static readonly ItemsLayout _equalWidthRow =
+        new PanelLayout { Template = new ItemsPanelTemplate(static () => new UniformGrid { Rows = 1 }) };
 
     public SegmentedControl()
     {
-        _selection = new SelectionSync(() => Items,
-            value => SetCurrentValue(SelectedIndexProperty, value),
-            value => SetCurrentValue(SelectedItemProperty, value),
-            null,
-            value => CommitTargetValue(SelectedIndexProperty, value),
-            value => CommitTargetValue(SelectedItemProperty, value));
-    }
-
-    /// <summary>Gets or sets the selected segment index (-1 means no selection).</summary>
-    public int SelectedIndex
-    {
-        get => GetValue(SelectedIndexProperty);
-        set => SetValue(SelectedIndexProperty, value);
-    }
-
-    /// <summary>Gets the currently selected item object, or <see langword="null"/> when nothing is selected.</summary>
-    public object? SelectedItem
-    {
-        get => GetValue(SelectedItemProperty);
-        set => SetValue(SelectedItemProperty, value);
+        ItemPadding = new Thickness(12, 4);
+        ApplyScrollModes(_presenter);
     }
 
     /// <summary>Gets the display text of the selected segment, or <see langword="null"/>.</summary>
     public string? SelectedText =>
-        SelectedIndex >= 0 && SelectedIndex < Items.Count ? Items.GetText(SelectedIndex) : null;
+        SelectedIndex >= 0 && SelectedIndex < ItemsSource.Count ? ItemsSource.GetText(SelectedIndex) : null;
 
-    /// <summary>Occurs when the selected segment changes.</summary>
-    public event Action<object?>? SelectionChanged;
+    private protected override ItemsLayout DefaultItemsLayout => _equalWidthRow;
 
-    protected override void OnSegmentClicked(int index)
+    private protected override void ApplyScrollModes(IItemsPresenter presenter)
     {
-        CommitTargetValue(SelectedIndexProperty, index);
+        // The strip takes the size of its segments and never scrolls.
+        ScrollHost.HorizontalScroll = ScrollMode.Disabled;
+        ScrollHost.VerticalScroll = ScrollMode.Disabled;
+    }
 
-        if (FindVisualRoot() is Window window)
+    protected override ItemContainer CreateContainerForItem() => new SegmentedItem();
+
+    protected override void PrepareContainerForItem(ItemContainer container, object? item, int index)
+    {
+        base.PrepareContainerForItem(container, item, index);
+
+        if (container is SegmentedItem segment)
         {
-            window.FocusManager.SetFocus(this, resolveDefault: false);
+            segment.Padding = ItemPadding;
+            segment.CentersContent = true;
+            segment.SetStripPlace(index, LayoutPanel);
         }
     }
 
-    protected override void OnItemsViewSelectionChanged(int index)
-    {
-        _selection.SyncFromModel();
-        UpdateSelectionVisuals();
-        SelectionChanged?.Invoke(Items.SelectedItem);
-        InvalidateVisual();
-    }
+    /// <summary>Returns false for a segment whose container is disabled.</summary>
+    protected override bool CanSelect(int index)
+        => !TryGetContainer(index, out var container) || container.IsEnabled;
 
-    private ISelectableItemsView? _selectionSource;
+    private protected override bool SelectsOn(MouseEventArgs e) => e.Button == MouseButton.Left;
 
-    protected override void OnSegmentsRebuilt()
+    protected override void OnMewPropertyChanged(MewProperty property)
     {
-        bool isOtherSource = !ReferenceEquals(_selectionSource, Items);
-        _selectionSource = Items;
-        _selection.SyncFromModel();
-        _selection.TryApplyPending(isOtherSource);
-        UpdateSelectionVisuals();
-    }
+        base.OnMewPropertyChanged(property);
 
-    private void OnSelectedIndexPropertyChanged(int newIndex)
-    {
-        if (_selection.Syncing)
+        if (property.Id == SelectionModeProperty.Id && SelectionMode != ItemsSelectionMode.Single)
         {
-            return;
+            SelectionMode = ItemsSelectionMode.Single;
+            throw new NotSupportedException("A segmented control selects one segment.");
         }
-
-        // Reject selecting a disabled segment: revert to the view's current index.
-        if (newIndex >= 0 && newIndex < Items.Count && !IsSegmentEnabled(newIndex))
-        {
-            _selection.SyncFromModel();
-            return;
-        }
-
-        _selection.PushIndex(newIndex);
     }
 
-    private void OnSelectedItemPropertyChanged(object? item) => _selection.PushItem(item);
-
-    private void UpdateSelectionVisuals()
-    {
-        int selected = SelectedIndex;
-        for (int i = 0; i < SegmentCount; i++)
-        {
-            if (SegmentAt(i) is SegmentButton btn)
+    private protected override IDataTemplate CreateDefaultItemTemplate()
+        => new DelegateTemplate<object?>(
+            build: _ => new TextBlock
             {
-                btn.IsChecked = btn.Index == selected;
-            }
-        }
-    }
-
-    protected override void OnKeyDown(KeyEventArgs e)
-    {
-        base.OnKeyDown(e);
-        if (e.Handled || !IsEffectivelyEnabled)
-        {
-            return;
-        }
-
-        if (Items.Count == 0)
-        {
-            return;
-        }
-
-        switch (e.Key)
-        {
-            case Key.Left:
-                SelectAdjacent(-1);
-                e.Handled = true;
-                break;
-            case Key.Right:
-                SelectAdjacent(+1);
-                e.Handled = true;
-                break;
-            case Key.Home:
-                SelectEdge(forward: true);
-                e.Handled = true;
-                break;
-            case Key.End:
-                SelectEdge(forward: false);
-                e.Handled = true;
-                break;
-        }
-    }
-
-    private void SelectAdjacent(int direction)
-    {
-        int count = Items.Count;
-        int i = SelectedIndex;
-        while (true)
-        {
-            i += direction;
-            if (i < 0 || i >= count)
-            {
-                return;
-            }
-
-            if (IsSegmentEnabled(i))
-            {
-                CommitTargetValue(SelectedIndexProperty, i);
-                return;
-            }
-        }
-    }
-
-    private void SelectEdge(bool forward)
-    {
-        int count = Items.Count;
-        if (forward)
-        {
-            for (int i = 0; i < count; i++)
-            {
-                if (IsSegmentEnabled(i))
-                {
-                    CommitTargetValue(SelectedIndexProperty, i);
-                    return;
-                }
-            }
-        }
-        else
-        {
-            for (int i = count - 1; i >= 0; i--)
-            {
-                if (IsSegmentEnabled(i))
-                {
-                    CommitTargetValue(SelectedIndexProperty, i);
-                    return;
-                }
-            }
-        }
-    }
-
-    protected override void OnVisualStateChanged(VisualState oldState, VisualState newState)
-    {
-        base.OnVisualStateChanged(oldState, newState);
-
-        if (oldState.IsFocused == newState.IsFocused)
-        {
-            return;
-        }
-
-        for (int i = 0; i < SegmentCount; i++)
-        {
-            SegmentAt(i)?.RefreshOwnerState();
-        }
-    }
+                IsHitTestVisible = false,
+                TextWrapping = TextWrapping.NoWrap,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextAlignment = TextAlignment.Center,
+                VerticalTextAlignment = TextAlignment.Center,
+            },
+            bind: (view, _, index, _) =>
+                DefaultItemTemplates.SyncTextAndFont((TextBlock)view, ItemsSource.GetText(index), this));
 }

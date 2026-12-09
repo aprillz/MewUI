@@ -48,7 +48,7 @@ public sealed partial class ToggleSwitch : ToggleBase
 
     protected override Size MeasureContent(Size availableSize)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return base.MeasureContent(availableSize);
         }
@@ -74,7 +74,7 @@ public sealed partial class ToggleSwitch : ToggleBase
 
     protected override void ArrangeContent(Rect bounds)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             base.ArrangeContent(bounds);
             return;
@@ -113,7 +113,7 @@ public sealed partial class ToggleSwitch : ToggleBase
     protected override void OnRender(IGraphicsContext context)
     {
         // A template owns the control's entire visuals; the built-in track would double-render.
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return;
         }

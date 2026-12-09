@@ -95,7 +95,7 @@ public sealed class ExpanderTemplateTests
     }
 
     [TestMethod]
-    public void CollapsedContent_DoesNotParticipateInVisualTree()
+    public void DefaultTemplate_HidesCollapsedContentAndTogglesFromTheHeaderRow()
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -103,18 +103,34 @@ public sealed class ExpanderTemplateTests
             return;
         }
 
+        var header = new TextBlock { Text = "title" };
         var content = new Border();
         var window = HeadlessWindow.Create();
-        var expander = new Expander { Header = new TextBlock { Text = "title" }, Content = content, IsExpanded = true };
+        var expander = new Expander { Header = header, Content = content, IsExpanded = true };
         window.Content = expander;
         window.PerformLayout();
 
-        Assert.IsTrue(VisitsChild(expander, content), "expanded content participates in the visual tree");
+        Assert.IsTrue(expander.IsTemplateApplied, "the default style supplies the template");
+        var contentPresenter = (ContentPresenter)content.Parent!;
+        Assert.IsTrue(contentPresenter.IsVisible, "expanded content is shown");
 
-        expander.IsExpanded = false;
+        ToggleButton? toggle = null;
+        VisualTree.Visit(expander, element =>
+        {
+            if (element is ToggleButton found)
+            {
+                toggle ??= found;
+            }
+        });
+        Assert.IsNotNull(toggle, "the default template has a header toggle");
+        Assert.IsTrue(toggle.IsChecked, "the header row starts checked while expanded");
+        Assert.IsTrue(toggle.Bounds.Contains(header.Bounds.TopLeft), "the header sits in the toggle row");
+
+        toggle.IsChecked = false;
         window.PerformLayout();
 
-        Assert.IsFalse(VisitsChild(expander, content), "collapsed content is not part of this frame's visual tree");
+        Assert.IsFalse(expander.IsExpanded, "the header row collapses the expander");
+        Assert.IsFalse(contentPresenter.IsVisible, "collapsed content is hidden");
     }
 
     private static DelegateControlTemplate<Expander> ToggleTemplate(ToggleButton toggle)
@@ -170,20 +186,5 @@ public sealed class ExpanderTemplateTests
 
         toggle.IsChecked = false;
         Assert.IsTrue(expander.IsExpanded, "a part from a discarded template no longer drives the expander");
-    }
-
-    private static bool VisitsChild(IVisualTreeHost host, Element child)
-    {
-        bool visited = false;
-        host.VisitChildren(candidate =>
-        {
-            if (ReferenceEquals(candidate, child))
-            {
-                visited = true;
-                return false;
-            }
-            return true;
-        });
-        return visited;
     }
 }

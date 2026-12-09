@@ -175,9 +175,11 @@ public sealed class ContentPresenterTests
         Assert.AreEqual(changed, part.Background, "the binding forwards later owner changes");
 
         host.Template = null;
-        var afterRelease = Color.FromRgb(0, 200, 0);
-        host.Background = afterRelease;
-        Assert.AreEqual(changed, part.Background, "released bindings no longer forward");
+        var unbound = new Border().Background;
+        Assert.AreEqual(unbound, part.Background, "a released binding takes its value with it");
+
+        host.Background = Color.FromRgb(0, 200, 0);
+        Assert.AreEqual(unbound, part.Background, "released bindings no longer forward");
     }
 
     [TestMethod]

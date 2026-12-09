@@ -356,6 +356,8 @@ public abstract partial class ScrollableItemsBase : Control, ISubtreeInvalidatio
     /// <summary>The element that holds the scroll viewer inside a template; null without one.</summary>
     private protected virtual Element? TemplateItemsArea => null;
 
+    internal override Element? TemplateLayoutArea => TemplateItemsArea;
+
     /// <summary>
     /// Returns the current viewport height in DIPs, accounting for border insets and padding.
     /// Returns 0 when the control has not been arranged.

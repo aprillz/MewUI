@@ -71,7 +71,7 @@ public sealed partial class GroupBox : HeaderedContentControl
     /// <returns>The desired size.</returns>
     protected override Size MeasureContent(Size availableSize)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return base.MeasureContent(availableSize);
         }
@@ -120,7 +120,7 @@ public sealed partial class GroupBox : HeaderedContentControl
 
     protected override void ArrangeContent(Rect bounds)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             base.ArrangeContent(bounds);
             return;
@@ -166,7 +166,7 @@ public sealed partial class GroupBox : HeaderedContentControl
 
     protected override void OnRender(IGraphicsContext context)
     {
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return;
         }

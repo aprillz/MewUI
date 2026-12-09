@@ -1,12 +1,12 @@
+using System.Numerics;
 using Aprillz.MewUI.Animation;
-using Aprillz.MewUI.Rendering;
 
 namespace Aprillz.MewUI.Controls;
 
 /// <summary>
 /// A breadcrumb separator chevron that opens a list of the folder's subdirectories. It reuses the popup
-/// lifecycle from <see cref="PopupOwnerBase"/> and renders only a bare chevron (no ComboBox chrome), so
-/// it keeps the plain glyph footprint. The chevron rotates from "&gt;" to "v" as the popup opens.
+/// lifecycle from <see cref="PopupOwnerBase"/> and its template shows only a bare chevron (no ComboBox
+/// chrome), so it keeps the plain glyph footprint. The chevron rotates from "&gt;" to "v" as the popup opens.
 /// </summary>
 internal sealed class BreadcrumbDropDown : PopupOwnerBase
 {
@@ -25,6 +25,8 @@ internal sealed class BreadcrumbDropDown : PopupOwnerBase
                 Setter.Create(BackgroundProperty, theme => theme.Palette.ButtonHoverBackground.WithAlpha(0)),
                 Setter.Create(BorderThicknessProperty, 0.0),
                 Setter.Create(CornerRadiusProperty, theme => theme.Metrics.ControlCornerRadius),
+                Setter.Create(TemplateProperty, (ControlTemplate?)new DelegateControlTemplate<BreadcrumbDropDown>(BuildTemplate)),
+                Setter.ForTarget(DropDownBase.NAME_CHEVRON, TextElement.ForegroundProperty, theme => theme.Palette.DisabledText),
             ],
             Triggers =
             [
@@ -43,6 +45,7 @@ internal sealed class BreadcrumbDropDown : PopupOwnerBase
 
     private const double GLYPH_SIZE = 4;
     private const double ANIM_MS = 140;
+    private const string NAME_ROTATION = "ChevronRotation";
 
     private readonly string _folderPath;
     private readonly Func<string, IReadOnlyList<string>> _listSubdirs;
@@ -53,6 +56,7 @@ internal sealed class BreadcrumbDropDown : PopupOwnerBase
     private double _progress;        // 0 closed .. 1 open (chevron rotation)
     private double _fromProgress;
     private double _toProgress;
+    private TransformDecorator? _rotation;
 
     public BreadcrumbDropDown(string folderPath, Func<string, IReadOnlyList<string>> listSubdirs, Action<string> navigate)
     {
@@ -71,10 +75,39 @@ internal sealed class BreadcrumbDropDown : PopupOwnerBase
         VerticalAlignment = VerticalAlignment.Stretch;
     }
 
-    // The glyph footprint (GlyphElement measures GlyphSize*2) plus padding; FrameworkElement does not add
-    // padding around MeasureContent, so include it here to size the clickable/hover segment.
-    protected override Size MeasureContent(Size availableSize)
-        => new(GLYPH_SIZE * 2 + Padding.HorizontalThickness, GLYPH_SIZE * 2 + Padding.VerticalThickness);
+    private static Element BuildTemplate(BreadcrumbDropDown owner, ControlTemplateContext ctx)
+    {
+        var chevron = new GlyphElement { Kind = GlyphKind.ChevronRight, GlyphSize = GLYPH_SIZE };
+        ctx.Register(DropDownBase.NAME_CHEVRON, chevron);
+
+        // '>' rotates toward 'v' about its centre as the popup opens.
+        var rotation = new TransformDecorator { Child = chevron }.Center();
+        ctx.Register(NAME_ROTATION, rotation);
+
+        var popupHost = new Border();
+        ctx.Register(PART_POPUP_HOST, popupHost);
+        var popup = new Popup { Content = popupHost };
+        ctx.Register(PART_POPUP, popup);
+
+        // The padding around the glyph footprint sizes the clickable and hover segment.
+        var chrome = new Border { Child = new Grid().Children(rotation, popup) };
+        ctx.BindChrome(chrome);
+        ctx.Bind(chrome, PaddingProperty);
+        return chrome;
+    }
+
+    protected override void OnApplyTemplate()
+    {
+        base.OnApplyTemplate();
+        _rotation = GetTemplateChild<TransformDecorator>(NAME_ROTATION);
+        UpdateRotation();
+    }
+
+    protected override void OnTemplateDetached()
+    {
+        _rotation = null;
+        base.OnTemplateDetached();
+    }
 
     protected override bool PopupSizesToContent => true;
 
@@ -124,26 +157,6 @@ internal sealed class BreadcrumbDropDown : PopupOwnerBase
         }
     }
 
-    protected override void OnRender(IGraphicsContext context)
-    {
-        // The popup owner base draws no chrome, so the styled fill is drawn here.
-        DrawBackgroundAndBorder(context, Bounds, Background, BorderBrush, BorderThickness, CornerRadius);
-
-        var color = Theme.Palette.DisabledText;
-        double angle = _progress * (Math.PI / 2);   // '>' rotates toward 'v' as the popup opens
-        double centerX = Bounds.X + Bounds.Width / 2;
-        double centerY = Bounds.Y + Bounds.Height / 2;
-
-        var saved = context.GetTransform();
-        context.Translate(centerX, centerY);
-        context.Rotate(angle);
-        Glyph.Draw(context, new Point(0, 0), GLYPH_SIZE, color, GlyphKind.ChevronRight);
-        context.SetTransform(saved);
-
-        // Popup bounds update.
-        base.OnRender(context);
-    }
-
     private void AnimateTo(double target)
     {
         _fromProgress = _progress;
@@ -158,7 +171,15 @@ internal sealed class BreadcrumbDropDown : PopupOwnerBase
     private void OnAnimationTick(double easedProgress)
     {
         _progress = _fromProgress + (_toProgress - _fromProgress) * easedProgress;
-        InvalidateVisual();
+        UpdateRotation();
+    }
+
+    private void UpdateRotation()
+    {
+        if (_rotation != null)
+        {
+            _rotation.Transform = Matrix3x2.CreateRotation((float)(_progress * (Math.PI / 2)));
+        }
     }
 
     protected override void OnDispose()

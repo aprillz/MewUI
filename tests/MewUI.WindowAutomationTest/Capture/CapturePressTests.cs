@@ -16,7 +16,6 @@ public sealed class CapturePressTests
     [DataRow("CheckBox")]
     [DataRow("RadioButton")]
     [DataRow("ToggleSwitch")]
-    [DataRow("SegmentButton")]
     [DataRow("RepeatButton")]
     public Task ReleaseAway_EndsTheCaptureAndTheNextClickWorks(string kind) => CaptureScene.RunAsync(async scene =>
     {
@@ -41,7 +40,6 @@ public sealed class CapturePressTests
     [DataRow("CheckBox")]
     [DataRow("RadioButton")]
     [DataRow("ToggleSwitch")]
-    [DataRow("SegmentButton")]
     [DataRow("RepeatButton")]
     public Task PressedLook_FollowsThePointerDuringThePress(string kind) => CaptureScene.RunAsync(async scene =>
     {
@@ -202,8 +200,6 @@ public sealed class CapturePressTests
                     var toggleSwitch = new ToggleSwitch();
                     return new PressSubject(toggleSwitch, () => toggleSwitch.IsChecked ? 1 : 0);
                 }
-                case "SegmentButton":
-                    return new PressSubject(new SegmentButton(), null);
                 case "RepeatButton":
                     return new PressSubject(new RepeatButton { Content = new TextBlock { Text = "repeat" } }, null);
                 default:

@@ -24,6 +24,8 @@ public class TransitionContentControl : Control, IVisualTreeHost
     {
         _exitSlot = new TransitionSlot();
         _enterSlot = new TransitionSlot();
+        RecordTemplatedParent(_exitSlot, this);
+        RecordTemplatedParent(_enterSlot, this);
         AttachChild(_exitSlot);
         AttachChild(_enterSlot);
     }

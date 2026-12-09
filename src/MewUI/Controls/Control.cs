@@ -336,10 +336,12 @@ public abstract partial class Control : TextElement
             throw new InvalidOperationException("The template visual root already has a visual parent.");
         }
 
+        // Recorded before the attach, whose style resolution reads it.
+        RecordTemplatedParent(root, this);
+
         // Attach through the Parent setter so theme/DPI/inherited state fans out into the
         // template subtree before parts are used.
         root.Parent = this;
-        RecordTemplatedParent(root, this);
         var instance = new ControlTemplateInstance { VisualRoot = root, Context = context };
         _templateInstance = instance;
 
@@ -347,7 +349,10 @@ public abstract partial class Control : TextElement
         // rooted presenter and picks up the correct inherited state.
         WirePresenters(root, instance);
 
-        OnTemplateInstanceAttached();
+        // The style resolved before this build, so what it holds for the named elements goes in now.
+        ApplyTargetStyleValuesToNewTemplate();
+
+        ReleaseSlotVisuals();
         OnApplyTemplate();
         return true;
     }
@@ -366,29 +371,34 @@ public abstract partial class Control : TextElement
     }
 
     /// <summary>
-    /// Called after the template instance is attached and presenters are wired,
-    /// before <see cref="OnApplyTemplate"/>. Slots detach compat visual links here.
+    /// Runs before <see cref="OnApplyTemplate"/>: a slot the template did not take over gives up its
+    /// visual position under the control here, so a derived hook already sees the final tree.
     /// </summary>
-    private protected virtual void OnTemplateInstanceAttached() { }
+    private protected virtual void ReleaseSlotVisuals() { }
 
     /// <summary>
-    /// Called after the template instance is torn down. Slots re-host their
-    /// logical children visually here so the non-template path keeps working.
+    /// Runs before <see cref="OnTemplateDetached"/>: slots return to their visual position under the control.
     /// </summary>
-    private protected virtual void OnTemplateInstanceDetached() { }
+    private protected virtual void RestoreSlotVisuals() { }
 
     internal Element? TemplateVisualRoot => _templateInstance?.VisualRoot;
 
-    internal bool HasTemplateInstance => _templateInstance != null;
+    internal sealed override Element? FindStyleTarget(string name) => _templateInstance?.Context.Find(name);
 
-    /// <summary>The applied template's part registry, so a control can bind its own properties to parts; null without a template.</summary>
-    private protected ControlTemplateContext? TemplateContext => _templateInstance?.Context;
+    /// <summary>Gets whether a template's visual tree is built and attached.</summary>
+    protected internal bool IsTemplateApplied => _templateInstance != null;
 
     /// <summary>
-    /// The slot a <see cref="ContentPresenter"/> projects when its ContentSource is not set.
-    /// Null leaves such a presenter empty.
+    /// Gets the part registry of the applied template, through which the control binds its properties
+    /// to parts; null while no template is applied.
     /// </summary>
-    private protected virtual MewProperty<Element?>? DefaultContentSource => null;
+    protected internal ControlTemplateContext? AppliedTemplateContext => _templateInstance?.Context;
+
+    /// <summary>
+    /// Gets the slot a <see cref="ContentPresenter"/> shows when its ContentSource is not set; null leaves
+    /// such a presenter to show its own content.
+    /// </summary>
+    protected virtual MewProperty<Element?>? DefaultContentSource => null;
 
     internal MewProperty<Element?>? ResolveDefaultContentSource() => DefaultContentSource;
 
@@ -410,16 +420,47 @@ public abstract partial class Control : TextElement
     }
 
     /// <summary>
-    /// Called after the template's visual tree is built and attached. Look up named parts here.
+    /// Called after the template's visual tree is built and attached. Look up named parts and connect them here.
     /// </summary>
     protected virtual void OnApplyTemplate() { }
+
+    /// <summary>
+    /// Called after the template's visual tree is detached, on a template change or a rebuild. Release
+    /// what <see cref="OnApplyTemplate"/> connected; the parts are discarded afterwards.
+    /// </summary>
+    protected virtual void OnTemplateDetached() { }
 
     /// <summary>
     /// Returns the named template part, or null when no template is applied or the part is missing.
     /// </summary>
     /// <param name="name">The part name registered during the template build.</param>
+    /// <exception cref="InvalidOperationException">The part is registered with another type.</exception>
     protected T? GetTemplateChild<T>(string name) where T : Element
-        => _templateInstance?.Context.Find(name) as T;
+    {
+        var part = _templateInstance?.Context.Find(name);
+        if (part == null)
+        {
+            return null;
+        }
+
+        if (part is T typed)
+        {
+            return typed;
+        }
+
+        throw new InvalidOperationException(
+            $"The {GetType().Name} template registered '{name}' as {part.GetType().Name}; the control needs {typeof(T).Name}.");
+    }
+
+    /// <summary>
+    /// Returns the named template part the control cannot work without.
+    /// </summary>
+    /// <param name="name">The part name registered during the template build.</param>
+    /// <exception cref="InvalidOperationException">The part is missing or registered with another type.</exception>
+    protected T GetRequiredTemplateChild<T>(string name) where T : Element
+        => GetTemplateChild<T>(name)
+            ?? throw new InvalidOperationException(
+                $"The {GetType().Name} template must register a {typeof(T).Name} part named '{name}'.");
 
     private void OnTemplateChanged()
     {
@@ -448,7 +489,8 @@ public abstract partial class Control : TextElement
                 instance.VisualRoot.Parent = null;
             }
 
-            OnTemplateInstanceDetached();
+            RestoreSlotVisuals();
+            OnTemplateDetached();
         }
     }
 
