@@ -13,12 +13,9 @@ namespace Aprillz.MewUI;
 /// </remarks>
 public sealed class InputMap
 {
-    private Dictionary<KeySequence, InputMapEntry>? _byResolvedSequence;
+    // Keyed by KeySequence.ToCode of the resolved sequence: a dictionary over the sequence struct would be compiled into every app.
+    private Dictionary<long, InputMapEntry>? _byResolvedSequence;
     private Dictionary<Command, List<KeySequence>>? _sequencesByCommand;
-
-    // Every proper prefix of a mapped sequence of two or more strokes; rebuilt on the first lookup after a change.
-    private HashSet<KeySequence>? _resolvedPrefixes;
-    private bool _prefixesStale;
 
     /// <summary>
     /// Occurs when the map's gesture semantics change, so shortcut presentation can re-resolve.
@@ -56,14 +53,14 @@ public sealed class InputMap
             }
         }
 
-        var bySequence = _byResolvedSequence ??= new Dictionary<KeySequence, InputMapEntry>(capacity: 4);
+        var bySequence = _byResolvedSequence ??= new Dictionary<long, InputMapEntry>(capacity: 4);
         var byCommand = _sequencesByCommand ??= new Dictionary<Command, List<KeySequence>>(capacity: 4);
 
         var entry = new InputMapEntry(command, data);
         foreach (var sequence in sequences)
         {
             ClaimSequence(sequence);
-            bySequence[sequence.Resolve()] = entry;
+            bySequence[sequence.Resolve().ToCode()] = entry;
         }
 
         // Sequences mapped with other data stay, so the command's list accumulates across values.
@@ -90,8 +87,8 @@ public sealed class InputMap
 
         ClaimSequence(sequence);
 
-        var bySequence = _byResolvedSequence ??= new Dictionary<KeySequence, InputMapEntry>(capacity: 4);
-        bySequence[sequence.Resolve()] = new InputMapEntry(execute, canExecute);
+        var bySequence = _byResolvedSequence ??= new Dictionary<long, InputMapEntry>(capacity: 4);
+        bySequence[sequence.Resolve().ToCode()] = new InputMapEntry(execute, canExecute);
         OnChanged();
         return this;
     }
@@ -194,7 +191,7 @@ public sealed class InputMap
 
     internal bool TryGetEntry(KeySequence resolvedSequence, out InputMapEntry entry)
     {
-        if (_byResolvedSequence != null && _byResolvedSequence.TryGetValue(resolvedSequence, out var found))
+        if (_byResolvedSequence != null && _byResolvedSequence.TryGetValue(resolvedSequence.ToCode(), out var found))
         {
             entry = found;
             return true;
@@ -224,30 +221,26 @@ public sealed class InputMap
 
     private bool IsPrefix(KeySequence resolvedSequence)
     {
-        if (_prefixesStale)
+        // A map holds a handful of sequences, so a scan answers this without a prefix table to keep in step.
+        if (_byResolvedSequence == null)
         {
-            _prefixesStale = false;
-            _resolvedPrefixes?.Clear();
-            if (_byResolvedSequence != null)
+            return false;
+        }
+
+        long code = resolvedSequence.ToCode();
+        int length = resolvedSequence.Length;
+        foreach (var pair in _byResolvedSequence)
+        {
+            if (KeySequence.CodeLength(pair.Key) > length && KeySequence.PrefixCode(pair.Key, length) == code)
             {
-                foreach (var mapped in _byResolvedSequence.Keys)
-                {
-                    for (int count = 1; count < mapped.Length; count++)
-                    {
-                        (_resolvedPrefixes ??= new HashSet<KeySequence>()).Add(mapped.Prefix(count));
-                    }
-                }
+                return true;
             }
         }
 
-        return _resolvedPrefixes != null && _resolvedPrefixes.Contains(resolvedSequence);
+        return false;
     }
 
-    private void OnChanged()
-    {
-        _prefixesStale = true;
-        Changed?.Invoke();
-    }
+    private void OnChanged() => Changed?.Invoke();
 
     /// <summary>
     /// Removes any existing entry for the sequence (runtime remap steals it from its previous
@@ -261,7 +254,7 @@ public sealed class InputMap
         }
 
         var resolved = sequence.Resolve();
-        if (!_byResolvedSequence.Remove(resolved, out var previous))
+        if (!_byResolvedSequence.Remove(resolved.ToCode(), out var previous))
         {
             return false;
         }
@@ -291,7 +284,7 @@ public sealed class InputMap
         {
             foreach (var sequence in sequences)
             {
-                _byResolvedSequence.Remove(sequence.Resolve());
+                _byResolvedSequence.Remove(sequence.Resolve().ToCode());
             }
         }
 
@@ -311,7 +304,7 @@ public sealed class InputMap
         bool removed = false;
         for (int index = sequences.Count - 1; index >= 0; index--)
         {
-            var resolved = sequences[index].Resolve();
+            long resolved = sequences[index].Resolve().ToCode();
             if (_byResolvedSequence != null &&
                 _byResolvedSequence.TryGetValue(resolved, out var entry) &&
                 Equals(entry.Data, data))

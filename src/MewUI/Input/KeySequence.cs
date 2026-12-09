@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 
@@ -166,6 +167,39 @@ public readonly struct KeySequence : IEquatable<KeySequence>
     }
 
     /// <summary>The first <paramref name="count"/> strokes.</summary>
+    /// <summary>
+    /// Packs the strokes into one value, 16 bits per stroke from the low end, so that two sequences are equal exactly
+    /// when their codes are.
+    /// </summary>
+    internal long ToCode()
+    {
+        long code = 0;
+        for (int index = 0; index < _length; index++)
+        {
+            var stroke = _strokes[index];
+            Debug.Assert((uint)stroke.Key < 1u << 11 && (uint)stroke.Modifiers < 1u << 5);
+            code |= (long)(((int)stroke.Key << 5) | (int)stroke.Modifiers) << (index * 16);
+        }
+
+        return code;
+    }
+
+    /// <summary>Returns the number of strokes in a code from <see cref="ToCode"/>.</summary>
+    internal static int CodeLength(long code)
+    {
+        int length = 0;
+        while (length < MAX_LENGTH && ((code >> (length * 16)) & 0xFFFF) != 0)
+        {
+            length++;
+        }
+
+        return length;
+    }
+
+    /// <summary>Returns the code of the first <paramref name="count"/> strokes of a code from <see cref="ToCode"/>.</summary>
+    internal static long PrefixCode(long code, int count)
+        => count >= MAX_LENGTH ? code : code & ((1L << (count * 16)) - 1);
+
     internal KeySequence Prefix(int count)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)count, (uint)_length, nameof(count));
