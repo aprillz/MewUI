@@ -84,7 +84,7 @@ public sealed class DropDownButtonTests
         window.Content = button;
         window.PerformLayout();
 
-        Assert.IsTrue(button.HasTemplateInstance,
+        Assert.IsTrue(button.IsTemplateApplied,
             "a partial named style is layered over the DropDownButton default Template");
         Assert.AreEqual(new Thickness(8, 4, 8, 4), button.Padding);
     }
@@ -111,7 +111,7 @@ public sealed class DropDownButtonTests
         window.Content = button;
         window.PerformLayout();
 
-        Assert.IsFalse(button.HasTemplateInstance);
+        Assert.IsFalse(button.IsTemplateApplied);
         Assert.IsNull(button.Template,
             "a full replacement style is responsible for supplying its own Template");
         Assert.AreEqual(default, button.Padding);
@@ -194,15 +194,22 @@ public sealed class DropDownButtonTests
     }
 
     [TestMethod]
-    public void WithoutVisualRoot_KeepsStateClosed()
+    public void WithoutVisualRoot_KeepsTheValueAndOpensOnceInAWindow()
     {
         if (SkipOnNonWindows()) return;
 
         var button = new DropDownButton { DropDownMenu = TwoItemMenu(out _) };
 
         button.IsDropDownOpen = true;
+        Assert.IsTrue(button.IsDropDownOpen, "the value was dropped before the button reached a window");
 
-        Assert.IsFalse(button.IsDropDownOpen, "there is no window to host the popup");
+        var window = HeadlessWindow.Create();
+        window.Content = button;
+        window.PerformLayout();
+
+        Assert.AreEqual(1, window.OpenPopupCount, "the menu did not open once its button was in a window");
+        button.IsDropDownOpen = false;
+        Assert.AreEqual(0, window.OpenPopupCount);
     }
 
     [TestMethod]

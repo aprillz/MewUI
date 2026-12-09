@@ -46,7 +46,9 @@ public sealed class PopupCrossMonitorTests
                     var anchorPosition = window.ScreenToClient(new Point(popupMonitor.PixelBounds.CenterX - 180,
                         popupMonitor.PixelBounds.CenterY - 100));
                     var anchor = new Rect(anchorPosition.X, anchorPosition.Y, 160, 24);
-                    popup.ShowAt(trigger, anchor);
+                    popup.PlacementTarget = trigger;
+                    popup.PlacementRect = anchor;
+                    popup.IsOpen = true;
                     await Task.Delay(300);
                     Assert.IsTrue(popup.IsOpen, label);
                     var surface = content.ResolveInputHostWindow();
@@ -81,7 +83,7 @@ public sealed class PopupCrossMonitorTests
                     await Task.Delay(80);
                     Assert.AreEqual(1, clicks, label + " native mouse input");
                     for (int iteration = 0; iteration < 5; iteration++)
-                        popup.MoveTo(anchor);
+                        window.RefreshPopupPlacement(content, force: true);
                     await Task.Delay(80);
                     var settled = content.PointToScreen(local);
                     Near(actualScreen.X, settled.X, label + " stable X");

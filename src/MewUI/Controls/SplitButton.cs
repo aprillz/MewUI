@@ -5,13 +5,18 @@ namespace Aprillz.MewUI.Controls;
 /// drop-down face that opens a menu. When the command cannot execute, only the primary face goes
 /// inactive; the menu stays reachable.
 /// </summary>
-public sealed partial class SplitButton : Button, IPopupOwner
+[TemplatePart(PART_PRIMARY_BUTTON, typeof(Button), IsRequired = true)]
+[TemplatePart(PART_DROP_DOWN_BUTTON, typeof(Button), IsRequired = true)]
+public sealed partial class SplitButton : Button
 {
     /// <summary>Name of the required template part that runs the primary action.</summary>
     public const string PART_PRIMARY_BUTTON = "PART_PrimaryButton";
 
     /// <summary>Name of the required template part that opens the menu.</summary>
     public const string PART_DROP_DOWN_BUTTON = "PART_DropDownButton";
+
+    /// <summary>Name the default template registers the line between the two faces with, for style setters.</summary>
+    public const string NAME_SEPARATOR = "Separator";
 
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<SplitButton>(DefaultStyles.CreateSplitButtonStyle);
@@ -28,6 +33,10 @@ public sealed partial class SplitButton : Button, IPopupOwner
 
     public static readonly MewProperty<double> MaxDropDownHeightProperty =
         MewProperty<double>.Register<SplitButton>(nameof(MaxDropDownHeight), double.PositiveInfinity);
+
+    public static readonly MewProperty<SystemBackdrop?> PopupSystemBackdropProperty =
+        MewProperty<SystemBackdrop?>.Register<SplitButton>(nameof(PopupSystemBackdrop), null, MewPropertyOptions.None,
+            static (self, _, newValue) => self._menu.SetBackdrop(newValue));
 
     private readonly DropDownMenuController _menu;
     private Button? _primaryPart;
@@ -46,7 +55,17 @@ public sealed partial class SplitButton : Button, IPopupOwner
             () => MaxDropDownHeight,
             () => DropDownOpening?.Invoke(),
             () => DropDownClosed?.Invoke(),
-            value => SetValue(IsDropDownOpenProperty, value));
+            value => CommitTargetValue(IsDropDownOpenProperty, value));
+    }
+
+    /// <summary>
+    /// Gets or sets the material behind the drop-down menu; null follows the popup this control is in, and then the
+    /// window's <see cref="Window.PopupSystemBackdrop"/>.
+    /// </summary>
+    public SystemBackdrop? PopupSystemBackdrop
+    {
+        get => GetValue(PopupSystemBackdropProperty);
+        set => SetValue(PopupSystemBackdropProperty, value);
     }
 
     /// <summary>Gets or sets the menu the drop-down face opens.</summary>
@@ -86,21 +105,17 @@ public sealed partial class SplitButton : Button, IPopupOwner
     {
         base.OnApplyTemplate();
 
-        _primaryPart = GetTemplateChild<Button>(PART_PRIMARY_BUTTON)
-            ?? throw new InvalidOperationException(
-                $"The {nameof(SplitButton)} template must register a {nameof(Button)} part named '{PART_PRIMARY_BUTTON}'.");
-        _dropDownPart = GetTemplateChild<Button>(PART_DROP_DOWN_BUTTON)
-            ?? throw new InvalidOperationException(
-                $"The {nameof(SplitButton)} template must register a {nameof(Button)} part named '{PART_DROP_DOWN_BUTTON}'.");
+        _primaryPart = GetRequiredTemplateChild<Button>(PART_PRIMARY_BUTTON);
+        _dropDownPart = GetRequiredTemplateChild<Button>(PART_DROP_DOWN_BUTTON);
 
         _primaryPart.Click += OnPrimaryPartClick;
         _dropDownPart.Click += OnDropDownPartClick;
         UpdatePrimaryPartEnabled();
     }
 
-    private protected override void OnTemplateInstanceDetached()
+    protected override void OnTemplateDetached()
     {
-        base.OnTemplateInstanceDetached();
+        base.OnTemplateDetached();
 
         if (_primaryPart != null)
         {
@@ -208,8 +223,6 @@ public sealed partial class SplitButton : Button, IPopupOwner
         base.OnThemeChanged(oldTheme, newTheme);
         _menu.NotifyThemeChanged(oldTheme, newTheme);
     }
-
-    void IPopupOwner.OnPopupClosed(UIElement popup, PopupCloseKind kind) => _menu.OnPopupClosed(popup);
 
     protected override void OnDispose()
     {

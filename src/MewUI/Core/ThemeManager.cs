@@ -200,6 +200,7 @@ public sealed class ThemeManager
     private Color? _accentOverride;
     private Accent? _accentEnum;
     private Color? _accentTextOverride;
+    private ThemeMetrics? _metricsOverride;
 
     internal readonly struct ThemeChange
     {
@@ -278,6 +279,7 @@ public sealed class ThemeManager
         _accentEnum = null;
         _accentOverride = null;
         _accentTextOverride = null;
+        _metricsOverride = null;
         Mode = Palette.IsDarkBackground(theme.Palette.WindowBackground) ? ThemeVariant.Dark : ThemeVariant.Light;
 
         return new ThemeChange(oldTheme, theme);
@@ -329,6 +331,20 @@ public sealed class ThemeManager
         return new ThemeChange(oldTheme, _cachedTheme);
     }
 
+    internal ThemeChange SetMetrics(ThemeMetrics metrics)
+    {
+        ArgumentNullException.ThrowIfNull(metrics);
+
+        var oldTheme = CurrentTheme;
+
+        _metricsOverride = metrics;
+        _explicitThemeSet = false;
+        _explicitTheme = null;
+        _cachedTheme = ResolveThemeFromMode();
+
+        return new ThemeChange(oldTheme, _cachedTheme);
+    }
+
     internal ThemeChange ApplySystemThemeChanged()
     {
         var oldTheme = CurrentTheme;
@@ -351,6 +367,11 @@ public sealed class ThemeManager
     private Theme ResolveThemeFromMode()
     {
         var baseTheme = ResolveBaseThemeForMode(Mode);
+        if (_metricsOverride != null)
+        {
+            baseTheme = baseTheme with { Metrics = _metricsOverride };
+        }
+
         // An enum accent re-resolves to the current mode's variant; a raw color override is used as-is.
         Color? accent = _accentEnum is Accent accentId
             ? BuiltInAccent.GetAccentColor(accentId, baseTheme.IsDark)

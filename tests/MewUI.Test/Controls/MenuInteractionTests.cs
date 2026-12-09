@@ -134,17 +134,28 @@ public sealed class MenuInteractionTests
     }
 
     [TestMethod]
-    public void BackgroundFromAStyle_IsNotTheDefaultStyleFill()
+    public void BackgroundFromAStyle_OutranksTheMaterialTint()
     {
-        var themed = new ContextMenu();
-        themed.SetStyle(Style.DeriveFromDefault<ContextMenu>(
-            [Setter.Create(ContextMenu.SystemBackdropProperty, SystemBackdrop.Acrylic)]));
-        var styled = new ContextMenu();
-        styled.SetStyle(Style.DeriveFromDefault<ContextMenu>(
-            [Setter.Create(Control.BackgroundProperty, Color.FromRgb(240, 240, 240))]));
+        var (window, owner, themed) = CreateOwnerWithMenu(MenuPlacement.Pointer);
+        themed.SystemBackdrop = SystemBackdrop.Acrylic;
+        themed.Show(owner, new Point(20, 20));
+        window.PerformLayout();
+        themed.ResolveVisualStateInternal(snap: true);
+        var tint = ThemeColors.MaterialTint(window.ThemeInternal, window.ThemeInternal.Palette.ControlBackground);
+        Assert.AreEqual(tint, themed.Background, "the default style tints a menu on a material");
+        themed.Close();
+        window.PerformLayout();
 
-        Assert.IsTrue(themed.IsFrameworkDefaultStyleValue(Control.BackgroundProperty), "the theme's fill comes from the default style");
-        Assert.IsFalse(styled.IsFrameworkDefaultStyleValue(Control.BackgroundProperty), "a fill from a style is the author's");
+        var sheet = new StyleSheet();
+        sheet.Define<ContextMenu>(Style.DeriveFromDefault<ContextMenu>(
+            [Setter.Create(Control.BackgroundProperty, Color.FromRgb(240, 240, 240))]));
+        window.StyleSheet = sheet;
+        var styled = new ContextMenu { SystemBackdrop = SystemBackdrop.Acrylic };
+        styled.AddItem("First");
+        styled.Show(owner, new Point(20, 20));
+        window.PerformLayout();
+        styled.ResolveVisualStateInternal(snap: true);
+        Assert.AreEqual(Color.FromRgb(240, 240, 240), styled.Background, "a fill from a style is the author's");
     }
 
     private static (Window Window, Border Owner, ContextMenu Menu) CreateOwnerWithMenu(MenuPlacement placement)

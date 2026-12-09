@@ -8,6 +8,19 @@ namespace Aprillz.MewUI.Controls;
 /// </summary>
 public sealed partial class ToolTip : ContentControl
 {
+    public static readonly MewProperty<SystemBackdrop?> SystemBackdropProperty =
+        MewProperty<SystemBackdrop?>.Register<ToolTip>(nameof(SystemBackdrop), null, MewPropertyOptions.None);
+
+    /// <summary>
+    /// Gets or sets the material behind the tooltip; null follows the popup the tooltip's owner is in, and then the
+    /// window's <see cref="Window.PopupSystemBackdrop"/>.
+    /// </summary>
+    public SystemBackdrop? SystemBackdrop
+    {
+        get => GetValue(SystemBackdropProperty);
+        set => SetValue(SystemBackdropProperty, value);
+    }
+
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<ToolTip>(DefaultStyles.CreateToolTipStyle);
 
@@ -19,7 +32,7 @@ public sealed partial class ToolTip : ContentControl
     protected override void OnRender(IGraphicsContext context)
     {
         // A template owns the control's entire visuals; the built-in chrome would double-render.
-        if (HasTemplateInstance)
+        if (IsTemplateApplied)
         {
             return;
         }

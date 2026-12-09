@@ -177,7 +177,8 @@ internal sealed class CaptureScene
         var content = new StackPanel { Margin = new Thickness(12) };
         content.Add(child);
         var popup = new Popup { Content = content };
-        popup.ShowAt(anchor, anchor.Bounds);
+        popup.PlacementTarget = anchor;
+        popup.IsOpen = true;
         await Task.Delay(300);
         Assert.IsTrue(popup.IsOpen, "precondition: the popup opened");
         return popup;

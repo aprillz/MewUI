@@ -175,6 +175,27 @@ public sealed class Application
     }
 
     /// <summary>
+    /// Applies the given theme to all windows as is, dropping any accent or metrics set before; the mode becomes Light or
+    /// Dark to match its background, and a later <see cref="SetTheme(ThemeVariant)"/>, <see cref="SetAccent(Accent, Color?)"/>
+    /// or <see cref="SetMetrics"/> returns to the built-in themes.
+    /// </summary>
+    public void SetTheme(Theme theme)
+    {
+        var lastMode = _themeManager.Mode;
+
+        var change = _themeManager.SetCustomTheme(theme);
+        if (change.Changed)
+        {
+            ApplyThemeChange(change.OldTheme, change.NewTheme);
+        }
+
+        if (lastMode != _themeManager.Mode)
+        {
+            ThemeModeChanged?.Invoke();
+        }
+    }
+
+    /// <summary>
     /// Sets the theme mode and applies the resulting theme to all windows.
     /// </summary>
     public void SetThemeMode(ThemeVariant mode)
@@ -213,6 +234,19 @@ public sealed class Application
     public void SetAccent(Color accent, Color? accentText = null)
     {
         var change = _themeManager.SetAccent(accent, accentText);
+        if (change.Changed)
+        {
+            ApplyThemeChange(change.OldTheme, change.NewTheme);
+        }
+    }
+
+    /// <summary>
+    /// Sets the metrics the built-in themes use, kept across later mode and accent changes, and applies the resulting
+    /// theme to all windows.
+    /// </summary>
+    public void SetMetrics(ThemeMetrics metrics)
+    {
+        var change = _themeManager.SetMetrics(metrics);
         if (change.Changed)
         {
             ApplyThemeChange(change.OldTheme, change.NewTheme);

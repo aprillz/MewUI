@@ -50,6 +50,7 @@ internal sealed unsafe partial class Win32TrayIconBackend : ITrayIconBackend
     private bool _ownsIcon;
     private Window? _menuHost;
     private TrayMenuAnchor? _menuAnchor;
+    private ContextMenu? _shownMenu;
     private bool _disposed;
 
     public Win32TrayIconBackend(TrayIcon trayIcon)
@@ -118,6 +119,12 @@ internal sealed unsafe partial class Win32TrayIconBackend : ITrayIconBackend
             _menuHost.Close();
             _menuHost = null;
             _menuAnchor = null;
+        }
+
+        if (_shownMenu != null)
+        {
+            _shownMenu.Closed -= OnMenuClosed;
+            _shownMenu = null;
         }
 
         if (_window != 0)
@@ -270,6 +277,17 @@ internal sealed unsafe partial class Win32TrayIconBackend : ITrayIconBackend
 
         menu.SetCommandTarget(_trayIcon.CommandTarget);
         menu.SetCommandRouter(Application.Current.CommandRouter);
+        if (!ReferenceEquals(_shownMenu, menu))
+        {
+            if (_shownMenu != null)
+            {
+                _shownMenu.Closed -= OnMenuClosed;
+            }
+
+            _shownMenu = menu;
+            menu.Closed += OnMenuClosed;
+        }
+
         menu.Show(_menuAnchor!, new Point(0, 0));
     }
 
@@ -277,7 +295,7 @@ internal sealed unsafe partial class Win32TrayIconBackend : ITrayIconBackend
     {
         if (_menuHost == null)
         {
-            _menuAnchor = new TrayMenuAnchor(OnMenuClosed);
+            _menuAnchor = new TrayMenuAnchor();
             _menuHost = new Window
             {
                 Kind = WindowKind.MenuHost,
@@ -293,7 +311,7 @@ internal sealed unsafe partial class Win32TrayIconBackend : ITrayIconBackend
         return _menuHost;
     }
 
-    private void OnMenuClosed()
+    private void OnMenuClosed(object? sender, PopupClosedEventArgs e)
     {
         // Hidden on a later turn: the close sweep that reported it is still running, and a click on the icon may
         // reopen a menu before it ends.
@@ -352,10 +370,9 @@ internal sealed unsafe partial class Win32TrayIconBackend : ITrayIconBackend
         return User32.DefWindowProc(window, message, wParam, lParam);
     }
 
-    /// <summary>The menu's placement target in the menu host; it learns when the menu closes.</summary>
-    private sealed class TrayMenuAnchor(Action menuClosed) : FrameworkElement, IPopupOwner
+    /// <summary>The menu's placement target in the menu host.</summary>
+    private sealed class TrayMenuAnchor : FrameworkElement
     {
-        public void OnPopupClosed(UIElement popup, PopupCloseKind kind) => menuClosed();
     }
 
     [StructLayout(LayoutKind.Sequential)]

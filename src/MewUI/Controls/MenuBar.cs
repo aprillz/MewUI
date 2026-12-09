@@ -6,7 +6,8 @@ namespace Aprillz.MewUI.Controls;
 /// <summary>
 /// A horizontal menu bar control for application menus.
 /// </summary>
-public sealed partial class MenuBar : Control, IPopupOwner, IVisualTreeHost
+[TemplatePart(PART_ITEMS_HOST, typeof(Border), IsRequired = true)]
+public sealed partial class MenuBar : Control, IVisualTreeHost
 {
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<MenuBar>(DefaultStyles.CreateMenuBarStyle);
@@ -49,6 +50,26 @@ public sealed partial class MenuBar : Control, IPopupOwner, IVisualTreeHost
 
     internal MenuTextLayouts TextLayouts => _textLayouts;
 
+    public static readonly MewProperty<SystemBackdrop?> PopupSystemBackdropProperty =
+        MewProperty<SystemBackdrop?>.Register<MenuBar>(nameof(PopupSystemBackdrop), null, MewPropertyOptions.None,
+            static (self, _, newValue) =>
+            {
+                if (self._openPopup != null)
+                {
+                    self._openPopup.SystemBackdrop = newValue;
+                }
+            });
+
+    /// <summary>
+    /// Gets or sets the material behind the menus; null follows the popup this control is in, and then the
+    /// window's <see cref="Window.PopupSystemBackdrop"/>.
+    /// </summary>
+    public SystemBackdrop? PopupSystemBackdrop
+    {
+        get => GetValue(PopupSystemBackdropProperty);
+        set => SetValue(PopupSystemBackdropProperty, value);
+    }
+
     public static readonly MewProperty<double> SpacingProperty =
         MewProperty<double>.Register<MenuBar>(nameof(Spacing), 2.0, MewPropertyOptions.AffectsLayout);
 
@@ -84,6 +105,75 @@ public sealed partial class MenuBar : Control, IPopupOwner, IVisualTreeHost
     public MenuBar()
     {
         _items.Changed += OnItemsChanged;
+    }
+
+    /// <summary>
+    /// The host part of a template: a <see cref="Border"/> the bar puts its item rows into. The rows are the bar's own
+    /// working elements, so a template without this part cannot show the items.
+    /// </summary>
+    public const string PART_ITEMS_HOST = "PART_ItemsHost";
+
+    private RowsArea? _rowsArea;
+
+    internal override Element? TemplateLayoutArea => _rowsArea;
+    private Border? _itemsHost;
+
+    private Element RowParent => _rowsArea != null ? _rowsArea : this;
+
+    protected override void OnApplyTemplate()
+    {
+        base.OnApplyTemplate();
+
+        _itemsHost = GetRequiredTemplateChild<Border>(PART_ITEMS_HOST);
+        _rowsArea = new RowsArea(this);
+        foreach (var row in _rows)
+        {
+            row.Parent = _rowsArea;
+        }
+
+        _itemsHost.Child = _rowsArea;
+    }
+
+    protected override void OnTemplateDetached()
+    {
+        base.OnTemplateDetached();
+        if (_itemsHost == null || _rowsArea == null)
+        {
+            return;
+        }
+
+        foreach (var row in _rows)
+        {
+            row.Parent = null;
+        }
+
+        if (ReferenceEquals(_itemsHost.Child, _rowsArea))
+        {
+            _itemsHost.Child = null;
+        }
+
+        _rowsArea = null;
+        _itemsHost = null;
+        foreach (var row in _rows)
+        {
+            row.Parent = this;
+        }
+
+        InvalidateMeasure();
+    }
+
+    /// <summary>Holds the item rows in the host part, laying them out as the bar does without a template.</summary>
+    private sealed class RowsArea : FrameworkElement, IVisualTreeHost
+    {
+        private readonly MenuBar _owner;
+
+        public RowsArea(MenuBar owner) => _owner = owner;
+
+        protected override Size MeasureContent(Size availableSize) => _owner.MeasureRows();
+
+        protected override void ArrangeContent(Rect bounds) => _owner.ArrangeRows(bounds);
+
+        bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor) => _owner.VisitRows(visitor);
     }
 
     private void OnItemsChanged(MenuModelChange change)
@@ -133,8 +223,8 @@ public sealed partial class MenuBar : Control, IPopupOwner, IVisualTreeHost
         {
             if (index == _rows.Count)
             {
-                var added = new MenuBarRow();
-                added.Parent = this;
+                var added = new MenuBarRow(this);
+                added.Parent = RowParent;
                 _rows.Add(added);
             }
 
@@ -241,6 +331,9 @@ public sealed partial class MenuBar : Control, IPopupOwner, IVisualTreeHost
     }
 
     protected override Size MeasureContent(Size availableSize)
+        => IsTemplateApplied ? base.MeasureContent(availableSize) : MeasureRows();
+
+    private Size MeasureRows()
     {
         var factory = GetGraphicsFactory();
         var style = GetTextRunStyle();
@@ -272,6 +365,17 @@ public sealed partial class MenuBar : Control, IPopupOwner, IVisualTreeHost
     }
 
     protected override void ArrangeContent(Rect bounds)
+    {
+        if (IsTemplateApplied)
+        {
+            base.ArrangeContent(bounds);
+            return;
+        }
+
+        ArrangeRows(bounds);
+    }
+
+    private void ArrangeRows(Rect bounds)
     {
         var factory = GetGraphicsFactory();
         var style = GetTextRunStyle();
@@ -414,6 +518,8 @@ public sealed partial class MenuBar : Control, IPopupOwner, IVisualTreeHost
         popup.FontWeight = FontWeight;
         popup.SetCommandTarget(target);
         popup.SetDropDownOwner(this);
+        popup.SystemBackdrop = PopupSystemBackdrop;
+        popup.Closed += OnDropDownClosed;
 
         _openPopup = popup;
 
@@ -693,9 +799,9 @@ public sealed partial class MenuBar : Control, IPopupOwner, IVisualTreeHost
         SetOpenIndex(-1);
     }
 
-    void IPopupOwner.OnPopupClosed(UIElement popup, PopupCloseKind kind)
+    private void OnDropDownClosed(object? sender, PopupClosedEventArgs e)
     {
-        if (_openPopup != null && popup == _openPopup)
+        if (_openPopup != null && ReferenceEquals(sender, _openPopup))
         {
             _openPopup = null;
             SetOpenIndex(-1);
@@ -726,6 +832,12 @@ public sealed partial class MenuBar : Control, IPopupOwner, IVisualTreeHost
     {
         base.OnRender(context);
 
+        // A template owns the bar's entire visuals.
+        if (IsTemplateApplied)
+        {
+            return;
+        }
+
         var bounds = GetSnappedBorderBounds(Bounds);
         context.FillRectangle(bounds, Background);
 
@@ -737,7 +849,7 @@ public sealed partial class MenuBar : Control, IPopupOwner, IVisualTreeHost
             var rect = LayoutRounding.SnapBoundsRectToPixels(
                 new Rect(bounds.X, bounds.Bottom - thickness, Math.Max(0, bounds.Width), thickness),
                 dpiScale);
-            context.FillRectangle(rect, Theme.Palette.ControlBorder);
+            context.FillRectangle(rect, BorderBrush);
         }
     }
 
@@ -779,6 +891,9 @@ public sealed partial class MenuBar : Control, IPopupOwner, IVisualTreeHost
     }
 
     bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor)
+        => TemplateVisualRoot is Element root ? visitor(root) : VisitRows(visitor);
+
+    private bool VisitRows(Func<Element, bool> visitor)
     {
         foreach (var row in _rows)
         {

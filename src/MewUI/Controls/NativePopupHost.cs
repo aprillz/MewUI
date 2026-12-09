@@ -67,10 +67,10 @@ internal sealed class NativePopupHost : IPopupHost
         popupWindow.ShowSurface(_ownerWindow, ResolveScreenPosition(initialOrigin, entry.PinnedClientOrigin));
     }
 
-    /// <summary>Gives the popup window the menu's material, on the menu's box and not on the shadow around it.</summary>
+    /// <summary>Gives the popup window the content's material, on the content's box and not on the shadow around it.</summary>
     private static void PushSystemBackdrop(PopupEntry entry, PopupWindow popupWindow, Rect chromeBounds, double scale)
     {
-        if (entry.Element is not ContextMenu menu)
+        if (entry.Chrome is not PopupChrome chrome)
         {
             return;
         }
@@ -81,8 +81,8 @@ internal sealed class NativePopupHost : IPopupHost
             padding.Top * scale,
             Math.Max(0, chromeBounds.Width - padding.Left - padding.Right) * scale,
             Math.Max(0, chromeBounds.Height - padding.Top - padding.Bottom) * scale);
-        popupWindow.SetSystemBackdropArea(new SystemBackdropArea(box, menu.CornerRadius * scale));
-        popupWindow.SystemBackdrop = menu.SystemBackdrop;
+        popupWindow.SetSystemBackdropArea(new SystemBackdropArea(box, chrome.ContentCornerRadius.TopLeft * scale));
+        popupWindow.SystemBackdrop = chrome.Material;
     }
 
     private (int X, int Y)? ResolveScreenPosition(Point origin, Point? pinnedClientOrigin)
@@ -188,7 +188,7 @@ internal sealed class NativePopupHost : IPopupHost
     {
         if (entry.Chrome is PopupChrome chrome)
         {
-            chrome.ContextParentOverride = entry.Owner;
+            chrome.ContextParentOverride = entry.ContextOwner ?? entry.Owner;
         }
     }
 
