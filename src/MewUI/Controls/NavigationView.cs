@@ -614,8 +614,7 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
             _paneHost.StyleName = _materialPaneStyleName;
         }
 
-        _paneShadow.SetLook(theme.Metrics.ControlCornerRadius, Color.FromArgb(theme.IsDark ? (byte)128 : (byte)64, 0, 0, 0),
-            _paneMaterial.Kind != SystemMaterial.None);
+        _paneShadow.SetLook(theme.Metrics.ControlCornerRadius, Color.FromArgb(theme.IsDark ? (byte)128 : (byte)64, 0, 0, 0));
     }
 
     private static string RegisterPaneListStyle(string name)
@@ -877,19 +876,15 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
     {
         private double _radius;
         private Color _color;
-        // A material reads through the box, where the shadow's fill would show as a dark sheet.
-        private bool _keepsBoxClear;
-
-        internal void SetLook(double radius, Color color, bool keepsBoxClear)
+        internal void SetLook(double radius, Color color)
         {
-            if (radius == _radius && color == _color && keepsBoxClear == _keepsBoxClear)
+            if (radius == _radius && color == _color)
             {
                 return;
             }
 
             _radius = radius;
             _color = color;
-            _keepsBoxClear = keepsBoxClear;
             InvalidateVisual();
         }
 
@@ -905,20 +900,7 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
 
             double radius = LayoutRounding.RoundToPixel(_radius, GetDpi() / 96.0);
             var shadowBounds = new Rect(box.X, box.Y + PopupChrome.ShadowOffsetY, box.Width, box.Height - PopupChrome.ShadowOffsetY);
-            if (_keepsBoxClear)
-            {
-                context.Save();
-                var outsideBox = new PathGeometry { FillRule = FillRule.EvenOdd };
-                outsideBox.AddPath(PathGeometry.FromRect(Bounds));
-                outsideBox.AddPath(PathGeometry.FromRoundedRect(box, radius));
-                context.SetClipPath(outsideBox);
-            }
-
-            context.DrawBoxShadow(shadowBounds, radius, PopupChrome.ShadowBlurRadius, _color);
-            if (_keepsBoxClear)
-            {
-                context.Restore();
-            }
+            OuterBoxShadow.Draw(context, box, radius, shadowBounds, radius, PopupChrome.ShadowBlurRadius, _color);
         }
     }
 }

@@ -115,7 +115,7 @@ public sealed class ShadowDecorator : FrameworkElement, IVisualTreeHost
         double oy = OffsetY;
         double radius = Math.Max(0, CornerRadius);
 
-        context.DrawBoxShadow(cb, radius, blur, color, offsetY: oy);
+        OuterBoxShadow.Draw(context, cb, radius, cb, radius, blur, color, oy);
     }
 
     protected override UIElement? OnHitTest(Point point)
