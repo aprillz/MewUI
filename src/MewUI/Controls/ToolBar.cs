@@ -7,6 +7,7 @@ namespace Aprillz.MewUI.Controls;
 /// width: a band that runs out of room hides its trailing groups behind its own overflow button, so the
 /// toolbar's height is what the application asked for and does not change as the window resizes.
 /// </summary>
+[TemplatePart(PART_ITEMS_HOST, typeof(Border), IsRequired = true)]
 public sealed partial class ToolBar : Control, IVisualTreeHost
 {
     static ToolBar() { }
@@ -41,6 +42,23 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
             CommandToolTipMode.Text | CommandToolTipMode.Shortcut | CommandToolTipMode.Description,
             MewPropertyOptions.None,
             static (self, _, _) => self.OnBandsChanged());
+
+    public static readonly MewProperty<SystemBackdrop?> PopupSystemBackdropProperty =
+        MewProperty<SystemBackdrop?>.Register<ToolBar>(nameof(PopupSystemBackdrop), null, MewPropertyOptions.None,
+            static (self, _, _) => self._shownOverflow?.SyncBackdrop());
+
+    // The overflow popup shown last, which follows a change of the material while it is open.
+    private OverflowPopup? _shownOverflow;
+
+    /// <summary>
+    /// Gets or sets the material behind the overflow popups; null follows the popup this control is in, and then the
+    /// window's <see cref="Window.PopupSystemBackdrop"/>.
+    /// </summary>
+    public SystemBackdrop? PopupSystemBackdrop
+    {
+        get => GetValue(PopupSystemBackdropProperty);
+        set => SetValue(PopupSystemBackdropProperty, value);
+    }
 
     /// <summary>
     /// Whether groups may be dragged into a different place. This is a capability, not a mode: a press
@@ -141,6 +159,80 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
 
     #region Materialization
 
+    /// <summary>
+    /// The host part of a template: a <see cref="Border"/> the toolbar puts its bands into. The bands are the toolbar's
+    /// own working elements, so a template without this part cannot show the entries.
+    /// </summary>
+    public const string PART_ITEMS_HOST = "PART_ItemsHost";
+
+    private BandsArea? _bandsArea;
+
+    internal override Element? TemplateLayoutArea => _bandsArea;
+    private Border? _itemsHost;
+
+    /// <summary>The visual parent of the band parts: the toolbar, or the host part's area under a template.</summary>
+    internal Element PartsParent => _bandsArea != null ? _bandsArea : this;
+
+    protected override void OnApplyTemplate()
+    {
+        base.OnApplyTemplate();
+
+        _itemsHost = GetRequiredTemplateChild<Border>(PART_ITEMS_HOST);
+        DetachVisuals();
+        _bandsArea = new BandsArea(this);
+        _itemsHost.Child = _bandsArea;
+    }
+
+    protected override void OnTemplateDetached()
+    {
+        base.OnTemplateDetached();
+        if (_itemsHost == null || _bandsArea == null)
+        {
+            return;
+        }
+
+        DetachVisuals();
+        if (ReferenceEquals(_itemsHost.Child, _bandsArea))
+        {
+            _itemsHost.Child = null;
+        }
+
+        _bandsArea = null;
+        _itemsHost = null;
+        InvalidateMeasure();
+    }
+
+    /// <summary>Releases the band parts from their current parent; the next layout builds them again.</summary>
+    private void DetachVisuals()
+    {
+        foreach (var visual in _visuals)
+        {
+            visual.Detach(this);
+        }
+
+        _visuals.Clear();
+        _visualsValid = false;
+    }
+
+    /// <summary>Holds the bands in the host part, laying them out as the toolbar does without a template.</summary>
+    private sealed class BandsArea : FrameworkElement, IVisualTreeHost
+    {
+        private readonly ToolBar _owner;
+
+        public BandsArea(ToolBar owner) => _owner = owner;
+
+        protected override Size MeasureContent(Size availableSize) => _owner.MeasureBands();
+
+        protected override void ArrangeContent(Rect bounds) => _owner.ArrangeBands(bounds);
+
+        protected override void OnRenderOverlay(IGraphicsContext context) => _owner.RenderDropIndicator(context);
+
+        protected override UIElement? OnHitTest(Point point)
+            => IsVisible && IsHitTestVisible && IsEffectivelyEnabled ? _owner.HitTestBands(point) ?? base.OnHitTest(point) : null;
+
+        bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor) => _owner.VisitBands(visitor);
+    }
+
     private void EnsureVisuals()
     {
         if (_visualsValid)
@@ -148,12 +240,7 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
             return;
         }
 
-        foreach (var visual in _visuals)
-        {
-            visual.Detach(this);
-        }
-
-        _visuals.Clear();
+        DetachVisuals();
 
         foreach (var band in _bands)
         {
@@ -227,12 +314,18 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
     private Element CreateEntryControl(ToolBarEntry entry)
     {
         var control = CreateEntryControlCore(entry);
+        if (entry is not ToolBarHost)
+        {
+            RecordTemplatedParent(control, this);
+        }
 
         // A hosted element is the application's own; the toolbar states nothing about it, tooltip
         // included, the same way it leaves the style the application gave it alone.
         if (entry is not ToolBarHost && control is Control target)
         {
-            target.ToolTip = entry.ToolTip;
+            target.ToolTip = entry.ToolTipIsText && entry.ToolTip != null
+                ? Owned(entry.ToolTip, target)
+                : entry.ToolTip;
             if (target is CommandSourceControl source)
             {
                 source.CommandToolTipMode = ItemToolTipMode;
@@ -395,6 +488,9 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
     #region Layout
 
     protected override Size MeasureContent(Size availableSize)
+        => IsTemplateApplied ? base.MeasureContent(availableSize) : MeasureBands();
+
+    private Size MeasureBands()
     {
         EnsureVisuals();
 
@@ -415,6 +511,17 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
 
     protected override void ArrangeContent(Rect bounds)
     {
+        if (IsTemplateApplied)
+        {
+            base.ArrangeContent(bounds);
+            return;
+        }
+
+        ArrangeBands(bounds);
+    }
+
+    private void ArrangeBands(Rect bounds)
+    {
         EnsureVisuals();
 
         var content = bounds.Deflate(Padding);
@@ -432,19 +539,41 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
 
     protected override void OnRender(IGraphicsContext context)
     {
+        // A template owns the toolbar's entire visuals.
+        if (IsTemplateApplied)
+        {
+            return;
+        }
+
         DrawBackgroundAndBorder(context, GetSnappedBorderBounds(Bounds), Background, BorderBrush,
             BorderThickness, CornerRadius);
     }
 
-    protected override void OnRenderOverlay(IGraphicsContext context) => RenderDropIndicator(context);
+    protected override void OnRenderOverlay(IGraphicsContext context)
+    {
+        if (!IsTemplateApplied)
+        {
+            RenderDropIndicator(context);
+        }
+    }
 
     protected override UIElement? OnHitTest(Point point)
     {
+        if (IsTemplateApplied)
+        {
+            return base.OnHitTest(point);
+        }
+
         if (!IsVisible || !IsHitTestVisible || !IsEffectivelyEnabled)
         {
             return null;
         }
 
+        return HitTestBands(point) ?? base.OnHitTest(point);
+    }
+
+    private UIElement? HitTestBands(Point point)
+    {
         // While a group is being dragged the toolbar is a drop surface, not a set of buttons: letting the
         // pointer light entries up on the way past says they are being pressed when they are not.
         if (IsReordering)
@@ -460,10 +589,13 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
             }
         }
 
-        return base.OnHitTest(point);
+        return null;
     }
 
     bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor)
+        => TemplateVisualRoot is Element root ? visitor(root) : VisitBands(visitor);
+
+    private bool VisitBands(Func<Element, bool> visitor)
     {
         foreach (var visual in _visuals)
         {

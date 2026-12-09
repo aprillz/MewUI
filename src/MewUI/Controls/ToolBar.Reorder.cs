@@ -251,7 +251,7 @@ public sealed partial class ToolBar
 
         double dpiScale = GetDpi() / 96.0;
         double thickness = LayoutRounding.SnapThicknessToPixels(2, dpiScale, 1);
-        var content = Bounds.Deflate(Padding);
+        var content = (_bandsArea != null ? _bandsArea.Bounds : Bounds).Deflate(Padding);
 
         // A new band: the mark stands at the start of the row the toolbar has made room for.
         if (target.Band >= _visuals.Count)

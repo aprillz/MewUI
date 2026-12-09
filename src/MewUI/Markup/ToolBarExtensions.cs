@@ -295,6 +295,7 @@ public static class ToolBarExtensions
     {
         ArgumentNullException.ThrowIfNull(entry);
         entry.ToolTip = string.IsNullOrEmpty(text) ? null : new TextBlock { Text = text };
+        entry.ToolTipIsText = entry.ToolTip != null;
         return entry;
     }
 }
