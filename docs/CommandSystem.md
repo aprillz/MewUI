@@ -178,16 +178,17 @@ var saveSplit = new SplitButton
 
 When `save` cannot run, only the `SplitButton` primary face is disabled and the drop-down still opens. Only the owning control is a primary command source; buttons inside its template forward activation and never run the command themselves.
 
-Each `SegmentButton` container of a `ButtonGroup` is an independent command consumer. Assign the per-item command in `PrepareContainer`; its `CanExecute` feeds that segment's effective enabled state.
+A `ButtonGroup` builds one `Button` per item through its item template, and each of those buttons is an independent command consumer. Assign the per-item command where the template binds the button; its `CanExecute` feeds that button's effective enabled state.
 
 ```csharp
 new ButtonGroup()
     .Items(alignmentCommands, command => command.Text)
-    .PrepareContainer<Command>((segment, command, _) =>
-        segment.Command(command));
+    .ItemTemplate<Command, Button>(
+        _ => new Button(),
+        (button, command) => button.Command(command));
 ```
 
-`SegmentedControl` is a selection control that picks one value, so it does not become a command consumer. Use `ButtonGroup` as above when each item is an independent action, such as align left, center, right, or justify, and use `SegmentedControl.SelectedIndex`/`SelectedItem` when the current alignment should be a selected value. This wiring needs no `CommandData`: each segment receives the command it runs.
+`SegmentedControl` is a selection control that picks one value, so it does not become a command consumer. Use `ButtonGroup` as above when each item is an independent action, such as align left, center, right, or justify, and use `SegmentedControl.SelectedIndex`/`SelectedItem` when the current alignment should be a selected value. This wiring needs no `CommandData`: each button receives the command it runs.
 
 ### ToolBar
 
@@ -454,7 +455,7 @@ The following paths were removed because they produced duplicate execution or a 
 - `Window.KeyBindings`, `Window.ProcessKeyBindings`, core `KeyBinding`
 - `MenuItem.Click`, `MenuItem.Shortcut`
 - callback-based `Menu.Item`/`ContextMenu.Item` and their shortcut arguments
-- `ContextMenu.ShowAt` is obsolete, replaced by `Show` and `Placement`
+- `ContextMenu.ShowAt`, replaced by `Show` and `Placement`
 
 `Button.Click`/`OnClick` remains for plain UI clicks; behavior that is reused, gated, given a shortcut, or shared with a menu uses a command.
 

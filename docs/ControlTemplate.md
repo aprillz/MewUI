@@ -8,8 +8,8 @@
 - **Templates are opt-in.** With `Template` null (the default) a control uses its own rendering
   path unchanged, with the same performance characteristics. Only controls with a template set
   run on the template path.
-- However, some composite controls (currently `NumericUpDown`, `DropDownButton`, and
-  `SplitButton`) are **default-template**
+- However, some composite controls (`NumericUpDown`, `DropDownButton`, `SplitButton`, `ComboBox`,
+  `DatePicker`, `ColorPicker`, and `Expander`) are **default-template**
   controls whose theme default style supplies a template. They always run on the template path
   even without a local `Template` (see "Default templates" below).
 
@@ -80,6 +80,7 @@ public class Badge : Control
 - `ctx.Get<T>(name)` is for template authors (throws when missing); `GetTemplateChild<T>` is
   for controls (returns null - a template is allowed to omit the part).
 - Registering the same name twice throws at build time.
+- Controls declare their parts with `[TemplatePart(name, type, IsRequired = ...)]`. A control reads a part it cannot work without through `GetRequiredTemplateChild<T>`, which throws when the template omits it. Registering a part with a type other than the declared one throws in both `GetTemplateChild<T>` and `GetRequiredTemplateChild<T>`.
 
 #### Part interaction contracts (PART_*)
 
@@ -109,7 +110,7 @@ nud.Template = new DelegateControlTemplate<NumericUpDown>((owner, ctx) =>
 - When the part is not registered, the feature is simply disabled - no exception
   (`BeginEdit` becomes a no-op, for example).
 
-`Expander.PART_HEADER_TOGGLE` is the same kind of contract: register a `ToggleButton` under this name and its `IsChecked` and the expander's `IsExpanded` follow each other in both directions. Without the part, a templated expander changes `IsExpanded` only from code or the keyboard.
+`Expander.PART_HEADER_TOGGLE` is the same kind of contract: register a `ToggleButton` under this name and its `IsChecked` and the expander's `IsExpanded` follow each other in both directions. The default template's header row is this part. Without the part, a custom template changes `IsExpanded` only from code or the keyboard.
 
 `ProgressBar.PART_TRACK` and `ProgressBar.PART_INDICATOR` let a template keep the bar's value logic: after the template arranges its tree, the control arranges the indicator again to the horizontal span of the value (or of the indeterminate sweep) within the track's width, keeping the vertical placement the template gave it. Leave the indicator's horizontal alignment at `Stretch` and its `Width` unset so that span applies; the template only puts the indicator inside the track and gives it a color. The fill color is the bar's `Fill`, so a template usually binds the indicator's `Background` to it with `ctx.Bind(indicator, Control.BackgroundProperty, ProgressBar.FillProperty)`.
 
@@ -117,9 +118,63 @@ nud.Template = new DelegateControlTemplate<NumericUpDown>((owner, ctx) =>
 
 `Slider.PART_TRACK` also takes a `Track`. The control pushes its range, value and orientation into the track (a vertical slider sets `IsDirectionReversed`, so the minimum is at the bottom), maps the drags of the track's `Thumb` to the value, and on a press anywhere else on the track moves the value to the point and keeps following the pointer until the release. The fill color is the slider's `Fill`, so a template usually binds the decrease element's `Background` to it with `ctx.Bind(decrease, Control.BackgroundProperty, Slider.FillProperty)`. Without the part, a templated slider still changes by the keys, the wheel and from code.
 
-`SegmentedControl` and `ButtonGroup` require a `Border` registered as `SegmentedBase.PART_ITEMS_HOST`: the control puts its segment strip into the host's `Child`, keeps building and selecting the segments itself, and the strip draws its own dividers and pins the end segments to the host's edges. Applying a template without the part throws, because the strip is the control's whole content.
+`SegmentedControl` and `ButtonGroup` are items controls, so they require a `Border` registered as `ItemsControl.PART_ITEMS_HOST` like `ListBox`: the control puts its row of segments into the host's `Child` and keeps building and selecting the segments itself. Applying a template without the part throws, because the row is the control's whole content. Each segment sits in a `SegmentedItem` container, which draws the segment's background and the divider on its leading edge; a style rule or a template for `SegmentedItem` changes or replaces them, and a `BorderThickness` of zero on it leaves the divider out. The host clips the row to its `CornerRadius`, which rounds the end segments.
 
 `TabControl` requires a `Border` registered as `TabControl.PART_HEADERS_HOST`, which receives the row of tab headers and the overflow button; the control keeps measuring, arranging and selecting them. A `ContentPresenter` anywhere in the template shows the selected tab's content without naming a source, and the tabs' contents stay logically owned by the `TabControl`.
+
+#### Host parts
+
+Controls that lay out their own working elements (rows, text, scroll bars, cells) take a `Border` host part. The control puts an area holding those elements into the host's `Child` and keeps measuring, arranging, drawing and hit testing them inside it; the template draws everything around it. The working elements are the same instances with or without a template, so selection, scroll position and edit state survive a template swap. A missing required host part throws when the template is applied.
+
+| Control | Required | Optional |
+|---|---|---|
+| `ItemsControl`, `SelectingItemsControl`, `ListBox`, `NavigationList`, `TreeView`, `GridView` | `PART_ITEMS_HOST` | |
+| `MenuBar`, `ToolBar`, `ContextMenu` | `PART_ITEMS_HOST` | |
+| `ScrollViewer` | `PART_CONTENT_HOST` | `PART_VERTICAL_SCROLL_BAR`, `PART_HORIZONTAL_SCROLL_BAR` (`ScrollBar`) |
+| `TextBox`, `PasswordBox`, `MultiLineTextBox` | `TextBase.PART_CONTENT_HOST` | `TextBase.PART_PLACEHOLDER` |
+| `SyntaxViewer` | `PART_CONTENT_HOST` | |
+| `Calendar` | `PART_VIEW_HOST` | `PART_HEADER_BUTTON`, `PART_PREVIOUS_BUTTON`, `PART_NEXT_BUTTON` (`Button`) |
+| `NavigationView` | `PART_PANE_HOST`, `PART_CONTENT_HOST` | `PART_PANE_TOGGLE` (`Button`) |
+
+- Without the scroll bar parts, a templated `ScrollViewer` still scrolls but shows no bars. A bar part gets the viewer's range and value and drives the offset.
+- The placeholder part of a text box is shown only while the text is empty and `Placeholder` is set; with the part, the text box no longer draws the placeholder itself.
+- The calendar's header button part receives the calendar's title `TextBlock` as its content; the previous and next parts move the displayed month.
+- `NavigationView` expects the three parts overlapped at the top-left of one panel, such as a `Grid`. The control sets the pane host's `Width` and `Margin` and the content host's `Margin` from the window width, the open state and the overlay slide. The pane separator is drawn by the template.
+
+#### Popup parts
+
+`ComboBox`, `DatePicker` and `ColorPicker` require a `Popup` registered as `PopupOwnerBase.PART_POPUP`. The control binds the popup's `IsOpen` to `IsDropDownOpen` in both directions and fills its content when it opens. An optional `Border` registered as `PART_POPUP_HOST` receives the popup content, so the template can frame it; without it the content becomes the popup's `Content`. `ComboBox.PART_CONTENT`, a `ContentPresenter`, shows `SelectionBoxItem` with `SelectionBoxItemTemplate`.
+
+```csharp
+combo.Template = new DelegateControlTemplate<ComboBox>((owner, ctx) =>
+{
+    var popup = new Popup { Placement = PopupAnchorSide.Below };
+    ctx.Register(PopupOwnerBase.PART_POPUP, popup);
+    var content = new ContentPresenter { IsHitTestVisible = false };   // clicks open the drop-down
+    ctx.Register(ComboBox.PART_CONTENT, content);
+    var chrome = new Border { Child = new Grid().Children(content, popup) };
+    ctx.BindChrome(chrome);
+    return chrome;
+});
+```
+
+`ToolBar` has no popup part. Each group and each band has its own overflow popup, and its open state lives on the model: `ToolBarGroup.IsOverflowOpen` and `ToolBarBand.IsOverflowOpen` open and close it, and the toolbar writes false back when the popup closes, so a two-way binding to them keeps its source in step. Styles and templates read the state from the elements: `ToolBarGroupPlate.IsOverflowOpen` is true on the plate of a group whose popup is open, `ToolBarGroupPlate.IsOverflowFrame` is true on the plate that frames an overflow popup, and `ToolBarOverflowButton.IsOverflowOpen` is true on the button while its popup is open (the button also reports `Active`). The layout and position of the entries inside the popup are the toolbar's.
+
+```csharp
+group.SetBinding(ToolBarGroup.IsOverflowOpenProperty, viewModel.EditOverflowOpen);
+
+new Style(typeof(ToolBarGroupPlate))
+{
+    Triggers =
+    [
+        new StateTrigger
+        {
+            Conditions = [PropertyCondition.When(ToolBarGroupPlate.IsOverflowOpenProperty, true)],
+            Setters = [Setter.Create(Control.BorderBrushProperty, accent)],
+        },
+    ],
+};
+```
 
 ### <a id="presenter"></a>ContentPresenter: projecting logical slots
 
@@ -169,6 +224,15 @@ not touch the Content presenter.
   `HorizontalAlignment`/`VerticalAlignment` apply within the presenter slot, and a template
   author directs alignment by setting it on the presenter itself.
 
+#### Data mode
+
+A presenter with no `ContentSource`, in a template whose owner has no default content slot, shows its own `Content` instead of a slot. An element is shown as is; any other value is shown through `ContentTemplate`, whose view is built once and rebound when the value changes, or as a `TextBlock` with `ToString()` when there is no template. Bind `Content` to an owner property with `ctx.Bind` to show data the control exposes.
+
+```csharp
+var selected = new ContentPresenter { ContentTemplate = itemTemplate };
+ctx.Bind(selected, ContentPresenter.ContentProperty, ComboBox.SelectionBoxItemProperty);
+```
+
 ### <a id="template-binding"></a>Template binding (ctx.Bind)
 
 Template parts usually need to **visually reflect** properties of the owning control.
@@ -182,12 +246,14 @@ ctx.Bind(part, targetProperty, sourceProperty, value => /* ... */);   // the par
 ```
 
 - Applies the current value immediately at connection time and keeps forwarding changes.
-- One-way (owner -> part). The semantics are "the part reflects state the owner exposes"; a
-  part that needs the reverse direction (an edit text box, for example) should have the control
-  subscribe to part events in `OnApplyTemplate` instead.
+- One-way (owner -> part) by default. The semantics are "the part reflects state the owner
+  exposes"; a part whose reverse flow needs control logic (an edit text box, for example) is
+  wired by the control in `OnApplyTemplate` instead.
 - The converting overload lets one owner property drive parts differently, for example an
   `IsEditing` flag that shows one part and fades another.
 - Released automatically when the template is torn down.
+- Reads the owner's effective value, including inherited and styled values, and writes at the binding level: the bound value overrides the part's own style, and a value set on the part directly wins.
+- `BindingMode.TwoWay` also writes part changes back to the owner with `SetCurrentValue`, which keeps a binding the application put on the owner. A popup's `IsOpen` bound to `IsDropDownOpen` is the typical case. The converting overload takes a `convertBack` for this.
 - Style triggers and transitions keep working: triggers write to the owner's properties, and
   the binding forwards every animation tick to the part, so color transitions stay smooth.
 
@@ -228,9 +294,35 @@ Setter.Create(Control.TemplateProperty, (ControlTemplate?)NumericUpDownTemplate.
 - A partial named or type-rule style is layered over the runtime type's framework default, so an
   unspecified default `Template` is preserved. Set `OverridesDefaultStyle = true` on the style only
   for a complete replacement; that replacement must provide its own `Template` for these controls.
+- [Reference templates](ReferenceTemplates.md) rebuild the default templates of `DropDownButton`, `SplitButton` and `NumericUpDown`, and the look of `CheckBox` and `RadioButton`, from the public API alone, as a starting point for a replacement.
 - The criterion for which controls draw by default and which get default templates: **does the
   interaction only work when the part exists as a real control?** Primitives (TextBox, Button,
   CheckBox, ...) are drawing by nature and get no default template.
+
+### <a id="target-name"></a>Styling template parts by name (TargetName setters)
+
+A style of the owning control can set properties of the elements its template registered, by name. `Setter.ForTarget(name, property, value)` writes to the element registered under `name`, and a trigger of the owner's style can use it, so a part follows the owner's states without its own style.
+
+```csharp
+new Style(typeof(SplitButton))
+{
+    Setters = [Setter.ForTarget(SplitButton.NAME_SEPARATOR, Control.BackgroundProperty, t => t.Palette.ControlBorder)],
+    Triggers =
+    [
+        new StateTrigger
+        {
+            Match = VisualStateFlags.None,
+            Exclude = VisualStateFlags.Enabled,
+            Setters = [Setter.ForTarget(SplitButton.NAME_SEPARATOR, Control.BackgroundProperty, t => t.Palette.DisabledText)],
+        },
+    ],
+};
+```
+
+- The value sits at the template trigger level: above the part's own style and template bindings, below the part's element triggers and values set on the part directly.
+- A name the current template did not register is skipped, so one style serves templates with and without that part. A property the registered element does not have throws.
+- Transitions are looked up in the target element's style.
+- Element triggers cannot carry `TargetName` setters.
 
 ### <a id="state-parts"></a>The state-part pattern: switching presentation states
 
@@ -341,3 +433,19 @@ var window = new ChromeWindow { Content = appRoot };
   parts at constructor time.
 - **There is one visual root.** Do not build implementations that draw or traverse elements
   outside the template through a separate path.
+
+### <a id="migration"></a>Changes from earlier versions
+
+| Before | Now |
+|---|---|
+| `ctx.Bind` wrote a local value read from the owner's stored value | Reads the owner's effective value (inherited and styled values included) and writes at the binding level, so the part's style applies until bound and a value set on the part directly wins |
+| `Popup.ShowAt`, `Popup.MoveTo` | Removed. Set `PlacementTarget`, `Placement`, `PlacementRect` and `IsOpen`; the placed rectangle is `PlacedBounds` |
+| `Popup.IsOpen` read-only | Writable and two-way by default. A popup opened before its window exists opens when attached |
+| `Popup.Content` as a visual child | Logical child only; the popup takes no room and its content shows in the popup surface while open |
+| `ContextMenu.ShowAt` | Removed. Use `Show`, or `PlacementTarget` with `IsOpen` |
+| `IPopupOwner` | Removed. Listen to `Popup.Closed` or `ContextMenu.Closed` |
+| `ContextMenu.SystemBackdrop` of type `SystemBackdrop` | `SystemBackdrop?`; null follows the enclosing popup or the window's `PopupSystemBackdrop` |
+| Custom templates of `ComboBox`, `DatePicker`, `ColorPicker` without a popup | `PART_POPUP` is required |
+| `DropDownBase.MeasureHeader`, `RenderHeaderContent`, `ArrowForeground` and similar header hooks | Removed. The header is the default template; replace the template to change it |
+| Templates of host-part controls (items controls, `ScrollViewer`, text boxes, `Calendar`, `NavigationView`, menus, `ToolBar`) were built but not used | The template is used and its host part is required |
+| `Expander` drew its header itself | Default template; the header row is `PART_HEADER_TOGGLE`, and `Template = null` leaves the base header and content layout without the chevron |

@@ -11,6 +11,7 @@ Receiver: `GridViewColumn` and derived types (`where T : GridViewColumn`).
 |---|---|---|
 | `CellTemplate(IDataTemplate value)` | `CellTemplate` | Sets the template that builds a row's cell for this column; null shows the item's text. |
 | `Header(string value)` | `Header` | Sets the header text. |
+| `HeaderTemplate(IDataTemplate value)` | `HeaderTemplate` | Sets the template that builds the header's content from Header; null shows the header text. |
 | `HeaderTextAlignment(TextAlignment value)` | `HeaderTextAlignment` | Sets the horizontal alignment of the header text. |
 | `IsResizable(bool value = true)` | `IsResizable` | Sets whether the column can be resized by dragging the header separator; the default is true. |
 | `MaxWidth(double value)` | `MaxWidth` | Sets the maximum column width enforced by layout and resize; the default is positive infinity. |

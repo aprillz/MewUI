@@ -3,30 +3,6 @@
 
 Buttons, drop-down buttons, toggles, check boxes, radio buttons, and segmented controls.
 
-### SegmentedBase
-
-Receiver: `SegmentedBase` and derived types (`where T : SegmentedBase`).
-
-| Method | Sets | Summary |
-|---|---|---|
-| `ItemPadding(Thickness value)` | `ItemPadding` | Sets the per-segment padding; the strip height follows the control, so use a small value for a compact, icon-only strip. |
-| `ItemTemplate(IDataTemplate template)` | `ItemTemplate` | Sets the segment template. |
-| `Items(IReadOnlyList<T> items, Func<T, string> textSelector = null, Func<T, object> keySelector = null)` |  | Sets ItemsSource to a view over the items, one segment each, with an optional text selector. |
-| `Items(params string[] items)` |  | Sets ItemsSource to a view over the strings, one segment each. |
-| `ItemsSource(ISelectableItemsView itemsSource)` | `ItemsSource` | Sets the items source. |
-| `Sizing(SegmentSizing value)` | `Sizing` | Sets how segments are sized along the horizontal axis. |
-
-### ButtonGroup
-
-Receiver: `ButtonGroup`.
-
-| Method | Sets | Summary |
-|---|---|---|
-| `ItemTemplate(Func<TemplateContext, FrameworkElement> build, Action<FrameworkElement, TItem, int, TemplateContext> bind, Action<FrameworkElement, TItem, int, TemplateContext> unbind = null)` |  | Sets the segment template for a ButtonGroup using delegate-based templating. |
-| `ItemTemplate(Func<TemplateContext, TElement> build, Action<TElement, TItem, int, TemplateContext> bind, Action<TElement, TItem, int, TemplateContext> unbind = null)` |  | Sets the segment template; the bind callback receives the root the build callback returned. |
-| `ItemTemplate(Func<TemplateContext, TElement> build, Action<TElement, TItem> bind)` |  | Sets the segment template from a root element and a bind callback that needs only the item. |
-| `PrepareContainer(Action<SegmentButton, T, int> prepare)` |  | Configures each ButtonGroup segment container after its content is bound. Use it to assign Command, subscribe to Click, or configure IsCheckable / IsChecked (independent toggle), enabled state, or tooltip. |
-
 ### DropDownButton
 
 Receiver: `DropDownButton`.
@@ -41,22 +17,7 @@ Receiver: `DropDownButton`.
 | `MaxDropDownHeight(double value)` | `MaxDropDownHeight` | Sets an upper bound on the menu height; the default is no bound. |
 | `OnDropDownClosed(Action handler)` | `event DropDownClosed` | Subscribes handler to DropDownClosed. Occurs after the menu closed. |
 | `OnDropDownOpening(Action handler)` | `event DropDownOpening` | Subscribes handler to DropDownOpening. Occurs right before the menu opens, so items can be rebuilt. |
-
-### SegmentedControl
-
-Receiver: `SegmentedControl` and derived types (`where T : SegmentedControl`).
-
-| Method | Sets | Summary |
-|---|---|---|
-| `BindSelectedIndex(ObservableValue<TSource> source, Func<TSource, int> convert, Func<int, TSource> convertBack = null)` | `bind SelectedIndex` | Binds the selected index to a converted observable value (e.g. an enum). |
-| `BindSelectedIndex(ObservableValue<int> source)` | `bind SelectedIndex` | Binds the selected index to an observable value. |
-| `ItemTemplate(Func<TemplateContext, FrameworkElement> build, Action<FrameworkElement, TItem, int, TemplateContext> bind, Action<FrameworkElement, TItem, int, TemplateContext> unbind = null)` |  | Sets the segment template using delegate-based templating. |
-| `ItemTemplate(Func<TemplateContext, TElement> build, Action<TElement, TItem, int, TemplateContext> bind, Action<TElement, TItem, int, TemplateContext> unbind = null)` |  | Sets the segment template; the bind callback receives the root the build callback returned. |
-| `ItemTemplate(Func<TemplateContext, TElement> build, Action<TElement, TItem> bind)` |  | Sets the segment template from a root element and a bind callback that needs only the item. |
-| `OnSelectionChanged(Action<object> handler)` | `event SelectionChanged` | Subscribes handler to SelectionChanged. Occurs when the selected segment changes. |
-| `PrepareContainer(Action<SegmentButton, T, int> prepare)` |  | Configures each segment container after its content is bound. The callback receives the container, the item, and its index; use it to set or bind any container property (enabled state, tooltip, etc.). Applied on every rebuild. |
-| `SelectedIndex(int value)` | `SelectedIndex` | Sets the selected segment index (-1 means no selection). |
-| `SelectedItem(object value)` | `SelectedItem` | Sets the currently selected item object, or when nothing is selected. |
+| `PopupSystemBackdrop(SystemBackdrop? value)` | `PopupSystemBackdrop` | Sets the material behind the drop-down menu; null follows the popup this control is in, and then the window's PopupSystemBackdrop. |
 
 ### Button
 
@@ -75,6 +36,20 @@ Receiver: `Button` and derived types (`where T : Button`).
 | `OnCanClick(Func<bool> predicate)` | `event CanClick` | Sets the predicate asked whether the button can be clicked. |
 | `OnClick(Action handler)` | `event Click` | Subscribes handler to Click. Occurs when the button is clicked. |
 | `OnDoubleClick(Action handler)` | `event DoubleClick` | Adds a left-button double click handler. |
+
+### ButtonGroup
+
+Receiver: `ButtonGroup`.
+
+| Method | Sets | Summary |
+|---|---|---|
+| `ItemTemplate(Func<TemplateContext, FrameworkElement> build, Action<FrameworkElement, TItem, int, TemplateContext> bind, Action<FrameworkElement, TItem, int, TemplateContext> unbind = null)` |  | Sets the template that builds the button of each item, using delegate-based templating. |
+| `ItemTemplate(Func<TemplateContext, TElement> build, Action<TElement, TItem, int, TemplateContext> bind, Action<TElement, TItem, int, TemplateContext> unbind = null)` |  | Sets the segment template; the bind callback receives the root the build callback returned. |
+| `ItemTemplate(Func<TemplateContext, TElement> build, Action<TElement, TItem> bind)` |  | Sets the segment template from a root element and a bind callback that needs only the item. |
+| `ItemTemplate(IDataTemplate template)` | `ItemTemplate` | Sets the template that builds the button of each item. |
+| `Items(IReadOnlyList<T> items, Func<T, string> textSelector = null, Func<T, object> keySelector = null)` |  | Sets ItemsSource to a view over the items, one button each, with an optional text selector. |
+| `Items(params string[] items)` |  | Sets ItemsSource to a view over the strings, one button each. |
+| `ItemsSource(IItemsView itemsSource)` | `ItemsSource` | Sets the items source. |
 
 ### CheckBox
 
@@ -96,18 +71,6 @@ Receiver: `CheckBox` and derived types (`where T : CheckBox`).
 | `OnCheckedChanged(Action<bool> handler)` | `event CheckedChanged` | Adds a checked changed event handler. |
 | `ThreeState()` | `IsThreeState = true` | Sets IsThreeState to true. |
 | `Uncheck()` | `IsChecked = false` | Sets IsChecked to false. |
-
-### SegmentButton
-
-Receiver: `SegmentButton`.
-
-| Method | Sets | Summary |
-|---|---|---|
-| `BindCommand(ObservableValue<Command> source)` | `bind Command` | Binds the semantic command invoked by a segment button. |
-| `IsCheckable(bool value = true)` | `IsCheckable` | Sets whether a mouse click flips IsChecked (independent toggle). |
-| `IsChecked(bool value = true)` | `IsChecked` | Sets the active-fill visual state (selected or toggled-on). |
-| `OnCheckedChanged(Action<bool> handler)` | `event CheckedChanged` | Subscribes handler to CheckedChanged. Occurs when IsChecked flips due to a click (checkable segments only). |
-| `OnClick(Action handler)` | `event Click` | Subscribes handler to Click. Occurs when the segment is activated by a mouse click or keyboard input. |
 
 ### ToggleBase
 
@@ -143,6 +106,23 @@ Receiver: `RepeatButton` and derived types (`where T : RepeatButton`).
 | `Delay(double value)` | `Delay` | Sets the delay, in milliseconds, between the initial press and the first repeated click. |
 | `Interval(double value)` | `Interval` | Sets the interval, in milliseconds, between repeated clicks. |
 
+### SegmentedControl
+
+Receiver: `SegmentedControl`.
+
+| Method | Sets | Summary |
+|---|---|---|
+| `BindSelectedIndex(ObservableValue<TSource> source, Func<TSource, int> convert, Func<int, TSource> convertBack = null)` | `bind SelectedIndex` | Binds the selected index to a converted observable value (e.g. an enum). |
+| `BindSelectedIndex(ObservableValue<int> source)` | `bind SelectedIndex` | Binds the selected index to an observable value. |
+| `ItemTemplate(Func<TemplateContext, FrameworkElement> build, Action<FrameworkElement, TItem, int, TemplateContext> bind, Action<FrameworkElement, TItem, int, TemplateContext> unbind = null)` |  | Sets the segment template using delegate-based templating. |
+| `ItemTemplate(Func<TemplateContext, TElement> build, Action<TElement, TItem, int, TemplateContext> bind, Action<TElement, TItem, int, TemplateContext> unbind = null)` |  | Sets the segment template; the bind callback receives the root the build callback returned. |
+| `ItemTemplate(Func<TemplateContext, TElement> build, Action<TElement, TItem> bind)` |  | Sets the segment template from a root element and a bind callback that needs only the item. |
+| `ItemTemplate(IDataTemplate template)` | `ItemTemplate` | Sets the segment template. |
+| `Items(IReadOnlyList<T> items, Func<T, string> textSelector = null, Func<T, object> keySelector = null)` |  | Sets ItemsSource to a view over the items, one segment each, with an optional text selector. |
+| `Items(params string[] items)` |  | Sets ItemsSource to a view over the strings, one segment each. |
+| `ItemsSource(ISelectableItemsView itemsSource)` | `ItemsSource` | Sets the items source. |
+| `PrepareContainer(PrepareContainerHandler<ItemContainer, T> prepare)` |  | Configures each segment's container after its content is bound: its enabled state, tooltip or width. What the callback writes is put back before the container takes another item. |
+
 ### SplitButton
 
 Receiver: `SplitButton`.
@@ -157,6 +137,7 @@ Receiver: `SplitButton`.
 | `MaxDropDownHeight(double value)` | `MaxDropDownHeight` | Sets an upper bound on the menu height; the default is no bound. |
 | `OnDropDownClosed(Action handler)` | `event DropDownClosed` | Subscribes handler to DropDownClosed. Occurs after the menu closed. |
 | `OnDropDownOpening(Action handler)` | `event DropDownOpening` | Subscribes handler to DropDownOpening. Occurs right before the menu opens, so items can be rebuilt. |
+| `PopupSystemBackdrop(SystemBackdrop? value)` | `PopupSystemBackdrop` | Sets the material behind the drop-down menu; null follows the popup this control is in, and then the window's PopupSystemBackdrop. |
 
 ### ToggleButton
 

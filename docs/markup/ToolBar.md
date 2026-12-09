@@ -10,23 +10,7 @@ Receiver: `ToolBarBand`.
 | Method | Sets | Summary |
 |---|---|---|
 | `Group(params ToolBarEntry[] entries)` |  | Adds a group holding the given entries. |
-
-### ToolBarGroup
-
-Receiver: `ToolBarGroup`.
-
-| Method | Sets | Summary |
-|---|---|---|
-| `Host(Element content)` |  | Adds an entry hosting an arbitrary element. |
-| `Item(Command command)` |  | Adds an entry that runs a command. |
-| `Item(Command command, object data, IconTemplate icon = null)` |  | Adds an entry that runs a command with data as the invocation argument, so several entries can share one command and differ only in the value they pass. |
-| `Items(params Element[] elements)` | `Items` | Adds the given elements as entries, each hosted as it is. For a toolbar built from controls rather than from commands: the elements keep their own content, handlers and bindings, and the band collapses them into its overflow popup like any other entry. |
-| `Label(string text)` |  | Adds static text annotating the entry beside it. |
-| `Menu(string text, Menu menu, IconTemplate icon = null)` |  | Adds an entry with no primary action that opens a menu. |
-| `Separator()` |  | Adds a rule dividing the entries before it from the ones after. |
-| `Split(Command command, Menu menu)` |  | Adds an entry that runs a command and opens a menu from its chevron. |
-| `Toggle(Command command, bool isChecked = false)` |  | Adds an entry that stays visibly pressed while its state is on. |
-| `Toggle(Command command, object data, IconTemplate icon = null)` |  | Adds a toggle entry that runs a command with data as the invocation argument. |
+| `IsOverflowOpen(bool value = true)` | `IsOverflowOpen` | Sets IsOverflowOpen. Whether the popup offering the groups this band had no room for is open. A true value waits until the band is laid out on a toolbar, and goes back to false when the band dropped no group; the toolbar writes false when the popup closes, through a two-way binding to its source. |
 
 ### ToolBarEntry
 
@@ -36,6 +20,24 @@ Receiver: `ToolBarEntry` and derived types (`where T : ToolBarEntry`).
 |---|---|---|
 | `ToolTip(Element value)` | `ToolTip` | Sets ToolTip. What to show when the pointer rests on this entry. Content, not a policy: when it is left empty the entry builds one from its command according to ItemToolTipMode. |
 | `ToolTip(string text)` | `ToolTip` | Sets what this entry shows when the pointer rests on it, instead of what its command would say. |
+
+### ToolBarGroup
+
+Receiver: `ToolBarGroup`.
+
+| Method | Sets | Summary |
+|---|---|---|
+| `Host(Element content)` |  | Adds an entry hosting an arbitrary element. |
+| `IsOverflowOpen(bool value = true)` | `IsOverflowOpen` | Sets IsOverflowOpen. Whether the popup offering the entries the band cut from this group is open. A true value waits until the group is laid out on a toolbar, and goes back to false when nothing of the group is cut; the toolbar writes false when the popup closes, through a two-way binding to its source. |
+| `Item(Command command)` |  | Adds an entry that runs a command. |
+| `Item(Command command, object data, IconTemplate icon = null)` |  | Adds an entry that runs a command with data as the invocation argument, so several entries can share one command and differ only in the value they pass. |
+| `Items(params Element[] elements)` | `Items` | Adds the given elements as entries, each hosted as it is. For a toolbar built from controls rather than from commands: the elements keep their own content, handlers and bindings, and the band collapses them into its overflow popup like any other entry. |
+| `Label(string text)` |  | Adds static text annotating the entry beside it. |
+| `Menu(string text, Menu menu, IconTemplate icon = null)` |  | Adds an entry with no primary action that opens a menu. |
+| `Separator()` |  | Adds a rule dividing the entries before it from the ones after. |
+| `Split(Command command, Menu menu)` |  | Adds an entry that runs a command and opens a menu from its chevron. |
+| `Toggle(Command command, bool isChecked = false)` |  | Adds an entry that stays visibly pressed while its state is on. |
+| `Toggle(Command command, object data, IconTemplate icon = null)` |  | Adds a toggle entry that runs a command with data as the invocation argument. |
 
 ### ToolBarHost
 
@@ -109,3 +111,4 @@ Receiver: `ToolBar`.
 | `ItemPresentation(CommandPresentationMode value)` | `ItemPresentation` | Sets ItemPresentation. How entries show their commands unless the entry overrides it. |
 | `ItemToolTipMode(CommandToolTipMode value)` | `ItemToolTipMode` | Sets ItemToolTipMode. What the entries build a tooltip from when the entry supplies none. Decided here rather than per entry: a toolbar that says one thing about half its buttons and another about the rest is harder to read than either. Defaults to everything the command can say, because an icon-only entry shows no name at all. |
 | `OnGroupsReordered(Action handler)` | `event GroupsReordered` | Subscribes handler to GroupsReordered. Raised after a drag has moved a group, once Bands holds the new layout. |
+| `PopupSystemBackdrop(SystemBackdrop? value)` | `PopupSystemBackdrop` | Sets the material behind the overflow popups; null follows the popup this control is in, and then the window's PopupSystemBackdrop. |

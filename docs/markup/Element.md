@@ -103,6 +103,7 @@ Receiver: `FrameworkElement` and derived types (`where T : FrameworkElement`).
 | `Size(double width, double height)` | `Width`, `Height` | Sets the size. |
 | `StretchHorizontal()` | `HorizontalAlignment = Stretch` | Stretches the element horizontally. |
 | `StretchVertical()` | `VerticalAlignment = Stretch` | Stretches the element vertically. |
+| `StyleName(string value)` | `StyleName` | Sets the named style key, resolved from the nearest StyleSheet up the tree and taking priority over StyleSheet type rules and the theme style. |
 | `StyleSheet(StyleSheet value)` | `StyleSheet` | Sets a StyleSheet that provides named styles and type-based style rules for descendant controls. |
 | `Tag(object value)` | `Tag` | Sets an arbitrary object value for custom use. |
 | `ToolTip(Element value)` | `ToolTip` | Sets what to show when the pointer rests on this element. |
@@ -111,6 +112,36 @@ Receiver: `FrameworkElement` and derived types (`where T : FrameworkElement`).
 | `VerticalAlignment(VerticalAlignment value)` | `VerticalAlignment` | Sets the vertical alignment within the parent. |
 | `Width(double value)` | `Width` | Sets the explicit width; NaN means automatic sizing. |
 | `WithTheme(Action<Theme, T> apply, bool invokeImmediately = true)` |  | Registers a theme callback. |
+
+### ColorAlphaSlider
+
+Receiver: `ColorAlphaSlider`.
+
+| Method | Sets | Summary |
+|---|---|---|
+| `Alpha(byte value)` | `Alpha` | Sets the picked alpha, from 0 (transparent) to 255 (opaque). |
+| `Color(Color value)` | `Color` | Sets the color the track fades; its own alpha is not shown. |
+| `OnAlphaChanged(Action<byte> handler)` | `event AlphaChanged` | Subscribes handler to AlphaChanged. Raised when Alpha changes. |
+| `Orientation(Orientation value)` | `Orientation` | Sets the slider orientation. Vertical sliders map the top of the track to fully opaque (alpha = 255) and the bottom to fully transparent (alpha = 0). |
+
+### ColorWheel
+
+Receiver: `ColorWheel`.
+
+| Method | Sets | Summary |
+|---|---|---|
+| `Hsv(HsvColor value)` | `Hsv` | Sets the picked color; the hue stays as set when the saturation or the value is zero. |
+| `OnHsvChanged(Action<HsvColor> handler)` | `event HsvChanged` | Subscribes handler to HsvChanged. Raised when Hsv changes. |
+
+### ContentPresenter
+
+Receiver: `ContentPresenter`.
+
+| Method | Sets | Summary |
+|---|---|---|
+| `Content(object content)` | `Content` | Sets the data the presenter shows when it shows no slot of its templated parent. |
+| `ContentTemplate(Func<TemplateContext, TElement> build, Action<TElement, TItem> bind)` |  | Sets the template for the presenter's data from a root element and a bind callback that needs only the data. |
+| `ContentTemplate(IDataTemplate template)` | `ContentTemplate` | Sets the template that builds the view for the presenter's data. |
 
 ### TextElement
 
@@ -162,7 +193,6 @@ Receiver: `Control` and derived types (`where T : Control`).
 | `Padding(double left, double top, double right, double bottom)` |  | Sets the padding with individual values. |
 | `Padding(double uniform)` | `Padding` | Sets the padding uniformly. |
 | `SemiBold()` | `FontWeight = SemiBold` | Sets the font weight to semi-bold. |
-| `StyleName(string value)` | `StyleName` | Sets the named style key, resolved from the nearest StyleSheet up the tree and taking priority over StyleSheet type rules and the theme style. |
 | `Template(ControlTemplate value)` | `Template` | Sets the template that provides this control's visual tree; null keeps the control's own drawn visuals. |
 
 ### TextBlockBase
@@ -178,6 +208,17 @@ Receiver: `TextBlockBase` and derived types (`where T : TextBlockBase`).
 | `TextWrapping(TextWrapping value)` | `TextWrapping` | Sets the text wrapping mode. |
 | `VerticalTextAlignment(TextAlignment value)` | `VerticalTextAlignment` | Sets the vertical text alignment. |
 
+### ColorEditor
+
+Receiver: `ColorEditor`.
+
+| Method | Sets | Summary |
+|---|---|---|
+| `Color(Color value)` | `Color` | Sets the edited color. |
+| `Kind(ColorPickerKind value)` | `Kind` | Sets which sections the editor shows. |
+| `OnColorChanged(Action<Color> handler)` | `event ColorChanged` | Subscribes handler to ColorChanged. Raised when Color changes. |
+| `ShowAlpha(bool value = true)` | `ShowAlpha` | Sets whether the editor offers alpha editing; without it an edit yields an opaque color. |
+
 ### PopupOwnerBase
 
 Receiver: `PopupOwnerBase` and derived types (`where T : PopupOwnerBase`).
@@ -186,6 +227,7 @@ Receiver: `PopupOwnerBase` and derived types (`where T : PopupOwnerBase`).
 |---|---|---|
 | `IsDropDownOpen(bool value = true)` | `IsDropDownOpen` | Sets whether the popup is open. |
 | `MaxDropDownHeight(double value)` | `MaxDropDownHeight` | Sets the maximum height of the popup. |
+| `PopupSystemBackdrop(SystemBackdrop? value)` | `PopupSystemBackdrop` | Sets the material behind the drop-down; null follows the popup this control is in, and then the window's PopupSystemBackdrop. |
 
 ### SyntaxViewer
 

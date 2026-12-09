@@ -23,9 +23,18 @@ Receiver: `Popup` and derived types (`where T : Popup`).
 | Method | Sets | Summary |
 |---|---|---|
 | `Content(UIElement value)` | `Content` | Sets the element shown in the popup surface. |
+| `HorizontalOffset(double value)` | `HorizontalOffset` | Sets how far the anchor is shifted horizontally before placement. |
+| `IsOpen(bool value = true)` | `IsOpen` | Sets whether the popup is on screen. A value set before the popup or its target is in a window is kept, and the popup opens once it enters one. A popup the framework closes writes false back without replacing a binding. |
 | `OnClosed(EventHandler<PopupClosedEventArgs> handler)` | `event Closed` | Subscribes handler to Closed. Occurs after the popup closes, with why it closed. |
 | `OnOpened(EventHandler handler)` | `event Opened` | Subscribes handler to Opened. Occurs after the popup opens. |
-| `StaysOpen(bool value = true)` | `StaysOpen` | Sets whether the popup survives an outside press and a focus change, read when it opens; only its owner leaving the visual tree or Close then takes it down. |
+| `OnOpening(EventHandler<CancelEventArgs> handler)` | `event Opening` | Subscribes handler to Opening. Occurs before the popup opens; cancelling keeps it closed and writes false to IsOpen. |
+| `OnPlacementUpdated(EventHandler handler)` | `event PlacementUpdated` | Subscribes handler to PlacementUpdated. Occurs after an open popup moved or changed size; not raised for the first placement. |
+| `Placement(PopupAnchorSide value)` | `Placement` | Sets the side of the anchor the popup prefers. |
+| `PlacementRect(Rect? value)` | `PlacementRect` | Sets the anchor rectangle, in the coordinates of the target's Bounds; the target's own bounds when null. |
+| `PlacementTarget(UIElement value)` | `PlacementTarget` | Sets the element the popup is placed against and belongs to; the visual parent when null. |
+| `StaysOpen(bool value = true)` | `StaysOpen` | Sets whether the popup survives an outside press and a focus change, read when it opens; only its target leaving the visual tree or IsOpen then takes it down. |
+| `SystemBackdrop(SystemBackdrop? value)` | `SystemBackdrop` | Sets the material behind the content; null follows the popup this one opens from, and then the window's PopupSystemBackdrop. A popup in its own window gets the platform's material, one drawn inside its owner's surface the same look from what that surface holds, and where neither can be shown the content's BackdropFallbackBrush, else the theme background, is drawn in its place. |
+| `VerticalOffset(double value)` | `VerticalOffset` | Sets how far the anchor is shifted vertically before placement. |
 
 ### PromptIcon
 
@@ -44,14 +53,6 @@ Receiver: `RotationDecorator`.
 | `Child(UIElement value)` | `Child` | Sets the child element. |
 | `Rotation(Rotation value)` | `Rotation` | Sets the direction of the 90-degree rotation. |
 
-### Separator
-
-Receiver: `Separator`.
-
-| Method | Sets | Summary |
-|---|---|---|
-| `Orientation(Orientation value)` | `Orientation` | Sets the direction of the run this rule divides; Horizontal divides a left-to-right run and so draws a vertical rule. |
-
 ### ShadowDecorator
 
 Receiver: `ShadowDecorator`.
@@ -63,6 +64,16 @@ Receiver: `ShadowDecorator`.
 | `CornerRadius(double value)` | `CornerRadius` | Sets the corner radius of the shadow shape. |
 | `OffsetY(double value)` | `OffsetY` | Sets the vertical offset of the shadow. |
 | `ShadowColor(Color value)` | `ShadowColor` | Sets the shadow color (including alpha for intensity). |
+
+### SystemBackdropElement
+
+Receiver: `SystemBackdropElement`.
+
+| Method | Sets | Summary |
+|---|---|---|
+| `Child(UIElement value)` | `Child` | Sets the child element. |
+| `CornerRadius(CornerRadius value)` | `CornerRadius` | Sets the corners the box is cut to. |
+| `SystemBackdrop(SystemBackdrop value)` | `SystemBackdrop` | Sets the material shown in the box; None shows none. |
 
 ### TransformDecorator
 
@@ -103,6 +114,14 @@ Receiver: `ContentControl` and derived types (`where T : ContentControl`).
 | Method | Sets | Summary |
 |---|---|---|
 | `Content(Element value)` | `Content` | Sets the content element. |
+
+### Separator
+
+Receiver: `Separator`.
+
+| Method | Sets | Summary |
+|---|---|---|
+| `Orientation(Orientation value)` | `Orientation` | Sets the direction of the run this rule divides; Horizontal divides a left-to-right run and so draws a vertical rule. |
 
 ### TabControl
 
@@ -172,6 +191,14 @@ Receiver: `ScrollViewer`.
 | `ShowHorizontalScroll()` |  | Sets HorizontalScroll to Visible. |
 | `ShowVerticalScroll()` |  | Sets VerticalScroll to Visible. |
 | `VerticalScroll(ScrollMode value)` | `VerticalScroll` | Sets the vertical scroll mode. |
+
+### ToolTip
+
+Receiver: `ToolTip`.
+
+| Method | Sets | Summary |
+|---|---|---|
+| `SystemBackdrop(SystemBackdrop? value)` | `SystemBackdrop` | Sets the material behind the tooltip; null follows the popup the tooltip's owner is in, and then the window's PopupSystemBackdrop. |
 
 ### Expander
 

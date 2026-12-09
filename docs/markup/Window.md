@@ -46,6 +46,7 @@ Receiver: `Window` and derived types (`where T : Window`).
 | `OnThemeChanged(Action<Theme, Theme> handler)` | `event ThemeChanged` | Subscribes handler to ThemeChanged. Occurs when the theme changes. |
 | `OnWindowStateChanged(Action<WindowState> handler)` | `event WindowStateChanged` | Subscribes handler to WindowStateChanged. Raised when WindowState changes. |
 | `PlatformOptions(PlatformWindowOptions value)` | `PlatformOptions` | Sets the platform-specific window options; options for a mismatched platform throw InvalidOperationException at backend attach time. |
+| `PopupSystemBackdrop(SystemBackdrop? value)` | `PopupSystemBackdrop` | Sets the material behind the popups of this window that neither set their own nor open from another popup; null follows the theme's PreferredPopupBackdrop, and None shows none. |
 | `Resizable(double width, double height, double minWidth = 0, double minHeight = 0, double maxWidth = double.PositiveInfinity, double maxHeight = double.PositiveInfinity)` |  | Sets the window as resizable with optional min/max constraints. |
 | `ShowActivated(bool value = true)` | `ShowActivated` | Sets whether showing the window activates it; where a platform cannot maximize without activating, a window shown maximized is activated regardless. |
 | `ShowInTaskbar(bool value = true)` | `ShowInTaskbar` | Sets whether the window appears in the taskbar. |

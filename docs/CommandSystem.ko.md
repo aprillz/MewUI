@@ -178,13 +178,14 @@ var saveSplit = new SplitButton
 
 `save`를 실행할 수 없으면 `SplitButton`의 primary face만 비활성화되고 drop-down은 계속 열 수 있습니다. 소유 컨트롤만 primary Command 소스이며, 템플릿 내부 버튼은 활성화를 전달할 뿐 Command를 직접 실행하지 않습니다.
 
-`ButtonGroup`의 각 컨테이너인 `SegmentButton`도 독립적인 Command 소비자입니다. 항목별 Command는 `PrepareContainer`에서 연결하며 `CanExecute`는 해당 세그먼트의 유효 enabled 상태에 반영됩니다.
+`ButtonGroup`은 항목 템플릿으로 항목마다 `Button`을 하나씩 만들며, 그 버튼 각각이 독립적인 Command 소비자입니다. 항목별 Command는 템플릿이 버튼을 바인딩하는 자리에서 지정하며 `CanExecute`는 해당 버튼의 유효 enabled 상태에 반영됩니다.
 
 ```csharp
 new ButtonGroup()
     .Items(alignmentCommands, command => command.Text)
-    .PrepareContainer<Command>((segment, command, _) =>
-        segment.Command(command));
+    .ItemTemplate<Command, Button>(
+        _ => new Button(),
+        (button, command) => button.Command(command));
 ```
 
 `SegmentedControl`은 값 하나를 선택하는 선택 컨트롤이므로 Command 소비자로 바뀌지 않습니다. 정렬의 좌/중/우/분배처럼 각 항목이 독립 동작이면 위와 같이 `ButtonGroup`을 쓰고, 현재 정렬 값을 선택 상태로 바인딩하려면 `SegmentedControl.SelectedIndex`/`SelectedItem`을 씁니다. 항목마다 실행할 Command 자체를 받으므로 이 연결에는 `CommandData`가 필요하지 않습니다.
@@ -454,7 +455,7 @@ Button은 visual root에 연결된 동안에만 command source로 추적됩니�
 - `Window.KeyBindings`, `Window.ProcessKeyBindings`, 코어 `KeyBinding`
 - `MenuItem.Click`, `MenuItem.Shortcut`
 - callback 기반 `Menu.Item`/`ContextMenu.Item` 및 shortcut 인자
-- `ContextMenu.ShowAt`는 `Show`와 `Placement`로 대체되어 obsolete입니다
+- `ContextMenu.ShowAt`(`Show`와 `Placement`로 대체)
 
 단순 UI 클릭 이벤트인 `Button.Click`/`OnClick`은 그대로 사용할 수 있지만, 재사용 동작·활성 조건·단축키·메뉴와 공유되는 동작에는 Command를 사용합니다.
 
