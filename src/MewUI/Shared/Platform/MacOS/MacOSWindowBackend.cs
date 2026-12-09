@@ -877,14 +877,14 @@ internal sealed class MacOSWindowBackend : IWindowBackend, IWindowSystemBackdrop
         }
     }
 
-    public void SetSystemBackdrop(Controls.SystemBackdrop material, SystemBackdropArea? area)
+    public void SetSystemBackdrop(Controls.SystemMaterial material, SystemBackdropArea? area)
     {
         if (_nsWindow == 0 || _nsView == 0)
         {
             return;
         }
 
-        if (_backdrop == null && material == Controls.SystemBackdrop.None)
+        if (_backdrop == null && material == Controls.SystemMaterial.None)
         {
             _window.SetActualSystemBackdrop(material);
             return;

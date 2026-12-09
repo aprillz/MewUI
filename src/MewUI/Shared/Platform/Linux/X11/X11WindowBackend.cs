@@ -3156,7 +3156,7 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
     public WindowChromeCapabilities ChromeCapabilities =>
         WindowChromeCapabilities.NativeWindowBorder;
 
-    public void SetSystemBackdrop(Controls.SystemBackdrop material, SystemBackdropArea? area)
+    public void SetSystemBackdrop(Controls.SystemMaterial material, SystemBackdropArea? area)
     {
         if (Display == 0 || Handle == 0)
         {

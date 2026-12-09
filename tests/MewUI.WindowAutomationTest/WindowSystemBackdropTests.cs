@@ -45,7 +45,7 @@ public sealed class WindowSystemBackdropTests
         AssertContentShows(window);
         double blurred = await measure();
 
-        Assert.AreEqual(SystemBackdrop.Blur, window.ActualSystemBackdrop, "the window did not get the blur");
+        Assert.AreEqual(SystemMaterial.Blur, window.ActualSystemBackdrop, "the window did not get the blur");
         Assert.IsLessThan(sharp * 0.3, blurred, $"{window.GraphicsFactory.Backend}: the stripes behind read {blurred:F1} under the blur against {sharp:F1} without it");
     });
 
@@ -65,7 +65,7 @@ public sealed class WindowSystemBackdropTests
         double blurred = await measure();
 
         // A platform without an acrylic of its own lowers it to its blur.
-        Assert.AreNotEqual(SystemBackdrop.None, window.ActualSystemBackdrop, "the window got no material");
+        Assert.AreNotEqual(SystemMaterial.None, window.ActualSystemBackdrop, "the window got no material");
         Assert.IsLessThan(sharp * 0.3, blurred, $"{window.GraphicsFactory.Backend}: the stripes behind read {blurred:F1} under the acrylic against {sharp:F1} without it");
     });
 
@@ -85,11 +85,11 @@ public sealed class WindowSystemBackdropTests
         double covered = await measure();
 
         // Mica needs Windows 11; older systems and other platforms lower it to a material that blurs the stripes too.
-        Assert.AreNotEqual(SystemBackdrop.None, window.ActualSystemBackdrop, "the window got no material");
+        Assert.AreNotEqual(SystemMaterial.None, window.ActualSystemBackdrop, "the window got no material");
         if (OperatingSystem.IsMacOS())
         {
             // Mica is a Windows material; macOS has none of its own to report under that name.
-            Assert.AreEqual(SystemBackdrop.Acrylic, window.ActualSystemBackdrop);
+            Assert.AreEqual(SystemMaterial.Acrylic, window.ActualSystemBackdrop);
         }
 
         Assert.IsLessThan(sharp * 0.3, covered, $"{window.GraphicsFactory.Backend}: the stripes behind read {covered:F1} under {window.ActualSystemBackdrop} against {sharp:F1} without it");
@@ -111,7 +111,7 @@ public sealed class WindowSystemBackdropTests
         await Task.Delay(800);
         double again = await measure();
 
-        Assert.AreEqual(SystemBackdrop.None, window.ActualSystemBackdrop);
+        Assert.AreEqual(SystemMaterial.None, window.ActualSystemBackdrop);
         Assert.IsGreaterThan(sharp * 0.8, again, $"{window.GraphicsFactory.Backend}: the stripes read {again:F1} once the blur was gone against {sharp:F1} before it");
     });
 
@@ -153,7 +153,7 @@ public sealed class WindowSystemBackdropTests
                 await Task.Delay(900);
                 if (!ReportsNoMaterial(window))
                 {
-                    Assert.AreNotEqual(SystemBackdrop.None, window.ActualSystemBackdrop, "the window got no material");
+                    Assert.AreNotEqual(SystemMaterial.None, window.ActualSystemBackdrop, "the window got no material");
                     AssertContentShows(window);
                 }
             }
@@ -193,7 +193,7 @@ public sealed class WindowSystemBackdropTests
         }
 
         Assert.AreEqual(SystemBackdrop.None, window.SystemBackdrop);
-        Assert.AreEqual(SystemBackdrop.Blur, window.ActualSystemBackdrop, "the window did not get the element's material");
+        Assert.AreEqual(SystemMaterial.Blur, window.ActualSystemBackdrop, "the window did not get the element's material");
         double inside = await measure();
         Assert.IsLessThan(sharp * 0.3, inside, $"{window.GraphicsFactory.Backend}: the stripes read {inside:F1} in the element's box against {sharp:F1} without it");
 
@@ -215,7 +215,7 @@ public sealed class WindowSystemBackdropTests
         window.SystemBackdrop = SystemBackdrop.Blur;
         await Task.Delay(400);
 
-        Assert.AreEqual(SystemBackdrop.None, window.ActualSystemBackdrop);
+        Assert.AreEqual(SystemMaterial.None, window.ActualSystemBackdrop);
     }, transparent: false);
 
     [TestMethod]
@@ -242,7 +242,7 @@ public sealed class WindowSystemBackdropTests
             {
                 window.Show();
                 await Task.Delay(400);
-                Assert.AreEqual(SystemBackdrop.None, window.ActualSystemBackdrop);
+                Assert.AreEqual(SystemMaterial.None, window.ActualSystemBackdrop);
             }
             finally
             {
@@ -258,7 +258,7 @@ public sealed class WindowSystemBackdropTests
         window.SystemBackdrop = SystemBackdrop.Blur;
         await Task.Delay(500);
 
-        Assert.AreEqual(SystemBackdrop.None, window.ActualSystemBackdrop);
+        Assert.AreEqual(SystemMaterial.None, window.ActualSystemBackdrop);
         AssertShowsFallback(window, WINDOW_DIP / 2.0, WINDOW_DIP / 4.0, WINDOW_DIP / 2.0);
     }, transparent: false);
 
@@ -292,7 +292,7 @@ public sealed class WindowSystemBackdropTests
                 return;
             }
 
-            Assert.AreNotEqual(SystemBackdrop.None, surface.ActualSystemBackdrop, "the menu's window got no material");
+            Assert.AreNotEqual(SystemMaterial.None, surface.ActualSystemBackdrop, "the menu's window got no material");
             double blurred = SharpnessOf(surface, row, start, span);
             Assert.IsLessThan(sharp * 0.3, blurred, $"{surface.GraphicsFactory.Backend}: the stripes behind the menu read {blurred:F1} against {sharp:F1} without it");
         }
@@ -303,11 +303,18 @@ public sealed class WindowSystemBackdropTests
     });
 
     [TestMethod]
-    [DataRow(SystemBackdrop.Blur)]
-    [DataRow(SystemBackdrop.Acrylic)]
-    [DataRow(SystemBackdrop.Mica)]
-    public async Task AContextMenuInTheOwnerSurface_BlursWhatTheSurfaceHolds(SystemBackdrop material)
+    [DataRow("Blur")]
+    [DataRow("Acrylic")]
+    [DataRow("Mica")]
+    public async Task AContextMenuInTheOwnerSurface_BlursWhatTheSurfaceHolds(string materialName)
     {
+        var material = materialName switch
+        {
+            "Blur" => SystemBackdrop.Blur,
+            "Acrylic" => SystemBackdrop.Acrylic,
+            _ => SystemBackdrop.Mica,
+        };
+
         if (!RealAppSession.IsAvailable || (OperatingSystem.IsLinux() && !IsKdeSession()))
         {
             Assert.Inconclusive("Needs the real application loop and, on X11, KDE's screen capture.");
@@ -463,7 +470,7 @@ public sealed class WindowSystemBackdropTests
             return false;
         }
 
-        Assert.AreEqual(SystemBackdrop.None, window.ActualSystemBackdrop, $"{window.GraphicsFactory.Backend}: a layered window reported a material it cannot show");
+        Assert.AreEqual(SystemMaterial.None, window.ActualSystemBackdrop, $"{window.GraphicsFactory.Backend}: a layered window reported a material it cannot show");
         return true;
     }
 

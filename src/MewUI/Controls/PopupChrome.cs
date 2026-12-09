@@ -27,17 +27,8 @@ internal sealed class PopupChrome : FrameworkElement, IVisualTreeHost
         ShadowBlurRadius,
         ShadowBlurRadius);
 
-    // A blur radius is three deviations, so these match the deviations of the platform materials.
-    private const double OVERLAY_BLUR_RADIUS = 36;
-    private const double OVERLAY_ACRYLIC_RADIUS = 90;
-    private const float OVERLAY_ACRYLIC_SATURATION = 1.6f;
-
-    private static readonly ImageFilter _overlayBlur = new BlurFilter(OVERLAY_BLUR_RADIUS);
-    private static readonly ImageFilter _overlayAcrylic =
-        new ColorMatrixFilter(SaturationMatrix(OVERLAY_ACRYLIC_SATURATION), new BlurFilter(OVERLAY_ACRYLIC_RADIUS));
-
     private readonly UIElement _child;
-    private SystemBackdrop _material;
+    private SystemBackdrop _material = SystemBackdrop.None;
 
     internal PopupChrome(UIElement child)
     {
@@ -77,13 +68,8 @@ internal sealed class PopupChrome : FrameworkElement, IVisualTreeHost
     internal ImageFilter? OverlayFilter => HostSurface != null ? null : OverlayFilterFor(_material);
 
     /// <summary>The filter that gives an element drawn inside its window's surface the look of <paramref name="material"/>.</summary>
-    internal static ImageFilter? OverlayFilterFor(SystemBackdrop material) => material switch
-    {
-        SystemBackdrop.None => null,
-        SystemBackdrop.Blur => _overlayBlur,
-        // The platform's Mica shows the wallpaper, which a surface cannot read, so the overlay comes down to the acrylic.
-        _ => _overlayAcrylic,
-    };
+    internal static ImageFilter? OverlayFilterFor(SystemBackdrop material)
+        => material.Kind == SystemMaterial.None ? null : Platform.SystemBackdropRuntime.Current?.OverlayFilterFor(material.Kind);
 
     /// <summary>The corners of the box the content fills, which the material is cut to.</summary>
     internal CornerRadius ContentCornerRadius => _child.BackdropCornerRadius;
@@ -95,7 +81,7 @@ internal sealed class PopupChrome : FrameworkElement, IVisualTreeHost
         {
             if (current is PopupChrome chrome)
             {
-                return chrome._material != SystemBackdrop.None;
+                return chrome._material.Kind != SystemMaterial.None;
             }
         }
 
@@ -117,21 +103,6 @@ internal sealed class PopupChrome : FrameworkElement, IVisualTreeHost
                 return true;
             });
         }
-    }
-
-    private static float[] SaturationMatrix(float saturation)
-    {
-        const float LUMA_RED = 0.2126f;
-        const float LUMA_GREEN = 0.7152f;
-        const float LUMA_BLUE = 0.0722f;
-        float rest = 1 - saturation;
-        return
-        [
-            LUMA_RED * rest + saturation, LUMA_GREEN * rest, LUMA_BLUE * rest, 0, 0,
-            LUMA_RED * rest, LUMA_GREEN * rest + saturation, LUMA_BLUE * rest, 0, 0,
-            LUMA_RED * rest, LUMA_GREEN * rest, LUMA_BLUE * rest + saturation, 0, 0,
-            0, 0, 0, 1, 0,
-        ];
     }
 
     internal UIElement Child => _child;
@@ -204,9 +175,9 @@ internal sealed class PopupChrome : FrameworkElement, IVisualTreeHost
         }
 
         // A popup window that could not get the platform's material shows the content's fallback, else the theme background, in its place.
-        if (_material != SystemBackdrop.None &&
+        if (_material.Kind != SystemMaterial.None &&
             HostSurface is Window surface &&
-            surface.ActualSystemBackdrop == SystemBackdrop.None)
+            surface.ActualSystemBackdrop == SystemMaterial.None)
         {
             var corners = _child.BackdropCornerRadius;
             if (_child.BackdropFallbackBrush != null)
@@ -232,7 +203,7 @@ internal sealed class PopupChrome : FrameworkElement, IVisualTreeHost
 
         var shadowBounds = new Rect(cb.X, cb.Y + ShadowOffsetY, cb.Width, cb.Height - ShadowOffsetY);
         // A material shows through the box, and the shadow's fill under it would show as a dark sheet.
-        bool keepsBoxClear = _material != SystemBackdrop.None;
+        bool keepsBoxClear = _material.Kind != SystemMaterial.None;
         if (keepsBoxClear)
         {
             context.Save();

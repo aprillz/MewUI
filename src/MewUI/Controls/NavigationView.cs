@@ -65,7 +65,7 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
     private Rect _paneRect;
     private Rect _contentRect;
     // The material behind the default pane: the window's popup material while the pane overlays the content, else none.
-    private SystemBackdrop _paneMaterial;
+    private SystemBackdrop _paneMaterial = SystemBackdrop.None;
 
     // Animated inline pane width, tweened on Expanded <-> Compact transitions.
     private double _inlineWidth = double.NaN;
@@ -605,7 +605,7 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         {
             _paneHost.StyleName = _inlinePaneStyleName;
         }
-        else if (_paneMaterial == SystemBackdrop.None)
+        else if (_paneMaterial.Kind == SystemMaterial.None)
         {
             _paneHost.StyleName = _overlayPaneStyleName;
         }
@@ -615,7 +615,7 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         }
 
         _paneShadow.SetLook(theme.Metrics.ControlCornerRadius, Color.FromArgb(theme.IsDark ? (byte)128 : (byte)64, 0, 0, 0),
-            _paneMaterial != SystemBackdrop.None);
+            _paneMaterial.Kind != SystemMaterial.None);
     }
 
     private static string RegisterPaneListStyle(string name)

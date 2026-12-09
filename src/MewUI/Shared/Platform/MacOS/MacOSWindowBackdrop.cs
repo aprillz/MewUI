@@ -33,21 +33,21 @@ internal sealed class MacOSWindowBackdrop
     /// Shows <paramref name="material"/> behind the drawing view, on <paramref name="area"/> or the whole view, and returns
     /// the one shown. Mica, a wallpaper material of Windows, has no counterpart here and comes down to the acrylic.
     /// </summary>
-    public SystemBackdrop Apply(SystemBackdrop material, SystemBackdropArea? area)
+    public SystemMaterial Apply(SystemMaterial material, SystemBackdropArea? area)
     {
-        if (material == SystemBackdrop.None)
+        if (material == SystemMaterial.None)
         {
             Remove();
-            return SystemBackdrop.None;
+            return SystemMaterial.None;
         }
 
         if (_effectView == 0 && !Insert())
         {
-            return SystemBackdrop.None;
+            return SystemMaterial.None;
         }
 
-        var shown = material == SystemBackdrop.Blur ? SystemBackdrop.Blur : SystemBackdrop.Acrylic;
-        ObjC.MsgSend_void_nint_ulong(_effectView, ObjC.Sel("setMaterial:"), shown == SystemBackdrop.Blur ? MATERIAL_POPOVER : MATERIAL_HUD_WINDOW);
+        var shown = material == SystemMaterial.Blur ? SystemMaterial.Blur : SystemMaterial.Acrylic;
+        ObjC.MsgSend_void_nint_ulong(_effectView, ObjC.Sel("setMaterial:"), shown == SystemMaterial.Blur ? MATERIAL_POPOVER : MATERIAL_HUD_WINDOW);
         Place(area);
         return shown;
     }

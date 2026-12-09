@@ -47,10 +47,10 @@ public sealed class SystemBackdropElementTests
         return (window, backend);
     }
 
-    private static SystemBackdropElement CreateElement(SystemBackdrop material = SystemBackdrop.Acrylic) => new()
+    private static SystemBackdropElement CreateElement(SystemBackdrop? material = null) => new()
     {
         Margin = new Thickness(20, 30, 40, 50),
-        SystemBackdrop = material,
+        SystemBackdrop = material ?? SystemBackdrop.Acrylic,
         CornerRadius = new CornerRadius(8),
         BackdropFallbackBrush = new SolidColorBrush(_fallback),
     };
@@ -61,7 +61,7 @@ public sealed class SystemBackdropElementTests
         var element = CreateElement();
         var (window, backend) = CreateWindow(element);
 
-        Assert.AreEqual(SystemBackdrop.Acrylic, backend.RequestedMaterial);
+        Assert.AreEqual(SystemMaterial.Acrylic, backend.RequestedMaterial);
         Assert.AreEqual(new SystemBackdropArea(element.Bounds, 8), backend.RequestedArea);
         var before = element.Bounds;
 
@@ -71,7 +71,7 @@ public sealed class SystemBackdropElementTests
         Assert.AreEqual(new SystemBackdropArea(element.Bounds, 8), backend.RequestedArea, "the area did not follow the box");
 
         element.SystemBackdrop = SystemBackdrop.None;
-        Assert.AreEqual(SystemBackdrop.None, backend.RequestedMaterial);
+        Assert.AreEqual(SystemMaterial.None, backend.RequestedMaterial);
         Assert.IsNull(backend.RequestedArea);
     }
 
@@ -79,10 +79,10 @@ public sealed class SystemBackdropElementTests
     public void WithoutTransparency_NoMaterialIsAskedFor()
     {
         var (window, backend) = CreateWindow(CreateElement(), allowsTransparency: false);
-        Assert.AreEqual(SystemBackdrop.None, backend.RequestedMaterial);
+        Assert.AreEqual(SystemMaterial.None, backend.RequestedMaterial);
 
         window.AllowsTransparency = true;
-        Assert.AreEqual(SystemBackdrop.Acrylic, backend.RequestedMaterial);
+        Assert.AreEqual(SystemMaterial.Acrylic, backend.RequestedMaterial);
     }
 
     [TestMethod]
@@ -91,11 +91,11 @@ public sealed class SystemBackdropElementTests
         var (window, backend) = CreateWindow(CreateElement());
 
         window.SystemBackdrop = SystemBackdrop.Mica;
-        Assert.AreEqual(SystemBackdrop.Mica, backend.RequestedMaterial);
+        Assert.AreEqual(SystemMaterial.Mica, backend.RequestedMaterial);
         Assert.IsNull(backend.RequestedArea, "the window's material did not cover the whole window");
 
         window.SystemBackdrop = SystemBackdrop.None;
-        Assert.AreEqual(SystemBackdrop.Acrylic, backend.RequestedMaterial, "the element's material did not come back");
+        Assert.AreEqual(SystemMaterial.Acrylic, backend.RequestedMaterial, "the element's material did not come back");
     }
 
     [TestMethod]
@@ -107,7 +107,7 @@ public sealed class SystemBackdropElementTests
         panel.Children(first, second);
         var (window, backend) = CreateWindow(panel);
 
-        Assert.AreEqual(SystemBackdrop.Blur, backend.RequestedMaterial, "the first element's material");
+        Assert.AreEqual(SystemMaterial.Blur, backend.RequestedMaterial, "the first element's material");
         Assert.AreEqual(new SystemBackdropArea(first.Bounds.Union(second.Bounds), 0), backend.RequestedArea);
 
         second.IsVisible = false;
@@ -123,7 +123,7 @@ public sealed class SystemBackdropElementTests
         window.Content = new Border();
         window.PerformLayout();
 
-        Assert.AreEqual(SystemBackdrop.None, backend.RequestedMaterial);
+        Assert.AreEqual(SystemMaterial.None, backend.RequestedMaterial);
         Assert.IsNull(backend.RequestedArea);
     }
 
@@ -145,7 +145,7 @@ public sealed class SystemBackdropElementTests
     {
         var element = CreateElement();
         var (window, _) = CreateWindow(element, showsMaterial: true);
-        Assert.AreEqual(SystemBackdrop.Acrylic, window.ActualSystemBackdrop);
+        Assert.AreEqual(SystemMaterial.Acrylic, window.ActualSystemBackdrop);
 
         var shown = new EraseRecorder();
         element.Render(shown);
@@ -174,7 +174,7 @@ public sealed class SystemBackdropElementTests
         var parent = new Grid { Opacity = 0.5 };
         parent.Children(element);
         var (window, _) = CreateWindow(parent, showsMaterial: true);
-        Assert.AreEqual(SystemBackdrop.Acrylic, window.ActualSystemBackdrop);
+        Assert.AreEqual(SystemMaterial.Acrylic, window.ActualSystemBackdrop);
 
         var context = new EraseRecorder();
         element.Render(context);

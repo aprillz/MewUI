@@ -33,7 +33,7 @@ Receiver: `Popup` and derived types (`where T : Popup`).
 | `PlacementRect(Rect? value)` | `PlacementRect` | Sets the anchor rectangle, in the coordinates of the target's Bounds; the target's own bounds when null. |
 | `PlacementTarget(UIElement value)` | `PlacementTarget` | Sets the element the popup is placed against and belongs to; the visual parent when null. |
 | `StaysOpen(bool value = true)` | `StaysOpen` | Sets whether the popup survives an outside press and a focus change, read when it opens; only its target leaving the visual tree or IsOpen then takes it down. |
-| `SystemBackdrop(SystemBackdrop? value)` | `SystemBackdrop` | Sets the material behind the content; null follows the popup this one opens from, and then the window's PopupSystemBackdrop. A popup in its own window gets the platform's material, one drawn inside its owner's surface the same look from what that surface holds, and where neither can be shown the content's BackdropFallbackBrush, else the theme background, is drawn in its place. |
+| `SystemBackdrop(SystemBackdrop value)` | `SystemBackdrop` | Sets the material behind the content; null follows the popup this one opens from, and then the window's PopupSystemBackdrop. A popup in its own window gets the platform's material, one drawn inside its owner's surface the same look from what that surface holds, and where neither can be shown the content's BackdropFallbackBrush, else the theme background, is drawn in its place. |
 | `VerticalOffset(double value)` | `VerticalOffset` | Sets how far the anchor is shifted vertically before placement. |
 
 ### PromptIcon
@@ -198,7 +198,7 @@ Receiver: `ToolTip`.
 
 | Method | Sets | Summary |
 |---|---|---|
-| `SystemBackdrop(SystemBackdrop? value)` | `SystemBackdrop` | Sets the material behind the tooltip; null follows the popup the tooltip's owner is in, and then the window's PopupSystemBackdrop. |
+| `SystemBackdrop(SystemBackdrop value)` | `SystemBackdrop` | Sets the material behind the tooltip; null follows the popup the tooltip's owner is in, and then the window's PopupSystemBackdrop. |
 
 ### Expander
 

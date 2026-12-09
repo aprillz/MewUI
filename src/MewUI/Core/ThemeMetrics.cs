@@ -166,7 +166,7 @@ public sealed record class ThemeMetrics
     /// Gets the material behind popups whose window, owner and enclosing popup leave it unset; a platform that cannot
     /// show it lowers it to the nearest one it can.
     /// </summary>
-    public SystemBackdrop PreferredPopupBackdrop { get; init; }
+    public SystemBackdrop PreferredPopupBackdrop { get; init; } = SystemBackdrop.None;
 
     /// <summary>
     /// Gets whether a <see cref="Controls.ListBox"/>, a <see cref="Controls.GridView"/> and a <see cref="Controls.ComboBox"/>

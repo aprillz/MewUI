@@ -18,20 +18,20 @@ internal static unsafe class X11WindowBackdrop
     /// Shows <paramref name="material"/> behind <paramref name="window"/>, on <paramref name="area"/> or the whole window, as
     /// far as the compositor can, and returns what it shows.
     /// </summary>
-    public static SystemBackdrop Apply(nint display, nint window, SystemBackdrop material, SystemBackdropArea? area, double dpiScale)
+    public static SystemMaterial Apply(nint display, nint window, SystemMaterial material, SystemBackdropArea? area, double dpiScale)
     {
         // The compositor creates the atom when its blur effect loads; without it nobody would read the property.
         nint atom = NativeX11.XInternAtom(display, BLUR_BEHIND_REGION, true);
         if (atom == 0)
         {
-            return SystemBackdrop.None;
+            return SystemMaterial.None;
         }
 
-        if (material == SystemBackdrop.None || !IsAnnounced(display, atom))
+        if (material == SystemMaterial.None || !IsAnnounced(display, atom))
         {
             NativeX11.XDeleteProperty(display, window, atom);
             NativeX11.XFlush(display);
-            return SystemBackdrop.None;
+            return SystemMaterial.None;
         }
 
         // No rectangles means the whole window. A blur is all this compositor offers, so every material comes down to it.
@@ -49,7 +49,7 @@ internal static unsafe class X11WindowBackdrop
         }
 
         NativeX11.XFlush(display);
-        return SystemBackdrop.Blur;
+        return SystemMaterial.Blur;
     }
 
     /// <summary>
