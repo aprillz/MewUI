@@ -73,13 +73,13 @@
   </ItemGroup>
 
   <!--
-    Touch and pen gestures are included by default. Apps that never run on a touch screen can turn
-    them off; Trim="true" lets ILLink remove the gesture recognizer, the scroll coast, and the
-    platform pointer paths from trimmed and NativeAOT output, and touch then arrives the way the
-    platform promotes it to the mouse.
+    Touch and pen gestures are off by default, and touch then arrives the way the platform promotes
+    it to the mouse. Apps that run on a touch screen turn them on; Trim="true" lets ILLink remove the
+    gesture recognizer, the scroll coast, and the platform pointer paths from trimmed and NativeAOT
+    output of the others.
   -->
   <PropertyGroup>
-    <MewUITouch Condition="'$(MewUITouch)' == ''">true</MewUITouch>
+    <MewUITouch Condition="'$(MewUITouch)' == ''">false</MewUITouch>
   </PropertyGroup>
 
   <ItemGroup>

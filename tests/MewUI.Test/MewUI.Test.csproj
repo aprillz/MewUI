@@ -12,6 +12,8 @@
   <ItemGroup>
     <!-- The automation peer tests need the peer tree; a product app turns it on with MewUIAutomation. -->
     <RuntimeHostConfigurationOption Include="Aprillz.MewUI.Automation.Enabled" Value="true" />
+    <!-- The touch gesture tests need the gesture layer; a product app turns it on with MewUITouch. -->
+    <RuntimeHostConfigurationOption Include="Aprillz.MewUI.Touch.Enabled" Value="true" />
   </ItemGroup>
 
   <ItemGroup>
