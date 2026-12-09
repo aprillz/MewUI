@@ -26,9 +26,9 @@ internal class NativeCustomWindowSample : NativeCustomWindow
     private ObservableValue<string> _stateText = new();
     private ObservableValue<string> _capText = new();
 
-    public NativeCustomWindowSample(SystemBackdrop material = SystemBackdrop.None)
+    public NativeCustomWindowSample(SystemBackdrop? material = null)
     {
-        if (material != SystemBackdrop.None)
+        if (material != null && material != SystemBackdrop.None)
         {
             // The material shows only through the transparent parts of the window.
             AllowsTransparency = true;
