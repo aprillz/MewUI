@@ -21,3 +21,27 @@ Receiver: `DockingManager`.
 | `OnTabMenuOpening(EventHandler<DockTabMenuEventArgs> handler)` | `event TabMenuOpening` | Subscribes handler to TabMenuOpening. Occurs each time a tab's right-click menu opens, after the default items are added; handlers add application commands to Menu. |
 | `WithContentFactory(Func<DockPane, UIElement> factory)` | `ContentFactory` | Sets ContentFactory and returns the manager. |
 | `WithHeaderFactory(Func<DockPane, UIElement> factory)` | `HeaderFactory` | Sets HeaderFactory and returns the manager. |
+
+### DockGroupView
+
+Receiver: `DockGroupView`.
+
+| Method | Sets | Summary |
+|---|---|---|
+| `JoinsSelectedTab(bool value = true)` | `JoinsSelectedTab` | Sets whether the frame opens under the selected tab so the two read as one shape. Set false for tabs that stand apart from the frame. |
+
+### DockTabStrip
+
+Receiver: `DockTabStrip`.
+
+| Method | Sets | Summary |
+|---|---|---|
+| `Spacing(double value)` | `Spacing` | Sets the gap between neighboring tabs on the band. |
+
+### DockGlyphButton
+
+Receiver: `DockGlyphButton`.
+
+| Method | Sets | Summary |
+|---|---|---|
+| `Kind(DockGlyphKind value)` | `Kind` | Sets what the button does, which decides the glyph it shows. |
