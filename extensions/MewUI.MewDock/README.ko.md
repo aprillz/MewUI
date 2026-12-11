@@ -213,6 +213,78 @@ manager.AddDocumentPane("보고서", new ReportView(), component: "report"); // 
 
 `component`를 생략하면 패널은 즉시 표시되지만 왕복 후에는 **복원되지 않습니다**(로드 후 다시 추가해야 함).
 
+## 모양 바꾸기
+
+도킹 화면을 이루는 요소는 `Aprillz.MewUI.MewDock.Controls`의 공개 컨트롤 형식이고, 형식마다 기본 스타일이 있습니다. 앱은 이 형식을 대상으로 스타일 규칙을 정의해 모양을 바꿉니다. 형식은 MewDock이 만들고 배치하므로 앱이 직접 생성하지 않습니다(`DockGlyphButton`만 템플릿 안에서 생성합니다).
+
+| 형식 | 역할 | 스타일 조건에 쓰는 속성 | 템플릿 |
+|---|---|---|---|
+| `DockTabButton` | 그룹의 탭 | `IsSelected`, `IsDocument`, `Pane` | 받음 |
+| `DockEdgeTabButton` | 자동 숨김 띠의 탭 | `IsSelected`, `Edge`, `Pane` | 받음 |
+| `DockTabStrip` | 탭이 놓이는 띠. 배경, 두께(`MinHeight`, 세로 띠는 `MinWidth`), 탭 간격(`Spacing`) | `IsDocument`, `Edge` | 받지 않음 |
+| `DockGroupView` | 그룹의 틀(배경, 테두리, 모서리) | `IsDocument`, `Group` | 받지 않음 |
+| `DockEdgeBar` | 자동 숨김 띠와 펼쳐진 패널의 틀 | `Edge`, `IsExpanded` | 받지 않음 |
+| `DockCaption` | 툴 그룹과 펼쳐진 패널의 캡션 | `Title`, `IsAutoHidden` | 받음 |
+| `DockSplitter` | 구분 막대 | `Orientation` | 받음 |
+| `DockGlyphButton` | 닫기, 메뉴, 핀, 최대화, 넘침 버튼 | `Kind` | 받음 |
+| `DockDropIndicator` | 드래그 중 놓일 자리 표시 | 없음 | 받음 |
+| `DockGuideButton` | 드래그 중 도킹 가이드의 칸 | `Edge` | 받음 |
+| `DockDragPreview` | 드래그 중 포인터를 따라다니는 칩 | 없음 | 받음 |
+
+상태는 `StateTrigger`로 받습니다. 탭은 그룹이 보여 주는 패널의 탭일 때 `Selected`, 그 그룹이 활성 그룹이면 `Active`를 함께 보고합니다. `DockGroupView`와 그 띠(`DockTabStrip`), `DockEdgeBar`, `DockCaption`은 활성일 때 `Active`를, `DockGuideButton`은 포인터가 올라와 있을 때 `Active`를, `DockSplitter`는 드래그 중에 `Pressed`를 보고합니다.
+
+값 하나만 바꾸는 규칙은 기본 스타일 위에 얹히므로 나머지 값과 상태별 모양은 그대로 남습니다. 규칙을 `DockingManager.StyleSheet`에 두면 도킹 영역과 떠 있는 창에만 적용됩니다. 드래그 중에 창 위에 뜨는 요소(`DockDropIndicator`, `DockGuideButton`, `DockDragPreview`)는 도킹 영역 밖에 있으므로, 이 요소의 규칙은 창이나 앱의 스타일 시트에 둡니다.
+
+```csharp
+var sheet = new StyleSheet();
+sheet.Define<DockTabButton>(new Style(typeof(DockTabButton))
+{
+    Setters = [Setter.Create(Control.PaddingProperty, new Thickness(14, 2, 10, 2))],
+});
+sheet.Define<DockTabStrip>(new Style(typeof(DockTabStrip))
+{
+    Setters =
+    [
+        Setter.Create(FrameworkElement.MinHeightProperty, 32.0),
+        Setter.Create(DockTabStrip.SpacingProperty, 4.0),
+    ],
+});
+window.StyleSheet = sheet;
+```
+
+모양 전체를 바꿀 때는 컨트롤 템플릿을 줍니다. 템플릿을 받으면 컨트롤은 자기 모양을 그리지 않습니다. 탭의 템플릿은 머리글을 `ContentPresenter`로 받고(머리글 내용은 `HeaderFactory`가 만든 것 그대로입니다), 닫기 버튼을 `PART_CLOSE_BUTTON` 이름으로 등록하면 탭이 클릭을 연결하고 닫을 수 없는 패널에서는 숨깁니다. 등록하지 않으면 닫기 버튼이 없는 탭이 되고, 가운데 클릭과 메뉴의 닫기는 그대로 동작합니다. `DockCaption`의 템플릿은 `Title`을 바인딩하고 `PART_MENU_BUTTON`, `PART_PIN_BUTTON`, `PART_CLOSE_BUTTON` 중 필요한 것만 등록합니다.
+
+```csharp
+sheet.Define<DockTabButton>(new Style(typeof(DockTabButton))
+{
+    Setters =
+    [
+        Setter.Create(Control.TemplateProperty, (ControlTemplate?)new DelegateControlTemplate<DockTabButton>((owner, context) =>
+        {
+            var close = new DockGlyphButton { Kind = DockGlyphKind.TabClose };
+            context.Register(DockTabButton.PART_CLOSE_BUTTON, close);
+
+            var layout = new DockPanel { LastChildFill = true, Spacing = 6 };
+            layout.Add(close.DockRight());
+            layout.Add(new ContentPresenter().CenterVertical());
+
+            var pill = new Border { Child = layout };
+            context.BindChrome(pill);
+            context.Bind(pill, Control.PaddingProperty);
+            return pill;
+        })),
+        Setter.Create(Control.CornerRadiusProperty, 13.0),
+    ],
+});
+// 탭이 틀과 떨어진 모양이면 틀이 선택된 탭 아래에서 열리지 않게 합니다.
+sheet.Define<DockGroupView>(new Style(typeof(DockGroupView))
+{
+    Setters = [Setter.Create(DockGroupView.JoinsSelectedTabProperty, false)],
+});
+```
+
+샘플(`samples/MewUI.MewDock.Sample`)의 `PillLook.cs`에 파트 형식 11개 모두에 규칙을 둔 알약 모양 예제가 있습니다. 그룹의 탭, 자동 숨김 띠의 탭, 캡션은 템플릿으로, 나머지는 스타일 값으로 바꿉니다.
+
 ## 지역화
 
 사용자 표시 문자열은 `MewUIDockString`에 `ObservableValue<string>`으로 들어 있습니다(메뉴, 툴팁, 드래그 칩,
