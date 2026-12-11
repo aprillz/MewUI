@@ -35,9 +35,67 @@ border.BackdropFallbackBrush = new SolidColorBrush(Color.FromArgb(220, 40, 40, 4
 
 대체 브러시는 뒤가 비쳐 보이지 않으므로, 그것만으로도 요소의 내용이 잘 읽히는 색으로 정하세요.
 
+### 셰이더 필터
+
+`ShaderFilter`는 직접 작성한 픽셀 셰이더를 입력에 실행합니다. 요소 테두리에서 백드롭을 굴절시키는 렌즈 같은 효과를 만들 수 있습니다. `ShaderFilterProgram`은 셰이더 형식마다 모듈을 하나씩 갖고, 각 백엔드는 자기가 받는 형식의 모듈을 실행합니다.
+
+| 백엔드 | 받는 형식 |
+|---|---|
+| Direct2D | `HlslBytecode` |
+| OpenGL 위의 MewVG (Windows, X11) | `GlslSource` |
+| Metal 위의 MewVG (macOS) | `MetalLibrary`, `MetalSource` |
+| GDI, OpenGL ES, 브라우저 | 없음 |
+
+백엔드에 맞는 형식의 모듈이 없거나 백엔드가 모듈을 거부하면, 백드롭은 `BackdropFallbackBrush`로 그려집니다. 백엔드는 HLSL을 컴파일하지 않습니다. 바이트코드는 직접 컴파일해서 넣으세요(예: `d3dcompiler_47.dll`의 `D3DCompile`, 또는 빌드 때 `fxc`).
+
+```csharp
+var program = new ShaderFilterProgram(
+[
+    new ShaderModuleDescriptor(ShaderModuleFormat.GlslSource, "main", glslBytes),
+    new ShaderModuleDescriptor(ShaderModuleFormat.HlslBytecode, "main", hlslBytecode),
+    new ShaderModuleDescriptor(ShaderModuleFormat.MetalSource, "lens", metalBytes),
+], parameterCount: 2);
+
+border.BackdropFilter = new ShaderFilter(program, [strength, width], input: new BlurFilter(6));
+```
+
+필터는 불변입니다. 파라미터를 바꾸려면 같은 프로그램으로 새 `ShaderFilter`를 만들어 다시 지정하세요. 프로그램은 장치마다 한 번만 만들어지므로, 프로그램은 보관해 두고 필터만 새로 만드세요.
+
+프로그램은 입력을 네 개까지 읽을 수 있습니다. 프로그램을 만들 때 입력 개수를 정하고, 필터마다 같은 개수의 입력을 넘기세요. `null`이나 `SourceFilter.Instance`는 읽은 백드롭 그대로를 뜻합니다. 모양 안에서는 블러한 백드롭을 굴절시키고 밖에서는 백드롭을 그대로 보여 주는 렌즈는 입력 두 개를 받습니다.
+
+```csharp
+var program = new ShaderFilterProgram(modules, parameterCount: 2, inputCount: 2);
+border.BackdropFilter = new ShaderFilter(program, [strength, width], [new BlurFilter(6), SourceFilter.Instance]);
+```
+
+출력의 크기와 위치는 첫 입력을 따릅니다. 창에 투명이 있으면 백드롭은 요소의 박스를 지운 뒤 필터 출력을 그립니다. 그래서 셰이더가 투명으로 남긴 곳에는 창 뒤가 보입니다. 박스 일부에만 그리는 셰이더는 나머지에서 필터 전 입력을 그대로 내보내야 합니다. 위의 입력 두 개짜리 렌즈가 그렇게 합니다.
+
+모든 모듈은 같은 상수 블록을 16바이트 벡터 단위로 읽습니다.
+
+| 벡터 | 내용 |
+|---|---|
+| 0 | 출력 너비와 높이(픽셀), DIP당 픽셀 수, 입력 개수 |
+| 1 | 요소의 박스(출력 픽셀): 왼쪽, 위, 오른쪽, 아래 |
+| 2 | 박스의 모서리 반경(픽셀): 왼쪽 위, 오른쪽 위, 오른쪽 아래, 왼쪽 아래 |
+| 3 + 2i | 입력 i: 픽셀이 시작하는 출력 픽셀 위치(x, y), 너비와 높이(픽셀) |
+| 4 + 2i | 입력 i: 입력 픽셀 위치에서 텍스처 좌표로의 변환 `uv = x * xy + zw` (HLSL에서는 0) |
+| 11 이후 | 파라미터. 벡터 하나에 네 개씩, 남는 칸은 0 |
+
+프로그램이 읽지 않는 입력의 벡터는 0이고, 파라미터는 입력 개수와 관계없이 벡터 11부터 시작합니다. 위치는 왼쪽 위를 원점으로 한 픽셀 좌표이고, 색은 premultiplied입니다. 요소가 창 밖으로 일부 나가 있으면 박스가 입력 밖까지 걸칠 수 있습니다. 출력 위치 `p`에서 입력 i를 읽으려면 입력 픽셀 `x = clamp(p - 시작 위치, 0.5, size - 0.5)`를 구하세요. 고정한 위치에서는 가장자리 픽셀이 반복되어, 블러와 같은 결과가 됩니다.
+
+형식별 바인딩:
+
+| 형식 | 단계 | 위치 | 입력 | 상수 블록 |
+|---|---|---|---|---|
+| `GlslSource` | 프래그먼트 셰이더, `#version 140` 이상 | `in vec2 mew_position` | `uniform sampler2D mew_input0`부터 `mew_input3`까지 | `uniform vec4 mew_constants[N]` |
+| `HlslBytecode` | 픽셀 셰이더, `ps_4_0` 이상, 입력 시그니처 `SV_POSITION`, `SCENE_POSITION`, 그다음 입력 n개에 대해 `TEXCOORD0`부터 `TEXCOORD(n-1)`까지 | `SCENE_POSITION.xy` | `t0`부터 `t3`, `s0`부터 `s3`. 입력 픽셀 `x`의 텍스처 좌표는 `TEXCOORDi.xy + (x - SCENE_POSITION.xy) * TEXCOORDi.zw` | `cbuffer : register(b0)` |
+| `MetalSource`, `MetalLibrary` | 진입점 이름의 프래그먼트 함수 | 스테이지 입력의 `float2 mew_position [[user(mew_position)]]` | `texture(0)`부터 `texture(3)`, `sampler(0)` | `buffer(0)` |
+
+`MewUI.LiquidGlass.Sample` 프로젝트에 입력 두 개짜리 렌즈를 세 형식으로 작성한 예가 있습니다.
+
 ### 비용
 
-프레임은 백드롭 박스 아래에서 바뀐 부분만, 그 변경에서 블러가 닿는 거리까지만 다시 그립니다. 반투명한 요소나 캐시된 요소 안의 백드롭은 박스 안의 무엇이든 다시 그려지면 박스 전체를 다시 읽고 필터합니다. 박스가 크고 블러 반경이 클수록 비용이 큽니다.
+프레임은 백드롭 박스 아래에서 바뀐 부분만, 그 변경에서 블러가 닿는 거리까지만 다시 그립니다. 반투명한 요소나 캐시된 요소 안의 백드롭은 박스 안의 무엇이든 다시 그려지면 박스 전체를 다시 읽고 필터합니다. 박스가 크고 블러 반경이 클수록 비용이 큽니다. 셰이더 필터는 입력의 어느 픽셀이든 읽을 수 있으므로, 박스 아래의 무엇이든 바뀌면 박스 전체를 다시 읽고 필터합니다.
 
 ## 시스템 백드롭
 
