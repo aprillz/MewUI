@@ -141,6 +141,9 @@ void main() {
         });
     }
 
+    /// <summary>Returns the vertex array of the full-target quad (corners -1 to 1, attribute 0) for the current context, or 0 when unavailable.</summary>
+    internal static uint GetQuadVertexArray() => EnsureInitialized() ? CurrentVertexArray() : 0;
+
     private static bool TryDraw(OpenGLPixelRenderSurface dest, Action body)
     {
         if (dest.Fbo == 0 || dest.Texture == 0 || !EnsureInitialized())

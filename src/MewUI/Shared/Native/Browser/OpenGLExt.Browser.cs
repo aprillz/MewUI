@@ -40,6 +40,7 @@ internal static unsafe partial class OpenGLExt
         _glUniform1i = (delegate* unmanaged<int, int, void>)BrowserGL.GetProcAddress("glUniform1i");
         _glUniform2f = (delegate* unmanaged<int, float, float, void>)BrowserGL.GetProcAddress("glUniform2f");
         _glUniform1fv = (delegate* unmanaged<int, int, float*, void>)BrowserGL.GetProcAddress("glUniform1fv");
+        _glUniform4fv = (delegate* unmanaged<int, int, float*, void>)BrowserGL.GetProcAddress("glUniform4fv");
         _glGenBuffers = (delegate* unmanaged<int, uint*, void>)BrowserGL.GetProcAddress("glGenBuffers");
         _glDeleteBuffers = (delegate* unmanaged<int, uint*, void>)BrowserGL.GetProcAddress("glDeleteBuffers");
         _glBindBuffer = (delegate* unmanaged<uint, uint, void>)BrowserGL.GetProcAddress("glBindBuffer");

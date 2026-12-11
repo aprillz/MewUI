@@ -62,8 +62,76 @@ internal sealed unsafe class Direct2DImageFilterExecutor : IImageFilterExecutor
         OffsetFilter o => TryGpuOffset(o, context) ?? _fallback.Execute(filter, context),
         CompositeFilter cf => TryGpuComposite(cf, context) ?? _fallback.Execute(filter, context),
         MergeFilter m => TryGpuMerge(m, context) ?? _fallback.Execute(filter, context),
+        ShaderFilter shader => TryGpuShader(shader, context) ?? _fallback.Execute(filter, context),
         _ => _fallback.Execute(filter, context),
     };
+
+    private FilterResult? TryGpuShader(ShaderFilter shader, IImageFilterContext ctx)
+    {
+        FilterResult[] inputs = shader.ExecuteInputs(this, ctx);
+        ScratchFilterResult? scratch = null;
+        bool ownsResult = false;
+        nint effect = 0;
+        try
+        {
+            var output = inputs[0];
+            scratch = ctx.AcquireScratch(output.PixelWidth, output.PixelHeight, output.Bounds);
+            if (scratch.UnderlyingSurface is not Direct2DGpuPixelRenderSurface dstGpu ||
+                !dstGpu.IsDeviceCurrent ||
+                dstGpu.DeviceContext == 0)
+            {
+                return null;
+            }
+
+            var sources = new Direct2DGpuPixelRenderSurface[inputs.Length];
+            for (int index = 0; index < inputs.Length; index++)
+            {
+                if (inputs[index].UnderlyingSurface is not Direct2DGpuPixelRenderSurface srcGpu || !srcGpu.IsDeviceCurrent)
+                {
+                    return null;
+                }
+                sources[index] = srcGpu;
+            }
+
+            nint dc = dstGpu.DeviceContext;
+            if (!Direct2DShaderEffect.TryPrepare(_factory.Factory1Handle, dc, shader.Program, out Guid shaderId))
+            {
+                return null;
+            }
+
+            // The shader finds texture coordinates through its own input signature, so the transforms stay zero.
+            int count = shader.ConstantCount;
+            Span<float> constants = count <= 256 ? stackalloc float[count] : new float[count];
+            shader.WriteConstants(constants, ctx, inputs, ShaderTextureCoordinates.None);
+
+            int hr = D2D1VTable.CreateEffect((ID2D1DeviceContext*)dc, Direct2DShaderEffect.ClassIdFor(inputs.Length), out effect);
+            if (hr < 0 || effect == 0)
+            {
+                return null;
+            }
+
+            for (int index = 0; index < sources.Length; index++)
+            {
+                D2D1VTable.SetEffectInput(effect, (uint)index, sources[index].Bitmap);
+            }
+
+            if (Direct2DShaderEffect.SetData(effect, Direct2DShaderEffect.BuildData(shaderId, constants)) < 0 ||
+                !DrawEffectIntoBitmap(dc, effect, dstGpu))
+            {
+                return null;
+            }
+
+            dstGpu.IncrementVersion();
+            ownsResult = true;
+            return scratch;
+        }
+        finally
+        {
+            if (effect != 0) ComHelpers.Release(effect);
+            if (!ownsResult) scratch?.Dispose();
+            ShaderFilter.ReleaseInputs(inputs, ctx);
+        }
+    }
 
     private static bool ExtendsEdges(IImageFilterContext context) => context is DefaultFilterContext { ExtendsSourceEdges: true };
 

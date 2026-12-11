@@ -2,7 +2,7 @@ using System.Collections.ObjectModel;
 
 namespace Aprillz.MewUI.Rendering;
 
-/// <summary>Format of a shader module handed to <see cref="IRenderEffectDevice.Compile"/>.</summary>
+/// <summary>Format of a shader module.</summary>
 public enum ShaderModuleFormat
 {
     /// <summary>Not specified.</summary>
@@ -50,7 +50,7 @@ public enum RenderEffectParameterType
     Bytes,
 }
 
-/// <summary>Describes a shader module to compile.</summary>
+/// <summary>Describes a shader module.</summary>
 /// <param name="Format">Format of <paramref name="Data"/>.</param>
 /// <param name="EntryPoint">Name of the entry point function.</param>
 /// <param name="Data">Source text or binary in <paramref name="Format"/>.</param>

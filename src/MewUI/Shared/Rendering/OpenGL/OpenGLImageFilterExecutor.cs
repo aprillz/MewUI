@@ -58,6 +58,11 @@ public sealed class OpenGLImageFilterExecutor : IImageFilterExecutor
                 var gpuResult = TryGpuMerge(m, context);
                 return gpuResult ?? _fallback.Execute(filter, context);
             }
+            case ShaderFilter shader:
+            {
+                var gpuResult = TryGpuShader(shader, context);
+                return gpuResult ?? _fallback.Execute(filter, context);
+            }
             default:
                 // Flood / Compose / Composite / DropShadow → CPU until we ship dedicated shaders.
                 return _fallback.Execute(filter, context);
@@ -90,6 +95,37 @@ public sealed class OpenGLImageFilterExecutor : IImageFilterExecutor
             {
                 input.Dispose();
             }
+        }
+    }
+
+    private FilterResult? TryGpuShader(ShaderFilter shader, IImageFilterContext ctx)
+    {
+        FilterResult[] inputs = shader.ExecuteInputs(this, ctx);
+        ScratchFilterResult? scratch = null;
+        bool ownsResult = false;
+        try
+        {
+            var sources = new OpenGLPixelRenderSurface[inputs.Length];
+            for (int index = 0; index < inputs.Length; index++)
+            {
+                if (!TryGetReadableSurface(inputs[index], out sources[index])) return null;
+            }
+
+            var output = inputs[0];
+            scratch = ctx.AcquireScratch(output.PixelWidth, output.PixelHeight, output.Bounds);
+            if (!TryGetWritableSurface(scratch, out var glDest)) return null;
+            if (!OpenGLShaderFilterPass.TryRun(shader, ctx, inputs, sources, glDest)) return null;
+
+            ownsResult = true;
+            return scratch;
+        }
+        finally
+        {
+            if (!ownsResult)
+            {
+                scratch?.Dispose();
+            }
+            ShaderFilter.ReleaseInputs(inputs, ctx);
         }
     }
 

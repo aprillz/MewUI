@@ -69,6 +69,12 @@ public sealed class DefaultFilterContext : IImageFilterContext, IDisposable
     /// </summary>
     internal Rect? OutputPixels { get; init; }
 
+    /// <summary>The box of the element whose backdrop is filtered, in source pixels, or null when the filter is not a backdrop.</summary>
+    internal Rect? ShapeBounds { get; init; }
+
+    /// <summary>The corner radii of <see cref="ShapeBounds"/>, in source pixels.</summary>
+    internal CornerRadius ShapeCornerRadius { get; init; }
+
     /// <inheritdoc/>
     public ScratchFilterResult AcquireScratch(int pixelWidth, int pixelHeight, Rect bounds)
     {
@@ -103,7 +109,11 @@ public sealed class DefaultFilterContext : IImageFilterContext, IDisposable
         // Sub-context shares the pool but replaces the source. We don't own or dispose the
         // source; the upstream graph result stays responsible for its lifetime.
         return new DefaultFilterContext(newSource, newSource.Bounds, Factory, _pool, ownsPool: false,
-            LogicalToPixelScaleX, LogicalToPixelScaleY);
+            LogicalToPixelScaleX, LogicalToPixelScaleY)
+        {
+            ShapeBounds = ShapeBounds,
+            ShapeCornerRadius = ShapeCornerRadius,
+        };
     }
 
     /// <summary>Disposes the scratch pool when this context owns it; a sub-context from <see cref="WithSource"/> does not.</summary>

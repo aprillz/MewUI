@@ -39,6 +39,7 @@ internal static unsafe partial class OpenGLExt
         _glUniform1i = (delegate* unmanaged<int, int, void>)Resolve("glUniform1i");
         _glUniform2f = (delegate* unmanaged<int, float, float, void>)Resolve("glUniform2f");
         _glUniform1fv = (delegate* unmanaged<int, int, float*, void>)Resolve("glUniform1fv");
+        _glUniform4fv = (delegate* unmanaged<int, int, float*, void>)Resolve("glUniform4fv");
         _glGenBuffers = (delegate* unmanaged<int, uint*, void>)Resolve("glGenBuffers");
         _glDeleteBuffers = (delegate* unmanaged<int, uint*, void>)Resolve("glDeleteBuffers");
         _glBindBuffer = (delegate* unmanaged<uint, uint, void>)Resolve("glBindBuffer");

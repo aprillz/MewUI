@@ -248,11 +248,20 @@ internal static class BackdropPass
             sourceImage = factory.CreateImageView(inputSurface);
             // A node after a blur may read any of its pixels at their own positions, so only a lone blur may be partial or reduced.
             bool isLoneBlur = filter is BlurFilter { Input: null };
+            var corners = prepared.State.BackdropCornerRadius;
             filterContext = new DefaultFilterContext(inputSurface, sourceImage, new Rect(0, 0, pixels.Width, pixels.Height), factory, scale, scale)
             {
                 ExtendsSourceEdges = true,
                 ReducesBlur = isLoneBlur,
                 OutputPixels = isLoneBlur ? NeededOutput(dirtyRect, root, scale, targetWidth, targetHeight, pixels) : null,
+                // The box may reach past the target, so it is placed against the pixels actually read.
+                ShapeBounds = new Rect(
+                    ((surfaceBox.X + root.M31) * scale) - pixels.Left,
+                    ((surfaceBox.Y + root.M32) * scale) - pixels.Top,
+                    surfaceBox.Width * scale,
+                    surfaceBox.Height * scale),
+                ShapeCornerRadius = new CornerRadius(
+                    corners.TopLeft * scale, corners.TopRight * scale, corners.BottomRight * scale, corners.BottomLeft * scale),
             };
             result = _executor.Execute(filter, filterContext);
         }
