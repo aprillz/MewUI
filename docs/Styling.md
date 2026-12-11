@@ -46,11 +46,15 @@ Nearest framework DefaultStyle for the control's runtime type
 Inherited or property default value
 ```
 
-The framework default and the selected application style form two layers in the same `Style`
-value-source tier. Setters and triggers accumulate from the lower layer upward, so the application
-style wins when it defines a property and otherwise inherits the framework value. Transitions use
-the same precedence rule: the application style's first matching transition is used, then the
-framework default is consulted.
+The framework default and the selected application style form two layers in the same `Style` value-source tier. Their declarations apply in the order below, and for one property a later declaration replaces an earlier one.
+
+1. Setters of the framework default style.
+2. Triggers of the framework default style that depend only on a property condition or on `OnBackdrop`.
+3. Setters of the application style.
+4. State triggers of the framework default style (`Hot`, `Pressed`, `Selected`, the disabled state and so on).
+5. Triggers of the application style.
+
+An application style that sets only `Background` therefore keeps the hover, pressed and disabled looks of the default style, and its setter still wins over a default that depends on a property such as an orientation. To change the value of a state, declare a trigger for that state. Within one layer a matching trigger always wins over a setter. Transitions are looked up in the application style first, then in the framework default.
 
 ---
 
@@ -89,7 +93,41 @@ var accentButton = new Style(typeof(Button))
 
 ### 2.3 StateTrigger
 
-Triggers conditionally apply setters when the control's visual state matches. They override base setters for the same property.
+Triggers conditionally apply setters when the control's visual state matches. They override base setters for the same property, and a state trigger of the framework default style also overrides a base setter of an application style (see Style resolution order).
+
+The three common cases look like this.
+
+```csharp
+// 1. Change one value. Hover, pressed and disabled keep the default look.
+var tinted = new Style(typeof(Button))
+{
+    Setters = [Setter.Create(Control.BackgroundProperty, Color.FromRgb(232, 240, 255))],
+};
+
+// 2. Change the value of a state too: declare a trigger for it.
+// Hot also matches while the button is pressed, so this value shows then as well unless a Pressed trigger follows it.
+var tintedHot = new Style(typeof(Button))
+{
+    Setters = [Setter.Create(Control.BackgroundProperty, Color.FromRgb(232, 240, 255))],
+    Triggers =
+    [
+        new StateTrigger
+        {
+            Match = VisualStateFlags.Hot,
+            Setters = [Setter.Create(Control.BackgroundProperty, Color.FromRgb(210, 225, 255))],
+        },
+    ],
+};
+
+// 3. Hold a value in every state: a trigger with no condition always matches.
+var fixedBackground = new Style(typeof(Button))
+{
+    Triggers =
+    [
+        new StateTrigger { Setters = [Setter.Create(Control.BackgroundProperty, Color.Transparent)] },
+    ],
+};
+```
 
 ```csharp
 var accentButton = new Style(typeof(Button))
@@ -211,6 +249,8 @@ applied only once.
 Set `OverridesDefaultStyle = true` when an application style intentionally supplies the complete
 look and must not inherit any framework default setters, triggers, or transitions. The style's own
 `BasedOn` chain is still applied.
+
+Use it for a style that replaces the template and every color of a control: no state value of the default look then shows through, and the style states each value its template draws, including sizes such as `MinHeight` and `Padding`. Create such a style with `new Style(typeof(T))`. A style made by `Style.DeriveFromDefault<T>` is based on the default style, so it still receives the default values.
 
 ```csharp
 var looklessButton = new Style(typeof(Button))
@@ -432,6 +472,8 @@ existing style was intended to erase all of those values, add `OverridesDefaultS
 provide every required value, especially `Template` for default-template controls. In DEBUG builds,
 the property inspector labels style candidates as `Framework default` or `Application` and marks
 framework values that are newly inherited through this cascade.
+
+A state trigger of the framework default style now wins over a base setter of an application style. A style that used a base setter to hide a default state value (for example a transparent `Background` meant to stay transparent while disabled) shows the default state value again. Declare a trigger for that state, put the setter in a trigger with no condition to hold the value in every state, or set `OverridesDefaultStyle = true` when the style replaces the whole look.
 
 ---
 
