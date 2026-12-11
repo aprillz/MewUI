@@ -69,6 +69,11 @@ public sealed unsafe partial class MetalImageFilterExecutor : IImageFilterExecut
                 var gpuResult = TryGpuMerge(m, context);
                 return gpuResult ?? _fallback.Execute(filter, context);
             }
+            case ShaderFilter shader:
+            {
+                var gpuResult = TryGpuShader(shader, context);
+                return gpuResult ?? _fallback.Execute(filter, context);
+            }
             // Flood / Compose / Composite / DropShadow: GPU shaders not yet shipped - fall back
             // to CPU. Adding a GPU path here is the same shape as TryGpuBlur: recurse on the
             // input, verify it's a Metal-backed target, acquire a Metal scratch, run the pass.
@@ -112,6 +117,39 @@ public sealed unsafe partial class MetalImageFilterExecutor : IImageFilterExecut
             {
                 input.Dispose();
             }
+        }
+    }
+
+    private FilterResult? TryGpuShader(ShaderFilter shader, IImageFilterContext ctx)
+    {
+        FilterResult[] inputs = shader.ExecuteInputs(this, ctx);
+        ScratchFilterResult? scratch = null;
+        bool ownsResult = false;
+        try
+        {
+            var sources = new MewVGMetalPixelRenderSurface[inputs.Length];
+            for (int index = 0; index < inputs.Length; index++)
+            {
+                if (inputs[index].UnderlyingSurface is not MewVGMetalPixelRenderSurface metalSource) return null;
+                if (metalSource.ColorTexture == 0) return null;
+                sources[index] = metalSource;
+            }
+
+            var output = inputs[0];
+            scratch = ctx.AcquireScratch(output.PixelWidth, output.PixelHeight, output.Bounds);
+            if (!TryPrepareDestination(scratch, out nint device, out nint queue, out var metalDest)) return null;
+
+            ownsResult = Submit(queue, metalDest, commandBuffer =>
+                MetalShaderFilterPass.TryEncode(device, commandBuffer, shader, ctx, inputs, sources, metalDest));
+            return ownsResult ? scratch : null;
+        }
+        finally
+        {
+            if (!ownsResult)
+            {
+                scratch?.Dispose();
+            }
+            ShaderFilter.ReleaseInputs(inputs, ctx);
         }
     }
 

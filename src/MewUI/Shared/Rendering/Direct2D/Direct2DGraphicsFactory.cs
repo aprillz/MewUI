@@ -767,6 +767,16 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
     public Filters.IImageFilterExecutor CreateImageFilterExecutor()
         => new Direct2DImageFilterExecutor(this);
 
+    /// <summary>Gets the factory as an <c>ID2D1Factory1</c>, which custom effects register with, or 0 before Windows 8.</summary>
+    internal nint Factory1Handle
+    {
+        get
+        {
+            EnsureInitialized();
+            return _hasFactory1 ? _d2dFactory : 0;
+        }
+    }
+
     /// <inheritdoc/>
     public void ReleaseWindowResources(nint windowHandle)
     {

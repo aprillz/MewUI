@@ -70,6 +70,7 @@ internal static unsafe partial class OpenGLExt
     private static delegate* unmanaged<int, int, void> _glUniform1i;
     private static delegate* unmanaged<int, float, float, void> _glUniform2f;
     private static delegate* unmanaged<int, int, float*, void> _glUniform1fv;
+    private static delegate* unmanaged<int, int, float*, void> _glUniform4fv;
 
     // VBO / VAO function pointers
     private static delegate* unmanaged<int, uint*, void> _glGenBuffers;
@@ -348,6 +349,11 @@ internal static unsafe partial class OpenGLExt
     {
         if (_glUniform1fv == null || values.Length == 0) return;
         fixed (float* p = values) _glUniform1fv(location, values.Length, p);
+    }
+    public static void Uniform4fv(int location, ReadOnlySpan<float> values)
+    {
+        if (_glUniform4fv == null || values.Length < 4) return;
+        fixed (float* p = values) _glUniform4fv(location, values.Length / 4, p);
     }
 
     public static void GenBuffers(int n, uint* buffers) { if (_glGenBuffers != null) _glGenBuffers(n, buffers); }

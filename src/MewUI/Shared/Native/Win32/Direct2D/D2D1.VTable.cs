@@ -682,6 +682,16 @@ internal static unsafe class D2D1VTable
         }
     }
 
+    /// <summary>ID2D1DeviceContext::GetDevice (vtbl 73). Returns the device the context belongs to, with a reference the caller releases.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void GetDevice(ID2D1DeviceContext* dc, out nint device)
+    {
+        nint d = 0;
+        var fn = (delegate* unmanaged[Stdcall]<ID2D1DeviceContext*, nint*, void>)(dc->lpVtbl[73]);
+        fn(dc, &d);
+        device = d;
+    }
+
     /// <summary>ID2D1DeviceContext::SetTarget (vtbl 74). Switches the active render target -
     /// effects render into whatever the device context currently targets.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
