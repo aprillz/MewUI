@@ -6,13 +6,13 @@ internal static partial class CustomLook
 {
     private static void DefineMenus(StyleSheet sheet)
     {
-        sheet.Define<MenuBar>(Style.DeriveFromDefault<MenuBar>(
+        sheet.Define<MenuBar>(Look<MenuBar>(
             setters: [.. BarSetters(), TemplateOf<MenuBar>(static (_, ctx) => Chrome(ctx, Host(ctx, MenuBar.PART_ITEMS_HOST)))],
             triggers: [When(VisualStateFlags.FocusVisible, BorderBrush(Accent)), PanelDisabled()]));
-        sheet.Define<ToolBar>(Style.DeriveFromDefault<ToolBar>(
+        sheet.Define<ToolBar>(Look<ToolBar>(
             setters: [.. BarSetters(), TemplateOf<ToolBar>(static (_, ctx) => Chrome(ctx, Host(ctx, ToolBar.PART_ITEMS_HOST)))],
             triggers: [PanelDisabled()]));
-        sheet.Define<ContextMenu>(Style.DeriveFromDefault<ContextMenu>(
+        sheet.Define<ContextMenu>(Look<ContextMenu>(
             setters:
             [
                 Background(Panel),
@@ -21,27 +21,30 @@ internal static partial class CustomLook
                 Corners(PANEL_RADIUS),
                 Foreground(Ink),
                 Padding(new Thickness(4)),
+                .. PopupFontSetters(),
                 TemplateOf<ContextMenu>(static (_, ctx) => Chrome(ctx, RowHost(ctx, ContextMenu.PART_ITEMS_HOST), bindPadding: false)),
             ]));
 
         // The plate behind each tool bar group and around its overflow popup; the grip dots take its border colour.
-        sheet.Define<ToolBarGroupPlate>(Style.DeriveFromDefault<ToolBarGroupPlate>(
+        sheet.Define<ToolBarGroupPlate>(Look<ToolBarGroupPlate>(
             setters: [Background(Panel), BorderBrush(InkMuted), Corners(PANEL_RADIUS - 2)],
             triggers: [WhenDisabled(BorderBrush(DisabledInk))]));
 
         // Tool bar entries carry framework style names, which win over the Button and ToggleButton rules.
-        sheet.Define(BuiltInStyles.ToolBarButton, static () => Style.DeriveFromDefault<Button>(
+        sheet.Define(ToolBar.ButtonStyleName, static () => Look<Button>(
             setters: [.. ToolBarFaceSetters(), TemplateOf<Button>(BuildFace)],
             triggers: ToolBarFaceTriggers(),
             transitions: ColorTransitions));
-        sheet.Define(BuiltInStyles.ToolBarToggleButton, static () => Style.DeriveFromDefault<ToggleButton>(
+        sheet.Define(ToolBar.ToggleButtonStyleName, static () => Look<ToggleButton>(
             setters: [.. ToolBarFaceSetters(), TemplateOf<ToggleButton>(BuildFace)],
             triggers: [.. ToolBarFaceTriggers(), .. MarkedTriggers(VisualStateFlags.Checked)],
             transitions: ColorTransitions));
-        sheet.Define(BuiltInStyles.ToolBarLabel, static () => Style.DeriveFromDefault<Label>(
+        sheet.Define(ToolBar.LabelStyleName, static () => Look<Label>(
             setters:
             [
                 Background(Color.Transparent),
+                // A hairline inset around the text; no line shows, since the style sets no border brush.
+                BorderThickness(0.5),
                 Foreground(InkMuted),
                 Padding(new Thickness(4, 0, 4, 0)),
                 Setter.Create(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center),
@@ -49,7 +52,7 @@ internal static partial class CustomLook
             ],
             triggers: [WhenDisabled(Foreground(DisabledInk))]));
 
-        sheet.Define<MenuBarRow>(Style.DeriveFromDefault<MenuBarRow>(
+        sheet.Define<MenuBarRow>(Look<MenuBarRow>(
             setters: [Background(Color.Transparent), Corners(ROW_RADIUS), Foreground(Ink)],
             triggers:
             [
@@ -59,7 +62,7 @@ internal static partial class CustomLook
             ],
             transitions: ColorTransitions));
         // A separator row draws its line in the row's border colour.
-        sheet.Define<MenuRow>(Style.DeriveFromDefault<MenuRow>(
+        sheet.Define<MenuRow>(Look<MenuRow>(
             setters: [Background(Color.Transparent), BorderBrush(Line), Corners(ROW_RADIUS), Foreground(Ink)],
             triggers:
             [
@@ -79,6 +82,7 @@ internal static partial class CustomLook
         Corners(ROW_RADIUS),
         Foreground(Ink),
         Padding(new Thickness(10, 3, 10, 3)),
+        MinHeight(28),
     ];
 
     private static StateTrigger[] ToolBarFaceTriggers() =>

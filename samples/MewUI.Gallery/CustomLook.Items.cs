@@ -6,13 +6,13 @@ internal static partial class CustomLook
 {
     private static void DefineItems(StyleSheet sheet)
     {
-        sheet.Define<ListBox>(Style.DeriveFromDefault<ListBox>(
+        sheet.Define<ListBox>(Look<ListBox>(
             setters: [.. ListSetters(), Setter.Create(ListBox.ZebraStripingProperty, false), TemplateOf<ListBox>(static (_, ctx) => BuildList(ctx, ItemsControl.PART_ITEMS_HOST))],
             triggers: ListTriggers()));
-        sheet.Define<TreeView>(Style.DeriveFromDefault<TreeView>(
+        sheet.Define<TreeView>(Look<TreeView>(
             setters: [.. ListSetters(), TemplateOf<TreeView>(static (_, ctx) => BuildList(ctx, TreeView.PART_ITEMS_HOST))],
             triggers: ListTriggers()));
-        sheet.Define<GridView>(Style.DeriveFromDefault<GridView>(
+        sheet.Define<GridView>(Look<GridView>(
             setters: [.. ListSetters(), Setter.Create(GridView.ZebraStripingProperty, false), TemplateOf<GridView>(static (_, ctx) => BuildList(ctx, GridView.PART_ITEMS_HOST))],
             triggers: ListTriggers()));
 
@@ -20,31 +20,32 @@ internal static partial class CustomLook
         sheet.Define<NavigationList>(NavigationListStyle());
 
         // The lists a ComboBox and a NavigationView create carry framework style names, which win over type rules.
-        sheet.Define(BuiltInStyles.ComboBoxPopup, static () => Style.DeriveFromDefault<ListBox>(
+        sheet.Define(ComboBox.PopupStyleName, static () => Look<ListBox>(
             setters:
             [
                 Background(Panel),
                 BorderThickness(0),
                 Foreground(Ink),
+                Padding(new Thickness(4)),
                 TemplateOf<ListBox>(static (_, ctx) => BuildList(ctx, ItemsControl.PART_ITEMS_HOST)),
             ],
             triggers: [WhenDisabled(Foreground(DisabledInk))]));
         sheet.Define(NAVIGATION_PANE_LIST, NavigationListStyle);
-        sheet.Define(NAVIGATION_ITEM, static () => Style.DeriveFromDefault<ItemContainer>(
+        sheet.Define(NavigationView.ItemStyleName, static () => Look<ItemContainer>(
             setters: [Background(Color.Transparent), Corners(ROW_RADIUS), Foreground(Ink), MinHeight(36)],
             triggers: RowTriggers(),
             transitions: ColorTransitions));
 
-        sheet.Define<ItemContainer>(Style.DeriveFromDefault<ItemContainer>(
+        sheet.Define<ItemContainer>(Look<ItemContainer>(
             setters: [Background(Color.Transparent), Corners(ROW_RADIUS)],
             triggers: RowTriggers(),
             transitions: ColorTransitions));
-        sheet.Define<GridViewRow>(Style.DeriveFromDefault<GridViewRow>(
+        sheet.Define<GridViewRow>(Look<GridViewRow>(
             setters: [Background(Color.Transparent), BorderBrush(Color.Transparent), Corners(ROW_RADIUS)],
             triggers: RowTriggers(),
             transitions: ColorTransitions));
         // The header row stays a square band; the header under the pointer shows a rounded face inside it.
-        sheet.Define<GridViewColumnHeader>(Style.DeriveFromDefault<GridViewColumnHeader>(
+        sheet.Define<GridViewColumnHeader>(Look<GridViewColumnHeader>(
             setters:
             [
                 Background(SurfaceHot.WithAlpha(0)),
@@ -61,7 +62,7 @@ internal static partial class CustomLook
             ],
             transitions: ColorTransitions));
 
-        sheet.Define<TabControl>(Style.DeriveFromDefault<TabControl>(
+        sheet.Define<TabControl>(Look<TabControl>(
             setters:
             [
                 Background(Panel),
@@ -73,7 +74,7 @@ internal static partial class CustomLook
                 TemplateOf<TabControl>(BuildTabControl),
             ],
             triggers: [When(VisualStateFlags.FocusVisible, BorderBrush(Accent)), PanelDisabled()]));
-        sheet.Define<TabHeaderButton>(Style.DeriveFromDefault<TabHeaderButton>(
+        sheet.Define<TabHeaderButton>(Look<TabHeaderButton>(
             setters:
             [
                 Background(Color.Transparent),
@@ -93,14 +94,14 @@ internal static partial class CustomLook
             ],
             transitions: ColorTransitions));
 
-        sheet.Define<SegmentedControl>(Style.DeriveFromDefault<SegmentedControl>(
+        sheet.Define<SegmentedControl>(Look<SegmentedControl>(
             setters: [.. StripSetters(), TemplateOf<SegmentedControl>(static (_, ctx) => BuildStrip(ctx))],
             triggers: [When(VisualStateFlags.FocusVisible, BorderBrush(Accent)), PanelDisabled()]));
-        sheet.Define<ButtonGroup>(Style.DeriveFromDefault<ButtonGroup>(
+        sheet.Define<ButtonGroup>(Look<ButtonGroup>(
             setters: [.. StripSetters(), TemplateOf<ButtonGroup>(static (_, ctx) => BuildStrip(ctx))],
             triggers: [PanelDisabled()]));
         // One segment of either strip: a pill with a gap to its neighbours and no divider.
-        sheet.Define<SegmentedItem>(Style.DeriveFromDefault<SegmentedItem>(
+        sheet.Define<SegmentedItem>(Look<SegmentedItem>(
             setters:
             [
                 Background(Color.Transparent),
@@ -119,11 +120,11 @@ internal static partial class CustomLook
             transitions: ColorTransitions));
 
         // The buttons of a ButtonGroup carry framework style names, which win over the Button and ToggleButton rules.
-        sheet.Define(BuiltInStyles.ButtonGroupButton, static () => Style.DeriveFromDefault<Button>(
+        sheet.Define(ButtonGroup.ButtonStyleName, static () => Look<Button>(
             setters: [.. GroupButtonSetters(), TemplateOf<Button>(BuildFace)],
             triggers: GroupButtonTriggers(),
             transitions: ColorTransitions));
-        sheet.Define(BuiltInStyles.ButtonGroupToggleButton, static () => Style.DeriveFromDefault<ToggleButton>(
+        sheet.Define(ButtonGroup.ToggleButtonStyleName, static () => Look<ToggleButton>(
             setters: [.. GroupButtonSetters(), TemplateOf<ToggleButton>(BuildFace)],
             triggers: [.. GroupButtonTriggers(), .. MarkedTriggers(VisualStateFlags.Checked)],
             transitions: ColorTransitions));
@@ -136,6 +137,7 @@ internal static partial class CustomLook
         BorderThickness(1),
         Corners(PILL_RADIUS - 4),
         Foreground(Ink),
+        Padding(new Thickness(8, 4, 8, 4)),
         MinHeight(0),
     ];
 
@@ -150,16 +152,16 @@ internal static partial class CustomLook
     // Tab headers are pills inside a pill strip, so the strip is TAB_HEIGHT plus its padding and border.
     private const double TAB_HEIGHT = 26;
 
-    // The style names a NavigationView gives its pane lists and their rows; they are not public, so the sample repeats them.
+    // The style name a NavigationView gives its pane lists; it is not public, so the sample repeats it.
     private const string NAVIGATION_PANE_LIST = "navigation-view-pane-list";
-    private const string NAVIGATION_ITEM = "navigation-view-item";
 
-    private static Style NavigationListStyle() => Style.DeriveFromDefault<NavigationList>(
+    private static Style NavigationListStyle() => Look<NavigationList>(
         setters:
         [
             Background(Color.Transparent),
             BorderThickness(0),
             Foreground(Ink),
+            Padding(new Thickness(4)),
             RingBrush(Color.Transparent),
             TemplateOf<NavigationList>(BuildNavigationList),
         ],

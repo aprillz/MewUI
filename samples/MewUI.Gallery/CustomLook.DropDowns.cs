@@ -7,21 +7,21 @@ internal static partial class CustomLook
 {
     private static void DefineDropDowns(StyleSheet sheet)
     {
-        sheet.Define<ComboBox>(Style.DeriveFromDefault<ComboBox>(
+        sheet.Define<ComboBox>(Look<ComboBox>(
             setters: [.. DropDownSetters(), Setter.Create(ComboBox.ZebraStripingProperty, false), TemplateOf<ComboBox>(BuildComboBox)],
             triggers: DropDownTriggers(),
             transitions: ColorTransitions));
-        sheet.Define<DatePicker>(Style.DeriveFromDefault<DatePicker>(
+        sheet.Define<DatePicker>(Look<DatePicker>(
             setters: [.. DropDownSetters(), TemplateOf<DatePicker>(BuildDatePicker)],
             triggers: DropDownTriggers(),
             transitions: ColorTransitions));
-        sheet.Define<ColorPicker>(Style.DeriveFromDefault<ColorPicker>(
+        sheet.Define<ColorPicker>(Look<ColorPicker>(
             setters: [.. DropDownSetters(), TemplateOf<ColorPicker>(BuildColorPicker)],
             triggers: DropDownTriggers(),
             transitions: ColorTransitions));
 
         // The editor lies on the panel of the popup that shows it, so it draws no frame of its own.
-        sheet.Define<ColorEditor>(Style.DeriveFromDefault<ColorEditor>(
+        sheet.Define<ColorEditor>(Look<ColorEditor>(
             setters:
             [
                 Background(Color.Transparent),
@@ -30,7 +30,21 @@ internal static partial class CustomLook
                 Padding(new Thickness(8)),
                 TemplateOf<ColorEditor>(BuildColorEditor),
             ],
-            triggers: [WhenDisabled(Foreground(DisabledInk))]));
+            triggers:
+            [
+                WhenDisabled(Foreground(DisabledInk)),
+                // The editor shows one section alone for a kind that names it.
+                new StateTrigger
+                {
+                    Conditions = [PropertyCondition.When(ColorEditor.KindProperty, ColorPickerKind.Panel)],
+                    Setters = [Setter.ForTarget(ColorEditor.NAME_WHEEL_SECTION, UIElement.IsVisibleProperty, false)],
+                },
+                new StateTrigger
+                {
+                    Conditions = [PropertyCondition.When(ColorEditor.KindProperty, ColorPickerKind.Wheel)],
+                    Setters = [Setter.ForTarget(ColorEditor.NAME_INPUT_SECTION, UIElement.IsVisibleProperty, false)],
+                },
+            ]));
     }
 
     // The editor names its fields with one character each, so every label is a badge of one width.
