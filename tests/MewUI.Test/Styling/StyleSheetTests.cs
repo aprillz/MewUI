@@ -288,8 +288,8 @@ public sealed class StyleSheetTests
         FileDialogStyles.Register(sheet);
 
         Assert.AreEqual(typeof(Button), sheet.Get(BuiltInStyles.FlatButton)!.BasedOn!.TargetType);
-        Assert.AreEqual(typeof(ListBox), sheet.Get(BuiltInStyles.ComboBoxPopup)!.BasedOn!.TargetType);
-        Assert.AreEqual(typeof(Calendar), sheet.Get(BuiltInStyles.DatePickerPopup)!.BasedOn!.TargetType);
+        Assert.AreEqual(typeof(ListBox), sheet.Get(ComboBox.PopupStyleName)!.BasedOn!.TargetType);
+        Assert.AreEqual(typeof(Calendar), sheet.Get(DatePicker.PopupStyleName)!.BasedOn!.TargetType);
         Assert.AreEqual(typeof(TextBase), sheet.Get(FileDialogStyles.NullTextBox)!.BasedOn!.TargetType);
     }
 
@@ -297,13 +297,12 @@ public sealed class StyleSheetTests
     public void FrameworkNamedStyleKeys_RegisterFactoriesForCustomControls()
     {
         string flatButton = BuiltInStyles.FlatButton;
-        string comboBoxPopup = BuiltInStyles.ComboBoxPopup;
-        string datePickerPopup = BuiltInStyles.DatePickerPopup;
+
         var sheet = new StyleSheet { UsesFrameworkNamedStyles = true };
 
         Assert.AreEqual(typeof(Button), sheet.Get(flatButton)!.BasedOn!.TargetType);
-        Assert.AreEqual(typeof(ListBox), sheet.Get(comboBoxPopup)!.BasedOn!.TargetType);
-        Assert.AreEqual(typeof(Calendar), sheet.Get(datePickerPopup)!.BasedOn!.TargetType);
+        Assert.AreEqual(typeof(ListBox), sheet.Get(ComboBox.PopupStyleName)!.BasedOn!.TargetType);
+        Assert.AreEqual(typeof(Calendar), sheet.Get(DatePicker.PopupStyleName)!.BasedOn!.TargetType);
     }
 
     [TestMethod]

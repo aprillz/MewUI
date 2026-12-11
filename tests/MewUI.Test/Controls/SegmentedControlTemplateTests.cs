@@ -238,7 +238,7 @@ public sealed class SegmentedControlTemplateTests
         foreach (var button in buttons)
         {
             Assert.IsTrue(button.Focusable && button.IsTabStop, "a button of the group is not a Tab stop");
-            Assert.AreEqual(BuiltInStyles.ButtonGroupButton, button.StyleName);
+            Assert.AreEqual(ButtonGroup.ButtonStyleName, button.StyleName);
             Assert.AreEqual(group.ItemPadding, button.Padding);
         }
 

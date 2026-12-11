@@ -11,8 +11,9 @@ public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
 {
     static ComboBox() { }
 
-    private static readonly bool _popupStyleRegistered =
-        FrameworkNamedStyles.Register("combobox-popup", BuiltInStyles.CreateComboBoxPopupStyle);
+    /// <summary>Name of the style the drop-down list wears, which an application style sheet can redefine.</summary>
+    public static readonly string PopupStyleName =
+        FrameworkNamedStyles.RegisterName("combobox-popup", BuiltInStyles.CreateComboBoxPopupStyle);
 
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<ComboBox>(DefaultStyles.CreateComboBoxStyle);
@@ -420,7 +421,7 @@ public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
     protected override UIElement CreatePopupContent()
     {
         _popupList = new ListBox();
-        _popupList.StyleName = BuiltInStyles.ComboBoxPopup;
+        _popupList.StyleName = PopupStyleName;
         _popupList.SetBinding(ListBox.ZebraStripingProperty, this, ZebraStripingProperty);
         _popupList.SelectionChanged += OnPopupListSelectionChanged;
         _popupList.ItemActivated += OnPopupListItemActivated;

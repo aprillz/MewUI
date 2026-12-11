@@ -214,9 +214,9 @@ public static class ToolBarExtensions
 
         control.StyleName = control switch
         {
-            Controls.ToggleButton => BuiltInStyles.ToolBarToggleButton,
-            Controls.Button => BuiltInStyles.ToolBarButton,
-            Controls.Label => BuiltInStyles.ToolBarLabel,
+            Controls.ToggleButton => ToolBar.ToggleButtonStyleName,
+            Controls.Button => ToolBar.ButtonStyleName,
+            Controls.Label => ToolBar.LabelStyleName,
             _ => null,
         };
     }

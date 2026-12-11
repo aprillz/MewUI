@@ -100,7 +100,9 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         MewProperty<bool>.Register<NavigationView>(nameof(IsPaneToggleButtonVisible), true,
             MewPropertyOptions.AffectsLayout, static (self, _, _) => self.SyncToggleVisibility());
 
-    private static readonly string _itemStyleName = NavigationList.RegisterItemStyle("navigation-view-item", static _ => CompactSlot);
+    /// <summary>Name of the style a selectable row of the pane wears, which an application style sheet can redefine.</summary>
+    public static readonly string ItemStyleName = NavigationList.RegisterItemStyle("navigation-view-item", static _ => CompactSlot);
+
     private static readonly string _paneListStyleName = RegisterPaneListStyle("navigation-view-pane-list");
     private static readonly string _inlinePaneStyleName = RegisterPaneStyle("navigation-view-pane", overlay: false, onMaterial: false);
     private static readonly string _overlayPaneStyleName = RegisterPaneStyle("navigation-view-pane-overlay", overlay: true, onMaterial: false);
@@ -108,10 +110,10 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
 
     public NavigationView()
     {
-        _pane = new NavigationList { StyleName = _paneListStyleName, ItemContainerStyleName = _itemStyleName };
+        _pane = new NavigationList { StyleName = _paneListStyleName, ItemContainerStyleName = ItemStyleName };
         _pane.SelectionChanged += OnMainSelectionChanged;
 
-        _footerPane = new NavigationList { StyleName = _paneListStyleName, ItemContainerStyleName = _itemStyleName };
+        _footerPane = new NavigationList { StyleName = _paneListStyleName, ItemContainerStyleName = ItemStyleName };
         _footerPane.SelectionChanged += OnFooterSelectionChanged;
 
         // The hamburger is a standalone element pinned to the top-left in every mode, so the pane can slide

@@ -15,6 +15,13 @@ internal static class FrameworkNamedStyles
         return true;
     }
 
+    /// <summary>Registers a style under a name and returns the name, for a field that holds it.</summary>
+    internal static string RegisterName(string name, Func<Style> factory)
+    {
+        Register(name, factory);
+        return name;
+    }
+
     /// <summary>The names registered so far.</summary>
     internal static string[] Names
     {

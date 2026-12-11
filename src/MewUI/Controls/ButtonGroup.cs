@@ -8,8 +8,8 @@ namespace Aprillz.MewUI.Controls;
 /// use <see cref="SegmentedControl"/>.
 /// </summary>
 /// <remarks>
-/// A button the template builds without a style name takes <see cref="BuiltInStyles.ButtonGroupButton"/> or
-/// <see cref="BuiltInStyles.ButtonGroupToggleButton"/>, and <see cref="ItemsControl.ItemPadding"/> as its padding.
+/// A button the template builds without a style name takes <see cref="ButtonStyleName"/> or
+/// <see cref="ToggleButtonStyleName"/>, and <see cref="ItemsControl.ItemPadding"/> as its padding.
 /// Each button is its own Tab stop. The items sit in <see cref="SegmentedItem"/> containers, which draw the dividers.
 /// </remarks>
 public sealed partial class ButtonGroup : ItemsControl
@@ -23,13 +23,13 @@ public sealed partial class ButtonGroup : ItemsControl
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<ButtonGroup>(DefaultStyles.CreateButtonGroupStyle);
 
-    private static readonly bool _buttonStyleRegistered =
-        FrameworkNamedStyles.Register(BUTTON_STYLE_NAME, DefaultStyles.CreateButtonGroupButtonStyle);
-    private static readonly bool _toggleButtonStyleRegistered =
-        FrameworkNamedStyles.Register(TOGGLE_BUTTON_STYLE_NAME, DefaultStyles.CreateButtonGroupToggleButtonStyle);
+    /// <summary>Name of the style a button of the group wears unless it names its own.</summary>
+    public static readonly string ButtonStyleName =
+        FrameworkNamedStyles.RegisterName("button-group-button", DefaultStyles.CreateButtonGroupButtonStyle);
 
-    internal const string BUTTON_STYLE_NAME = "button-group-button";
-    internal const string TOGGLE_BUTTON_STYLE_NAME = "button-group-toggle-button";
+    /// <summary>Name of the style a toggle button of the group wears unless it names its own.</summary>
+    public static readonly string ToggleButtonStyleName =
+        FrameworkNamedStyles.RegisterName("button-group-toggle-button", DefaultStyles.CreateButtonGroupToggleButtonStyle);
 
     private static readonly ItemsLayout _contentWidthRow =
         new PanelLayout { Template = new ItemsPanelTemplate(static () => new StackPanel { Orientation = Orientation.Horizontal }) };
@@ -65,12 +65,12 @@ public sealed partial class ButtonGroup : ItemsControl
 
         if (container.Content is Button button)
         {
-            button.StyleName ??= BUTTON_STYLE_NAME;
+            button.StyleName ??= ButtonStyleName;
             button.Padding = ItemPadding;
         }
         else if (container.Content is ToggleButton toggle)
         {
-            toggle.StyleName ??= TOGGLE_BUTTON_STYLE_NAME;
+            toggle.StyleName ??= ToggleButtonStyleName;
             toggle.Padding = ItemPadding;
         }
     }
