@@ -80,6 +80,20 @@ public sealed class StateTrigger
         => (flags & Match) == Match && (flags & Exclude) == 0 &&
             (customFlags & MatchCustom) == MatchCustom && (customFlags & ExcludeCustom) == 0;
 
+    /// <summary>
+    /// Gets whether this trigger states the value for a property condition or a surface instead of a state; a
+    /// trigger with no condition at all applies in every state and is not one.
+    /// </summary>
+    internal bool IsConditionalDefault
+    {
+        get
+        {
+            var flags = Match | Exclude;
+            bool dependsOnState = (flags & ~VisualStateFlags.OnBackdrop) != 0 || MatchCustom != 0 || ExcludeCustom != 0;
+            return !dependsOnState && (flags != 0 || _conditions.Count > 0);
+        }
+    }
+
     internal bool Matches(VisualStateFlags flags, uint customFlags, MewObject target)
     {
         if (!Matches(flags, customFlags))

@@ -15,6 +15,18 @@ internal static class FrameworkNamedStyles
         return true;
     }
 
+    /// <summary>The names registered so far.</summary>
+    internal static string[] Names
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _factories.Keys.ToArray();
+            }
+        }
+    }
+
     internal static bool TryGetFactory(string name, out Func<Style>? factory)
     {
         lock (_sync)

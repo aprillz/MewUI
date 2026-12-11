@@ -414,17 +414,17 @@ public abstract partial class FrameworkElement
         next.Clear();
         var nextTargets = state.NextTargetValues;
         nextTargets?.Clear();
-        CollectResolvedValues(
-            state.DefaultStyle,
-            state.Flags,
-            state.CustomFlags,
-            this,
-            Theme,
-            next,
-            ref nextTargets,
-            state.ApplicationStyleChain);
-        CollectResolvedValues(
-            state.Style, state.Flags, state.CustomFlags, this, Theme, next, ref nextTargets, skippedStyles: null);
+        var collector = new ResolvedValueCollector
+        {
+            Flags = state.Flags,
+            CustomFlags = state.CustomFlags,
+            Target = this,
+            Theme = Theme,
+            Result = next,
+            TargetResult = nextTargets,
+        };
+        StyleDeclarationOrder.Visit(state.DefaultStyle, state.Style, state.ApplicationStyleChain, ref collector);
+        nextTargets = collector.TargetResult;
 
         var applied = state.AppliedValues;
         if (applied != null)
@@ -554,31 +554,19 @@ public abstract partial class FrameworkElement
         var flags = state?.Flags ?? VisualStateFlags.None;
         uint customFlags = state?.CustomFlags ?? 0;
         var entries = new List<StyleCascadeEntryTrace>();
-        int finalEntryIndex = -1;
-        CollectStyleCascadeTrace(
-            state?.DefaultStyle,
-            StyleCascadeLayer.FrameworkDefault,
-            isNewlyInherited: state?.Style != null,
-            state?.ApplicationStyleChain,
-            property,
-            flags,
-            customFlags,
-            this,
-            Theme,
-            entries,
-            ref finalEntryIndex);
-        CollectStyleCascadeTrace(
-            state?.Style,
-            StyleCascadeLayer.Application,
-            isNewlyInherited: false,
-            skippedStyles: null,
-            property,
-            flags,
-            customFlags,
-            this,
-            Theme,
-            entries,
-            ref finalEntryIndex);
+        var collector = new CascadeTraceCollector
+        {
+            Property = property,
+            Flags = flags,
+            CustomFlags = customFlags,
+            Target = this,
+            Theme = Theme,
+            Entries = entries,
+            HasApplicationStyle = state?.Style != null,
+            FinalEntryIndex = -1,
+        };
+        StyleDeclarationOrder.Visit(state?.DefaultStyle, state?.Style, state?.ApplicationStyleChain, ref collector);
+        int finalEntryIndex = collector.FinalEntryIndex;
 
         ResolvedStyleValue applied = default;
         bool hasStyleCandidate = state?.AppliedValues?.TryGetValue(property.Id, out applied) == true;
@@ -604,63 +592,30 @@ public abstract partial class FrameworkElement
             valueTrace.IsAnimated);
     }
 
-    private static void CollectStyleCascadeTrace(
-        Style? style,
-        StyleCascadeLayer layer,
-        bool isNewlyInherited,
-        HashSet<Style>? skippedStyles,
-        MewProperty property,
-        VisualStateFlags flags,
-        uint customFlags,
-        MewObject target,
-        Theme theme,
-        List<StyleCascadeEntryTrace> entries,
-        ref int finalEntryIndex)
+    private struct CascadeTraceCollector : IStyleDeclarationVisitor
     {
-        if (style == null || skippedStyles?.Contains(style) == true)
+        public MewProperty Property;
+        public VisualStateFlags Flags;
+        public uint CustomFlags;
+        public MewObject Target;
+        public Theme Theme;
+        public List<StyleCascadeEntryTrace> Entries;
+        public bool HasApplicationStyle;
+        public int FinalEntryIndex;
+
+        public void Visit(Style style, StateTrigger? trigger, bool reachedFromDefaultStyle)
         {
-            return;
-        }
-
-        CollectStyleCascadeTrace(
-            style.BasedOn,
-            layer,
-            isNewlyInherited,
-            skippedStyles,
-            property,
-            flags,
-            customFlags,
-            target,
-            theme,
-            entries,
-            ref finalEntryIndex);
-
-        CollectStyleCascadeSetters(
-            style,
-            trigger: null,
-            layer,
-            isNewlyInherited,
-            style.Setters,
-            property,
-            isActive: true,
-            theme,
-            entries,
-            ref finalEntryIndex);
-
-        for (int i = 0; i < style.Triggers.Count; i++)
-        {
-            var trigger = style.Triggers[i];
             CollectStyleCascadeSetters(
                 style,
                 trigger,
-                layer,
-                isNewlyInherited,
-                trigger.Setters,
-                property,
-                trigger.Matches(flags, customFlags, target),
-                theme,
-                entries,
-                ref finalEntryIndex);
+                reachedFromDefaultStyle ? StyleCascadeLayer.FrameworkDefault : StyleCascadeLayer.Application,
+                isNewlyInherited: reachedFromDefaultStyle && HasApplicationStyle,
+                trigger == null ? style.Setters : trigger.Setters,
+                Property,
+                isActive: trigger == null || trigger.Matches(Flags, CustomFlags, Target),
+                Theme,
+                Entries,
+                ref FinalEntryIndex);
         }
     }
 
@@ -712,62 +667,40 @@ public abstract partial class FrameworkElement
         }
     }
 
-    private static void CollectResolvedValues(
-        Style? style,
-        VisualStateFlags flags,
-        uint customFlags,
-        MewObject target,
-        Theme theme,
-        Dictionary<int, ResolvedStyleValue> result,
-        ref Dictionary<TargetStyleKey, ResolvedStyleValue>? targetResult,
-        HashSet<Style>? skippedStyles)
+    private struct ResolvedValueCollector : IStyleDeclarationVisitor
     {
-        if (style == null || skippedStyles?.Contains(style) == true) return;
+        public VisualStateFlags Flags;
+        public uint CustomFlags;
+        public MewObject Target;
+        public Theme Theme;
+        public Dictionary<int, ResolvedStyleValue> Result;
+        public Dictionary<TargetStyleKey, ResolvedStyleValue>? TargetResult;
 
-        // BasedOn first (lower priority - will be overwritten by derived)
-        CollectResolvedValues(style.BasedOn, flags, customFlags, target, theme, result, ref targetResult, skippedStyles);
-
-        // Base setters
-        for (int i = 0; i < style.Setters.Count; i++)
+        public void Visit(Style style, StateTrigger? trigger, bool reachedFromDefaultStyle)
         {
-            if (style.Setters[i] is Setter setter)
+            if (trigger != null && !trigger.Matches(Flags, CustomFlags, Target))
             {
-                var resolved = new ResolvedStyleValue(setter.Property, setter.ResolveValue(theme), style, Trigger: null);
-                if (setter.TargetName == null)
-                {
-                    result[setter.Property.Id] = resolved;
-                }
-                else
-                {
-                    (targetResult ??= new())[new(setter.TargetName, setter.Property.Id)] = resolved;
-                }
+                return;
             }
-            else if (style.Setters[i] is UnsetSetter unset)
-                result.Remove(unset.Property.Id);
-        }
 
-        // Matching triggers (override base setters)
-        for (int i = 0; i < style.Triggers.Count; i++)
-        {
-            var trigger = style.Triggers[i];
-            if (trigger.Matches(flags, customFlags, target))
+            var setters = trigger == null ? style.Setters : trigger.Setters;
+            for (int i = 0; i < setters.Count; i++)
             {
-                for (int j = 0; j < trigger.Setters.Count; j++)
+                if (setters[i] is Setter setter)
                 {
-                    if (trigger.Setters[j] is Setter setter)
+                    var resolved = new ResolvedStyleValue(setter.Property, setter.ResolveValue(Theme), style, trigger);
+                    if (setter.TargetName == null)
                     {
-                        var resolved = new ResolvedStyleValue(setter.Property, setter.ResolveValue(theme), style, trigger);
-                        if (setter.TargetName == null)
-                        {
-                            result[setter.Property.Id] = resolved;
-                        }
-                        else
-                        {
-                            (targetResult ??= new())[new(setter.TargetName, setter.Property.Id)] = resolved;
-                        }
+                        Result[setter.Property.Id] = resolved;
                     }
-                    else if (trigger.Setters[j] is UnsetSetter unset)
-                        result.Remove(unset.Property.Id);
+                    else
+                    {
+                        (TargetResult ??= new())[new(setter.TargetName, setter.Property.Id)] = resolved;
+                    }
+                }
+                else if (setters[i] is UnsetSetter unset)
+                {
+                    Result.Remove(unset.Property.Id);
                 }
             }
         }

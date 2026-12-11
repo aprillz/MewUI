@@ -27,6 +27,18 @@ public sealed class Style
     /// </summary>
     public bool OverridesDefaultStyle { get; init; }
 
+    /// <summary>Gets whether a default style registration produced this style or a style based on it.</summary>
+    internal bool IsDefaultStyle { get; private set; }
+
+    /// <summary>Marks this style and the styles it is based on as part of the default look.</summary>
+    internal void MarkAsDefaultStyle()
+    {
+        for (var style = this; style != null && !style.IsDefaultStyle; style = style._basedOn)
+        {
+            style.IsDefaultStyle = true;
+        }
+    }
+
     /// <summary>
     /// Gets the default theme style for a control type known only at run time, or null when none is
     /// registered; throws <see cref="ArgumentException"/> when the type does not derive from <see cref="FrameworkElement"/>.
@@ -135,7 +147,7 @@ public sealed class Style
     }
 
     /// <summary>
-    /// Gets the base setters applied regardless of visual state (lowest priority within this style).
+    /// Gets the base setters, which a matching trigger of this style or a matching state trigger of the default style replaces.
     /// </summary>
     public IReadOnlyList<SetterBase> Setters
     {

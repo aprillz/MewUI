@@ -17,9 +17,10 @@ public sealed class PartTypeRuleTests
     private static StyleSheet MarkingSheet<TPart>() where TPart : Control
     {
         var sheet = new StyleSheet();
-        sheet.Define<TPart>(Style.DeriveFromDefault<TPart>(setters:
+        // A trigger with no condition, so the mark also holds where the part's default style paints a state.
+        sheet.Define<TPart>(Style.DeriveFromDefault<TPart>(triggers:
         [
-            Setter.Create(Control.BackgroundProperty, MARK),
+            new StateTrigger { Setters = [Setter.Create(Control.BackgroundProperty, MARK)] },
         ]));
         return sheet;
     }

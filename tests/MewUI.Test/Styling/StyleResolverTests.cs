@@ -199,6 +199,109 @@ public sealed class StyleResolverTests
     }
 
     [TestMethod]
+    public void DefaultStateTrigger_OutranksAnApplicationSetter()
+    {
+        var reference = new Button { IsEnabled = false };
+        reference.SetStyle(null);
+        var disabledFill = reference.Background;
+
+        var button = new Button { IsEnabled = false };
+        button.SetStyle(new Style(typeof(Button))
+        {
+            Setters = [Setter.Create(Control.BackgroundProperty, AMBIENT)],
+        });
+        Assert.AreEqual(disabledFill, button.Background, "a style that sets one fill keeps the default disabled look");
+
+        var derived = new Button { IsEnabled = false };
+        derived.SetStyle(Style.DeriveFromDefault<Button>(setters: [Setter.Create(Control.BackgroundProperty, AMBIENT)]));
+        Assert.AreEqual(disabledFill, derived.Background, "basing the style on the default one changes nothing");
+
+        button.IsEnabled = true;
+        button.ResolveVisualStateInternal(snap: true);
+        Assert.AreEqual(AMBIENT, button.Background, "the style's fill shows where no state applies");
+    }
+
+    [TestMethod]
+    public void DefaultPropertyConditionTrigger_YieldsToAnApplicationSetter()
+    {
+        var reference = new Separator();
+        reference.SetStyle(null);
+        Assert.AreNotEqual(new Thickness(7), reference.Margin);
+
+        var separator = new Separator();
+        separator.SetStyle(new Style(typeof(Separator))
+        {
+            Setters = [Setter.Create(FrameworkElement.MarginProperty, new Thickness(7))],
+        });
+        Assert.AreEqual(new Thickness(7), separator.Margin,
+            "what the default style states for an orientation is a default, which the style replaces");
+
+        var derived = new Separator();
+        derived.SetStyle(Style.DeriveFromDefault<Separator>(
+            setters: [Setter.Create(FrameworkElement.MarginProperty, new Thickness(7))]));
+        Assert.AreEqual(new Thickness(7), derived.Margin);
+    }
+
+    [TestMethod]
+    public void TriggerOfABaseStyle_OutranksASetterOfTheStyleBasedOnIt()
+    {
+        var baseStyle = new Style(typeof(TestControl))
+        {
+            Triggers =
+            [
+                new StateTrigger
+                {
+                    Exclude = VisualStateFlags.Enabled,
+                    Setters = [Setter.Create(ValueProperty, 5.0)],
+                },
+            ],
+        };
+        var control = new TestControl { IsEnabled = false };
+        control.SetStyle(new Style(typeof(TestControl))
+        {
+            BasedOn = baseStyle,
+            Setters = [Setter.Create(ValueProperty, 10.0)],
+        });
+
+        Assert.AreEqual(5.0, control.Value);
+
+        control.IsEnabled = true;
+        control.ReconcileStyle(snap: true);
+        Assert.AreEqual(10.0, control.Value);
+    }
+
+    [TestMethod]
+    public void TriggerWithNoCondition_HoldsItsValueInEveryState()
+    {
+        var button = new Button { IsEnabled = false };
+        button.SetStyle(new Style(typeof(Button))
+        {
+            Triggers = [new StateTrigger { Setters = [Setter.Create(Control.BackgroundProperty, AMBIENT)] }],
+        });
+
+        Assert.AreEqual(AMBIENT, button.Background);
+    }
+
+    [TestMethod]
+    public void ApplicationStateTrigger_OutranksTheDefaultOne()
+    {
+        var button = new Button { IsEnabled = false };
+        button.SetStyle(new Style(typeof(Button))
+        {
+            Triggers =
+            [
+                new StateTrigger
+                {
+                    Exclude = VisualStateFlags.Enabled,
+                    Setters = [Setter.Create(Control.BackgroundProperty, DISABLED)],
+                },
+            ],
+        });
+
+        Assert.AreEqual(DISABLED, button.Background);
+    }
+
+    [TestMethod]
     public void DisabledTriggerExit_RevealsInheritedValueWithoutDefaultSentinel()
     {
         var style = new Style(typeof(TestControl))
@@ -270,13 +373,13 @@ public sealed class StyleResolverTests
         Assert.HasCount(5, trace.Entries);
         Assert.AreSame(baseStyle, trace.Entries[0].DeclaringStyle);
         Assert.AreEqual(10.0, trace.Entries[0].ResolvedValue);
-        Assert.AreSame(pressedTrigger, trace.Entries[1].Trigger);
-        Assert.IsTrue(trace.Entries[1].IsActive);
-        Assert.AreSame(inactiveTrigger, trace.Entries[2].Trigger);
-        Assert.IsFalse(trace.Entries[2].IsActive);
-        Assert.IsFalse(trace.Entries[2].HasResolvedValue);
-        Assert.IsNull(trace.Entries[2].ResolvedValue);
-        Assert.IsTrue(trace.Entries[3].IsUnset);
+        Assert.IsTrue(trace.Entries[1].IsUnset, "the setters of the whole chain come before its triggers");
+        Assert.AreSame(pressedTrigger, trace.Entries[2].Trigger);
+        Assert.IsTrue(trace.Entries[2].IsActive);
+        Assert.AreSame(inactiveTrigger, trace.Entries[3].Trigger);
+        Assert.IsFalse(trace.Entries[3].IsActive);
+        Assert.IsFalse(trace.Entries[3].HasResolvedValue);
+        Assert.IsNull(trace.Entries[3].ResolvedValue);
         Assert.IsTrue(trace.Entries[4].IsFinal);
         Assert.IsTrue(trace.Entries[4].IsWinner);
         Assert.AreEqual(30.0, trace.StyleValue);
