@@ -27,10 +27,10 @@ public sealed class TabOverflowTests
         Pane(manager, "Wide").Activate();
         window.PerformLayout();
 
-        var view = Descendants(manager).OfType<FlexTabSetView>().Single();
-        var shown = Descendants(view).OfType<FlexTabButton>().Where(tab => tab.Bounds.Width > 0).ToList();
+        var view = Descendants(manager).OfType<DockGroupView>().Single();
+        var shown = Descendants(view).OfType<DockTabButton>().Where(tab => tab.Bounds.Width > 0).ToList();
         var overflow = Descendants(view).OfType<Button>()
-            .Single(button => button is not FlexTabButton && button.Content is GlyphElement { Kind: GlyphKind.ChevronDown });
+            .Single(button => button is not DockTabButton && button.Content is GlyphElement { Kind: GlyphKind.ChevronDown });
 
         Assert.IsTrue(shown.Any(tab => tab.Tab.Name == "Wide"), "the selected tab is shown");
         Assert.IsGreaterThan(0, overflow.Bounds.Width, "the strip overflows, so the dropdown is shown");

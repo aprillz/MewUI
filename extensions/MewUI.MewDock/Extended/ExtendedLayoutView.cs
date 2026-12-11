@@ -15,7 +15,7 @@ internal sealed class ExtendedLayoutView : FlexLayoutView
     private const double DefaultDockSize = 220;
 
     // A pinned dock rendered as an edge region (its sub-layout root row is a tree of pane tabsets).
-    private sealed record DockView(DockLayout Layout, UIElement View, FlexSplitter Splitter)
+    private sealed record DockView(DockLayout Layout, UIElement View, DockSplitter Splitter)
     {
         public DockLocation Edge => Layout.Edge;
     }
@@ -167,11 +167,11 @@ internal sealed class ExtendedLayoutView : FlexLayoutView
     };
 
     // A resize handle between a dock and the rest; dragging it grows/shrinks the dock's size along its edge.
-    private FlexSplitter CreateDockSplitter(DockLayout layout)
+    private DockSplitter CreateDockSplitter(DockLayout layout)
     {
         DockLocation edge = layout.Edge;
         bool horizontal = edge is DockLocation.Left or DockLocation.Right;
-        var splitter = new FlexSplitter { IsColumnAxis = !horizontal, BarThickness = Model.SplitterSize };
+        var splitter = new DockSplitter { IsColumnAxis = !horizontal, BarThickness = Model.SplitterSize };
         double dragStart = 0;
         double startSize = 0;
         splitter.SplitterDragStarted += e =>

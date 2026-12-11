@@ -8,7 +8,7 @@ internal static class FlexViewFactory
     internal static INodeView BuildNodeView(Node node, FlexViewContext context) => node switch
     {
         RowNode row => new FlexRowView(row, context),
-        TabSetNode tabSet => new FlexTabSetView(tabSet, context),
+        TabSetNode tabSet => new DockGroupView(tabSet, context),
         _ => throw new InvalidOperationException($"Cannot build a view for node type '{node.Type}'."),
     };
 }

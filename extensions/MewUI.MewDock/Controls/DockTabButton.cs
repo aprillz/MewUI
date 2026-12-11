@@ -6,29 +6,54 @@ using Aprillz.MewUI.Rendering;
 namespace Aprillz.MewUI.MewDock.Controls;
 
 /// <summary>
-/// A single tab in a <see cref="FlexTabSetView"/> header (port of the golden DockTab). It is a real
-/// <see cref="Button"/>: clicking selects the tab, an optional child × button closes it (handles its own click +
-/// mouse capture, so clicking it never starts a tab drag or selects), and the tab itself is the drag source.
+/// A tab on the strip of a dock group. Clicking it selects its pane, dragging it moves the pane, and a document
+/// tab carries a close button. It reports <see cref="VisualStateFlags.Selected"/> while its pane is the one the
+/// group shows and <see cref="VisualStateFlags.Active"/> while that group is also the active one.
 /// </summary>
-internal sealed class FlexTabButton : Button
+/// <remarks>
+/// Without a template the tab draws itself, open toward the group's frame. A template takes the header through
+/// a <see cref="ContentPresenter"/> and may register <see cref="PART_CLOSE_BUTTON"/>.
+/// </remarks>
+[TemplatePart(PART_CLOSE_BUTTON, typeof(Button))]
+public sealed class DockTabButton : Button
 {
+    static DockTabButton() { }
+
+    private static readonly bool _defaultStyleRegistered =
+        DefaultStyles.Register<DockTabButton>(DockStyles.CreateTabButtonStyle);
+
+    /// <summary>The name of the optional button that closes the tab's pane.</summary>
+    public const string PART_CLOSE_BUTTON = "PART_CloseButton";
+
+    private static readonly MewPropertyKey<bool> IsSelectedPropertyKey =
+        MewProperty<bool>.RegisterReadOnly<DockTabButton>(nameof(IsSelected), false, MewPropertyOptions.AffectsRender);
+
+    /// <summary>Identifies <see cref="IsSelected"/>, for a style condition.</summary>
+    public static readonly MewProperty<bool> IsSelectedProperty = IsSelectedPropertyKey.Property;
+
+    private static readonly MewPropertyKey<bool> IsDocumentPropertyKey =
+        MewProperty<bool>.RegisterReadOnly<DockTabButton>(nameof(IsDocument), false, MewPropertyOptions.AffectsRender);
+
+    /// <summary>Identifies <see cref="IsDocument"/>, for a style condition.</summary>
+    public static readonly MewProperty<bool> IsDocumentProperty = IsDocumentPropertyKey.Property;
+
     private readonly TabNode _tab;
     private readonly TabSetNode _tabSet;
     private readonly FlexViewContext _context;
     private readonly TextBlock _label;
-    private readonly Button? _closeButton;
-    private readonly UIElement _normalContent;
+    private readonly UIElement _header;
     private readonly UIElement? _hostHeader;
+    // The header with the tab's own close button beside it; null when the tab has no close button of its own.
+    private readonly DockPanel? _ownLayout;
+    private Button? _closePart;
     private TextBox? _renameBox;
 
-    public FlexTabButton(TabNode tab, TabSetNode tabSet, FlexViewContext context)
+    internal DockTabButton(TabNode tab, TabSetNode tabSet, FlexViewContext context)
     {
         _tab = tab;
         _tabSet = tabSet;
         _context = context;
 
-        Padding = new Thickness(8, 2);
-        MinHeight = 20;
         // A tab click selects the tab; the keyboard focus goes to the tab's content, not the tab.
         Focusable = false;
 
@@ -39,75 +64,146 @@ internal sealed class FlexTabButton : Button
         {
             FlexViewContext.DetachHeader(_hostHeader);
         }
-        UIElement headerContent = _hostHeader ?? _label;
+        _header = _hostHeader ?? _label;
 
-        // Pane tabs carry no per-tab close button - the caption owns close.
-        if (tab.IsEnableClose && tabSet.IsDocument)
+        if (ShowsCloseButton)
         {
-            var buttonSize = 16;
-            _closeButton = new Button 
-            {
-                Content = new GlyphElement { Kind = GlyphKind.Cross },
-                StyleName = BuiltInStyles.FlatButton,
-                Padding = new Thickness(0),
-                MinWidth = buttonSize,
-                MinHeight = buttonSize,
-                Width = buttonSize,
-                Height = buttonSize,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            _closeButton.Click += OnCloseClick;
-            _closeButton.ToolTip = new TextBlock().BindText(MewUIDockString.ToolTipClose);
+            var closeButton = new DockGlyphButton { Kind = DockGlyphKind.TabClose };
+            closeButton.Click += OnCloseClick;
+            closeButton.ToolTip = new TextBlock().BindText(MewUIDockString.ToolTipClose);
 
             // DockPanel: close docked to the trailing edge, header fills the rest.
-            var panel = new DockPanel { LastChildFill = true, Spacing = 4 };
-            panel.Add(_closeButton.DockRight());
-            panel.Add(headerContent);
-            _normalContent = panel;
+            _ownLayout = new DockPanel { LastChildFill = true, Spacing = 4 };
+            _ownLayout.Add(closeButton.DockRight());
         }
-        else
-        {
-            _normalContent = headerContent;
-        }
-        Content = _normalContent;
 
-        // Background / BorderBrush / Padding / CornerRadius / BorderThickness come from the themed DockStyles rule.
+        SetValue(IsDocumentPropertyKey, tabSet.IsDocument);
+        SetValue(IsSelectedPropertyKey, ShowsSelected);
+        ShowContent();
+
         Click += () => _tabSet.Model.DoAction(DockAction.SelectTab(_tab.GetId()));
         CanDrag = tab.IsEnableDrag;
     }
 
-    public TabNode Tab => _tab;
+    /// <summary>Gets whether the tab's pane is the one its group shows.</summary>
+    public bool IsSelected => GetValue(IsSelectedProperty);
+
+    /// <summary>Gets whether the tab belongs to a document group rather than a tool group.</summary>
+    public bool IsDocument => GetValue(IsDocumentProperty);
+
+    /// <summary>Gets the pane the tab stands for.</summary>
+    public DockPane Pane => _context.PaneFor(_tab);
+
+    internal TabNode Tab => _tab;
+
+    /// <summary>Whether the group shows this tab as its selection right now, a dragged-away selection aside.</summary>
+    internal bool ShowsSelected => ReferenceEquals(DockGroupView.EffectiveSelected(_tabSet), _tab);
+
+    // A tool's tab carries no close button: the caption of its group closes the tool.
+    private bool ShowsCloseButton => _tab.IsEnableClose && _tabSet.IsDocument;
 
     /// <summary>Shows the tab's current name in the default label; a host header follows the pane title itself.</summary>
     internal void RefreshName() => _label.Text = _tab.Name ?? MewUIDockString.TitleUnnamedTab.Value;
 
+    /// <summary>Brings the selection and group kind the styles see in step with the model.</summary>
+    internal void RefreshState()
+    {
+        SetValue(IsDocumentPropertyKey, _tabSet.IsDocument);
+        SetValue(IsSelectedPropertyKey, ShowsSelected);
+        InvalidateVisualState();
+    }
+
     /// <summary>Gives the host header back so the tab's next button can show it.</summary>
     internal void ReleaseHeader()
     {
-        if (_hostHeader is not null)
+        if (_hostHeader is null)
+        {
+            return;
+        }
+
+        if (ReferenceEquals(Content, _hostHeader))
+        {
+            Content = null;
+        }
+        else
         {
             FlexViewContext.DetachHeader(_hostHeader);
         }
     }
 
-    public bool IsActive => ReferenceEquals(FlexTabSetView.EffectiveSelected(_tabSet), _tab);
+    /// <summary>Puts the rename box, the bare header a template presents, or the header with the tab's own close button in the content slot.</summary>
+    private void ShowContent()
+    {
+        if (_renameBox is not null)
+        {
+            Content = _renameBox;
+        }
+        else if (Template is not null || _ownLayout is null)
+        {
+            if (_ownLayout is not null && ReferenceEquals(_header.Parent, _ownLayout))
+            {
+                _ownLayout.Remove(_header);
+            }
+            Content = _header;
+        }
+        else
+        {
+            if (!ReferenceEquals(_header.Parent, _ownLayout))
+            {
+                if (ReferenceEquals(Content, _header))
+                {
+                    Content = null;
+                }
+                _ownLayout.Add(_header);
+            }
+            Content = _ownLayout;
+        }
+    }
 
-    // The active tab reports Selected; it also reports Focused when its tabset is the active one, which the
-    // style uses to highlight the tab border toward the accent. (base sets Focused from keyboard focus - strip it.)
+    protected override void OnMewPropertyChanged(MewProperty property)
+    {
+        base.OnMewPropertyChanged(property);
+        if (property == TemplateProperty)
+        {
+            ShowContent();
+        }
+    }
+
+    protected override void OnApplyTemplate()
+    {
+        base.OnApplyTemplate();
+        _closePart = GetTemplateChild<Button>(PART_CLOSE_BUTTON);
+        if (_closePart is not null)
+        {
+            _closePart.Click += OnCloseClick;
+            _closePart.IsVisible = ShowsCloseButton;
+        }
+    }
+
+    protected override void OnTemplateDetached()
+    {
+        if (_closePart is not null)
+        {
+            _closePart.Click -= OnCloseClick;
+            _closePart = null;
+        }
+        base.OnTemplateDetached();
+    }
+
+    // The base reports Focused from keyboard focus; a tab never takes it, and the group's activity is Active.
     protected override VisualState ComputeVisualState()
     {
         var state = base.ComputeVisualState();
         var flags = state.Flags & ~VisualStateFlags.Focused;
-        if (IsActive)
+        if (ShowsSelected)
         {
             flags |= VisualStateFlags.Selected;
             if (ReferenceEquals(_tabSet.Model.FocusedTabSet, _tabSet))
             {
-                flags |= VisualStateFlags.Focused;
+                flags |= VisualStateFlags.Active;
             }
         }
-        return new VisualState { Flags = flags };
+        return state with { Flags = flags };
     }
 
     private void OnCloseClick() => _context.Close(_tab);
@@ -245,7 +341,7 @@ internal sealed class FlexTabButton : Button
         _renameBox = new TextBox { Text = _tab.Name ?? string.Empty, MinWidth = 80 };
         _renameBox.KeyDown += OnRenameKeyDown;
         _renameBox.LostFocus += CommitRename;
-        Content = _renameBox;
+        ShowContent();
         _renameBox.Focus();
         _renameBox.SelectAll();
     }
@@ -272,7 +368,7 @@ internal sealed class FlexTabButton : Button
         }
         var name = _renameBox.Text;
         _renameBox = null;
-        Content = _normalContent;
+        ShowContent();
         // The rename updates this button in place (RefreshName), so the label must be back before it does.
         _tabSet.Model.DoAction(DockAction.RenameTab(_tab.GetId(), name));
     }
@@ -284,7 +380,7 @@ internal sealed class FlexTabButton : Button
             return;
         }
         _renameBox = null;
-        Content = _normalContent;
+        ShowContent();
     }
 
     protected override void OnDragStarting(DragStartingEventArgs e)
@@ -298,7 +394,7 @@ internal sealed class FlexTabButton : Button
 
         // Grip the chip where the tab was grabbed, clamped into the chip (which is narrower than a wide tab).
         const double maxWidth = 240;
-        var chip = FlexDragChip.Build(_tab.Name ?? MewUIDockString.TitleUnnamedTab.Value);
+        var chip = DockDragPreview.Build(_tab.Name ?? MewUIDockString.TitleUnnamedTab.Value);
         chip.Measure(new Size(maxWidth, double.PositiveInfinity));
         var grab = e.StartPositionInElement;
         var hotspot = new Point(
@@ -330,11 +426,14 @@ internal sealed class FlexTabButton : Button
         }
     }
 
-    // Document tab (top strip) opens DOWN into the content: top-rounded, no bottom border. A tool tab (bottom
-    // strip) is the vertical mirror: bottom-rounded, no top border. Snapped to pixels; the content draws in the
-    // subtree pass, not here.
     protected override void OnRender(IGraphicsContext context)
     {
+        if (IsTemplateApplied)
+        {
+            return;
+        }
+
+        // A document tab opens down into the frame below it; a tool tab, on the strip under its frame, opens up.
         var background = GetValue(BackgroundProperty);
         var borderBrush = GetValue(BorderBrushProperty);
         double r = CornerRadius;

@@ -56,11 +56,11 @@ internal static class DockTestSupport
 
     /// <summary>The caption of the docked tool group (hosted by the group's tabset view).</summary>
     public static DockCaption ToolCaption(DockingManager manager) =>
-        Descendants(manager).OfType<DockCaption>().Single(caption => caption.Parent is FlexTabSetView);
+        Descendants(manager).OfType<DockCaption>().Single(caption => caption.Parent is DockGroupView);
 
     /// <summary>The caption of the revealed auto-hide panel (hosted by the border bar).</summary>
     public static DockCaption BorderCaption(DockingManager manager) =>
-        Descendants(manager).OfType<DockCaption>().Single(caption => caption.Parent is not FlexTabSetView && IsShown(caption, manager));
+        Descendants(manager).OfType<DockCaption>().Single(caption => caption.Parent is not DockGroupView && IsShown(caption, manager));
 
     /// <summary>Glyphs of the caption buttons the user can see.</summary>
     public static HashSet<GlyphKind> VisibleGlyphs(DockCaption caption) =>

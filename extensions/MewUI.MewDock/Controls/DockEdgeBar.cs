@@ -5,32 +5,49 @@ using Aprillz.MewUI.Rendering;
 namespace Aprillz.MewUI.MewDock.Controls;
 
 /// <summary>
-/// Renders one <see cref="BorderNode"/>: a collapsed button strip along its edge plus, when a tab is selected,
-/// an expanded panel whose content the <see cref="PaneLayer"/> shows, with a draggable splitter at the panel's inner
-/// edge to resize it. It follows the border's tabs, selection and size in place. <see cref="FlexLayoutView"/>
-/// reserves <see cref="Footprint"/> (bar + panel) at the edge.
+/// The auto-hide strip at an edge of the dock area: a <see cref="DockTabStrip"/> of <see cref="DockEdgeTabButton"/>s
+/// and the panel a selected tab reveals. Its background and border draw that panel. It reports
+/// <see cref="VisualStateFlags.Active"/> while the revealed panel is the active one.
 /// </summary>
-internal class FlexBorderBar : Control, IVisualTreeHost, IPaneContentOwner
+public class DockEdgeBar : Control, IVisualTreeHost, IPaneContentOwner
 {
-    // protected so the Extended docking layer (ExtendedBorderBar) can subclass and reuse the strip/panel/splitter
-    // plumbing while overriding the layout.
-    protected const double BarThickness = 26;
-    protected const double ButtonSpacing = 2;
+    static DockEdgeBar() { }
 
-    protected readonly BorderNode _border;
-    protected readonly FlexViewContext _context;
-    protected readonly List<FlexBorderButton> _buttons = new();
-    protected readonly FlexSplitter _splitter;
+    private static readonly bool _defaultStyleRegistered =
+        DefaultStyles.Register<DockEdgeBar>(DockStyles.CreateEdgeBarStyle);
+
+    private static readonly MewPropertyKey<DockEdge> EdgePropertyKey =
+        MewProperty<DockEdge>.RegisterReadOnly<DockEdgeBar>(nameof(Edge), DockEdge.Left, MewPropertyOptions.AffectsRender);
+
+    /// <summary>Identifies <see cref="Edge"/>, for a style condition.</summary>
+    public static readonly MewProperty<DockEdge> EdgeProperty = EdgePropertyKey.Property;
+
+    private static readonly MewPropertyKey<bool> IsExpandedPropertyKey =
+        MewProperty<bool>.RegisterReadOnly<DockEdgeBar>(nameof(IsExpanded), false, MewPropertyOptions.AffectsRender);
+
+    /// <summary>Identifies <see cref="IsExpanded"/>, for a style condition.</summary>
+    public static readonly MewProperty<bool> IsExpandedProperty = IsExpandedPropertyKey.Property;
+
+    private readonly DockTabStrip _strip = new();
+
+    private protected readonly BorderNode _border;
+    private protected readonly FlexViewContext _context;
+    private protected readonly List<DockEdgeTabButton> _buttons = new();
+    private protected readonly DockSplitter _splitter;
     private readonly HashSet<TabNode> _observedTabs = new();
     private bool _released;
 
-    public FlexBorderBar(BorderNode border, FlexViewContext context)
+    internal DockEdgeBar(BorderNode border, FlexViewContext context)
     {
         _border = border;
         _context = context;
         border.View = this;
+        var edge = DockingManager.FromDockLocation(border.Location) ?? DockEdge.Left;
+        SetValue(EdgePropertyKey, edge);
+        _strip.Edge = edge;
+        AttachChild(_strip);
 
-        _splitter = new FlexSplitter
+        _splitter = new DockSplitter
         {
             IsColumnAxis = border.Location is DockLocation.Top or DockLocation.Bottom,
             BarThickness = border.Model.SplitterSize,
@@ -47,37 +64,46 @@ internal class FlexBorderBar : Control, IVisualTreeHost, IPaneContentOwner
 
     internal BorderNode Border => _border;
 
-    public DockLocation Location => _border.Location;
+    /// <summary>Gets the edge of the dock area the strip is on.</summary>
+    public DockEdge Edge => GetValue(EdgeProperty);
+
+    /// <summary>Gets whether a tab of the strip has its pane revealed.</summary>
+    public bool IsExpanded => GetValue(IsExpandedProperty);
+
+    internal DockLocation Location => _border.Location;
+
+    // The extent of the strip across itself, which its style decides.
+    private protected double BarThickness => _strip.MeasureThickness(Horizontal);
 
     /// <summary>The size the revealed tab's content gets; set when the panel is measured.</summary>
-    protected Size ContentSize { get; set; }
+    private protected Size ContentSize { get; set; }
 
     /// <summary>Where the revealed tab's content goes; set when the panel is arranged.</summary>
-    protected Rect ContentArea { get; set; } = Rect.Empty;
+    private protected Rect ContentArea { get; set; } = Rect.Empty;
 
     Size IPaneContentOwner.ContentSize => ContentSize;
 
     Rect IPaneContentOwner.ContentArea => ContentArea;
 
-    protected bool Horizontal => _border.Location is DockLocation.Top or DockLocation.Bottom;
+    private protected bool Horizontal => _border.Location is DockLocation.Top or DockLocation.Bottom;
 
-    protected bool Expanded => _border.Selected != -1;
+    private protected bool Expanded => _border.Selected != -1;
 
-    protected double PanelSize => Expanded ? Math.Max(0, _border.GetSize()) : 0;
+    private protected double PanelSize => Expanded ? Math.Max(0, _border.GetSize()) : 0;
 
     // Always reserve the splitter-sized gap between the strip and the centre (the draggable grip only renders when
     // expanded; collapsed it is just empty spacing).
-    protected double SplitterSize => _border.Model.SplitterSize;
+    private protected double SplitterSize => _border.Model.SplitterSize;
 
     // Strip + panel + a splitter gap between the panel and the central content (port of FlexLayout's border layout).
-    public virtual double Footprint => BarThickness + PanelSize + SplitterSize;
+    internal virtual double Footprint => BarThickness + PanelSize + SplitterSize;
 
     // Extra extent (beyond Footprint, toward the centre) the bar paints OVER the document content without reserving
     // space. Default 0 (faithful borders push content); the Extended auto-hide reveal overlays its panel here.
-    public virtual double OverlayExtent => 0;
+    internal virtual double OverlayExtent => 0;
 
     // Override point: the Extended layer creates a horizontal (non-rotated) button for the bottom strip.
-    protected virtual FlexBorderButton CreateButton(TabNode tab) => new(tab, _border, _context);
+    private protected virtual DockEdgeTabButton CreateButton(TabNode tab) => new(tab, _border, _context);
 
     /// <summary>Stops following the border; the bar is not used again.</summary>
     internal void Release()
@@ -149,7 +175,7 @@ internal class FlexBorderBar : Control, IVisualTreeHost, IPaneContentOwner
             }
         }
 
-        var buttons = new List<FlexBorderButton>(_border.Children.Count);
+        var buttons = new List<DockEdgeTabButton>(_border.Children.Count);
         foreach (var child in _border.Children)
         {
             var tab = (TabNode)child;
@@ -181,9 +207,10 @@ internal class FlexBorderBar : Control, IVisualTreeHost, IPaneContentOwner
     /// <summary>Re-syncs the button highlights and re-lays out (the panel size may have changed) on selection.</summary>
     internal virtual void SyncSelection()
     {
+        SetValue(IsExpandedPropertyKey, Expanded);
         foreach (var button in _buttons)
         {
-            button.InvalidateVisualState();
+            button.RefreshState();
         }
         InvalidateMeasure();
     }
@@ -200,7 +227,7 @@ internal class FlexBorderBar : Control, IVisualTreeHost, IPaneContentOwner
 
     // Live border resize: the size changes as the splitter moves (each change re-lays out the layout, which re-carves
     // this border's footprint) and is committed once, when the drag ends.
-    protected void OnSplitterDragging(MouseEventArgs e)
+    private protected void OnSplitterDragging(MouseEventArgs e)
     {
         if (FindVisualRoot() is not UIElement root)
         {
@@ -214,7 +241,7 @@ internal class FlexBorderBar : Control, IVisualTreeHost, IPaneContentOwner
     private void OnSplitterDragCompleted() =>
         _border.Model.DoAction(DockAction.AdjustBorderSplit(_border.GetId(), _border.GetSize()));
 
-    protected FlexLayoutView? FindLayoutView()
+    private protected FlexLayoutView? FindLayoutView()
     {
         Element? node = Parent;
         while (node is not null)
@@ -232,8 +259,12 @@ internal class FlexBorderBar : Control, IVisualTreeHost, IPaneContentOwner
     // its caption to the visual-tree walk. The walk is the drawing order: buttons first, the splitter over them.
     bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor) => VisitChildrenCore(visitor);
 
-    protected virtual bool VisitChildrenCore(Func<Element, bool> visitor)
+    private protected virtual bool VisitChildrenCore(Func<Element, bool> visitor)
     {
+        if (!visitor(_strip))
+        {
+            return false;
+        }
         foreach (var button in _buttons)
         {
             if (!visitor(button))
@@ -247,7 +278,8 @@ internal class FlexBorderBar : Control, IVisualTreeHost, IPaneContentOwner
     protected override Size MeasureContent(Size availableSize)
     {
         // Buttons are measured with the strip they are arranged in.
-        var strip = Horizontal ? new Size(availableSize.Width, BarThickness) : new Size(BarThickness, availableSize.Height);
+        double barThickness = BarThickness;
+        var strip = Horizontal ? new Size(availableSize.Width, barThickness) : new Size(barThickness, availableSize.Height);
         foreach (var button in _buttons)
         {
             button.Measure(strip);
@@ -262,36 +294,39 @@ internal class FlexBorderBar : Control, IVisualTreeHost, IPaneContentOwner
     {
         double panel = PanelSize;
         double splitter = SplitterSize;
+        double barThickness = BarThickness;
         Rect barRect;
         Rect panelRect;
         Rect splitterRect;
         switch (_border.Location)
         {
             case DockLocation.Top:
-                barRect = new Rect(bounds.X, bounds.Y, bounds.Width, BarThickness);
-                panelRect = new Rect(bounds.X, bounds.Y + BarThickness, bounds.Width, panel);
-                splitterRect = new Rect(bounds.X, bounds.Y + BarThickness + panel, bounds.Width, splitter);
+                barRect = new Rect(bounds.X, bounds.Y, bounds.Width, barThickness);
+                panelRect = new Rect(bounds.X, bounds.Y + barThickness, bounds.Width, panel);
+                splitterRect = new Rect(bounds.X, bounds.Y + barThickness + panel, bounds.Width, splitter);
                 break;
             case DockLocation.Bottom:
-                barRect = new Rect(bounds.X, bounds.Bottom - BarThickness, bounds.Width, BarThickness);
-                panelRect = new Rect(bounds.X, bounds.Bottom - BarThickness - panel, bounds.Width, panel);
-                splitterRect = new Rect(bounds.X, bounds.Bottom - BarThickness - panel - splitter, bounds.Width, splitter);
+                barRect = new Rect(bounds.X, bounds.Bottom - barThickness, bounds.Width, barThickness);
+                panelRect = new Rect(bounds.X, bounds.Bottom - barThickness - panel, bounds.Width, panel);
+                splitterRect = new Rect(bounds.X, bounds.Bottom - barThickness - panel - splitter, bounds.Width, splitter);
                 break;
             case DockLocation.Left:
-                barRect = new Rect(bounds.X, bounds.Y, BarThickness, bounds.Height);
-                panelRect = new Rect(bounds.X + BarThickness, bounds.Y, panel, bounds.Height);
-                splitterRect = new Rect(bounds.X + BarThickness + panel, bounds.Y, splitter, bounds.Height);
+                barRect = new Rect(bounds.X, bounds.Y, barThickness, bounds.Height);
+                panelRect = new Rect(bounds.X + barThickness, bounds.Y, panel, bounds.Height);
+                splitterRect = new Rect(bounds.X + barThickness + panel, bounds.Y, splitter, bounds.Height);
                 break;
             case DockLocation.Right:
-                barRect = new Rect(bounds.Right - BarThickness, bounds.Y, BarThickness, bounds.Height);
-                panelRect = new Rect(bounds.Right - BarThickness - panel, bounds.Y, panel, bounds.Height);
-                splitterRect = new Rect(bounds.Right - BarThickness - panel - splitter, bounds.Y, splitter, bounds.Height);
+                barRect = new Rect(bounds.Right - barThickness, bounds.Y, barThickness, bounds.Height);
+                panelRect = new Rect(bounds.Right - barThickness - panel, bounds.Y, panel, bounds.Height);
+                splitterRect = new Rect(bounds.Right - barThickness - panel - splitter, bounds.Y, splitter, bounds.Height);
                 break;
             default:
                 throw new ArgumentException();
         }
 
         _border.SetTabHeaderRect(barRect);
+        _strip.Place(barRect);
+        double spacing = _strip.Spacing;
         _border.SetContentRect(panelRect);
 
         if (Horizontal)
@@ -303,7 +338,7 @@ internal class FlexBorderBar : Control, IVisualTreeHost, IPaneContentOwner
                 var buttonRect = new Rect(offset, barRect.Y, width, barRect.Height);
                 button.Arrange(buttonRect);
                 button.Tab.TabRect = buttonRect; // drop-target insertion math reads each tab's TabRect
-                offset += width + ButtonSpacing;
+                offset += width + spacing;
             }
         }
         else
@@ -315,7 +350,7 @@ internal class FlexBorderBar : Control, IVisualTreeHost, IPaneContentOwner
                 var buttonRect = new Rect(barRect.X, offset, barRect.Width, height);
                 button.Arrange(buttonRect);
                 button.Tab.TabRect = buttonRect;
-                offset += height + ButtonSpacing;
+                offset += height + spacing;
             }
         }
 
@@ -333,16 +368,16 @@ internal class FlexBorderBar : Control, IVisualTreeHost, IPaneContentOwner
     }
 
     /// <summary>Works out the size the revealed content gets, the one <see cref="ArrangePanel"/> places it in.</summary>
-    protected virtual void MeasurePanel(Size panelSize)
+    private protected virtual void MeasurePanel(Size panelSize)
     {
-        double border = Theme.Metrics.ControlBorderThickness;
+        double border = BorderThickness;
         ContentSize = new Size(Math.Max(0, panelSize.Width - 2 * border), Math.Max(0, panelSize.Height - 2 * border));
     }
 
     /// <summary>Works out where the revealed content goes: inside the panel's frame border.</summary>
-    protected virtual void ArrangePanel(Rect panelRect)
+    private protected virtual void ArrangePanel(Rect panelRect)
     {
-        ContentArea = DockPixels.Inside(GetSnappedBorderBounds(panelRect), Theme.Metrics.ControlBorderThickness, GetDpi() / 96.0);
+        ContentArea = DockPixels.Inside(GetSnappedBorderBounds(panelRect), BorderThickness, GetDpi() / 96.0);
     }
 
     protected override UIElement? OnHitTest(Point point)
@@ -367,15 +402,14 @@ internal class FlexBorderBar : Control, IVisualTreeHost, IPaneContentOwner
 
     protected override void OnRender(IGraphicsContext context)
     {
-        context.FillRectangle(_border.TabHeaderRect, Theme.Palette.ContainerBackground);
-
         if (Expanded)
         {
             var panelRect = _border.ContentRect;
             if (panelRect.Width > 0 && panelRect.Height > 0)
             {
-                double r = Theme.Metrics.ControlCornerRadius;
-                double t = Theme.Metrics.ControlBorderThickness;
+                double r = CornerRadius;
+                double t = BorderThickness;
+                var background = GetValue(BackgroundProperty);
                 // Fully closed border on all sides; only the rounding differs by direction (round the centre-facing
                 // corners, square on the bar side).
                 var corner = _border.Location switch
@@ -385,11 +419,9 @@ internal class FlexBorderBar : Control, IVisualTreeHost, IPaneContentOwner
                     DockLocation.Left => new CornerRadius(0, r, r, 0),   // centre right -> round right
                     _ => new CornerRadius(r, 0, 0, r),                   // Right: centre left -> round left
                 };
-                // Pixel-snap the frame so the 1px border stays crisp; ContainerBackground matches the selected button.
                 var snapped = GetSnappedBorderBounds(panelRect);
-                DrawBackgroundAndBorder(context, snapped,
-                    Theme.Palette.ContainerBackground, Theme.Palette.ControlBorder, new Thickness(t), corner);
-                PierceSelectedTab(context, snapped, Theme.Palette.ContainerBackground);
+                DrawBackgroundAndBorder(context, snapped, background, GetValue(BorderBrushProperty), new Thickness(t), corner);
+                PierceSelectedTab(context, snapped, background);
             }
         }
     }

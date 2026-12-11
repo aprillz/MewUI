@@ -32,17 +32,23 @@ internal sealed class FlexViewContext
     private readonly Dictionary<TabNode, UIElement?> _headers = new();
     private readonly Func<TabNode, UIElement?>? _header;
     private readonly Action<TabNode>? _requestClose;
+    private readonly Func<TabNode, DockPane>? _pane;
+    private readonly Func<TabSetNode, DockGroup>? _group;
 
     public FlexViewContext(
         Func<TabNode, PaneHost?> host,
         Func<TabNode, UIElement?>? header = null,
-        Func<BorderNode, FlexViewContext, FlexBorderBar>? borderView = null,
+        Func<BorderNode, FlexViewContext, DockEdgeBar>? borderView = null,
         Func<TabSetNode, UIElement?>? toolHeader = null,
         Action<TabNode, ContextMenu, CommandScope>? configureTabMenu = null,
         Action<TabSetNode, ContextMenu, CommandScope>? configureGroupMenu = null,
-        Action<TabNode>? requestClose = null)
+        Action<TabNode>? requestClose = null,
+        Func<TabNode, DockPane>? pane = null,
+        Func<TabSetNode, DockGroup>? group = null)
     {
         Host = host;
+        _pane = pane;
+        _group = group;
         _requestClose = requestClose;
         _header = header;
         BorderView = borderView;
@@ -54,13 +60,21 @@ internal sealed class FlexViewContext
     /// <summary>The host holding a tab's content for the tab's whole life.</summary>
     public Func<TabNode, PaneHost?> Host { get; }
 
-    public Func<BorderNode, FlexViewContext, FlexBorderBar>? BorderView { get; }
+    public Func<BorderNode, FlexViewContext, DockEdgeBar>? BorderView { get; }
 
     public Func<TabSetNode, UIElement?>? ToolHeader { get; }
 
     public Action<TabNode, ContextMenu, CommandScope>? ConfigureTabMenu { get; }
 
     public Action<TabSetNode, ContextMenu, CommandScope>? ConfigureGroupMenu { get; }
+
+    /// <summary>The public handle of a tab's pane.</summary>
+    public DockPane PaneFor(TabNode tab) =>
+        _pane is null ? throw new InvalidOperationException("The layout has no docking manager.") : _pane(tab);
+
+    /// <summary>The public handle of a tab set's group.</summary>
+    public DockGroup GroupFor(TabSetNode tabSet) =>
+        _group is null ? throw new InvalidOperationException("The layout has no docking manager.") : _group(tabSet);
 
     /// <summary>Closes a tab the way the user asked from the dock's controls: the host may keep it open.</summary>
     public void Close(TabNode tab)

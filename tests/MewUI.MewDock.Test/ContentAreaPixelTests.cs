@@ -57,7 +57,7 @@ public sealed class ContentAreaPixelTests
         SetDpi.Invoke(window, [dpi]);
         window.PerformLayout();
 
-        var view = Descendants(manager).OfType<FlexTabSetView>().First(candidate => ((IPaneContentOwner)candidate).ContentArea.Width > 0);
+        var view = Descendants(manager).OfType<DockGroupView>().First(candidate => ((IPaneContentOwner)candidate).ContentArea.Width > 0);
 
         AssertOnWholePixels(((IPaneContentOwner)view).ContentArea, dpi / 96.0);
     }

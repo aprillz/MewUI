@@ -9,17 +9,17 @@ namespace Aprillz.MewUI.MewDock.Extended;
 /// drag sources (clicking just reveals/toggles), and keep the closed rounded chrome while expanded because the
 /// reveal is a floating overlay that does not connect to the strip.
 /// </summary>
-internal sealed class ExtendedBorderButton : FlexBorderButton
+internal sealed class ExtendedBorderButton : DockEdgeTabButton
 {
     public ExtendedBorderButton(TabNode tab, BorderNode border, FlexViewContext context)
         : base(tab, border, context)
     {
     }
 
-    protected override bool ShowsCloseButton => false;
+    private protected override bool HasCloseButton => false;
 
-    protected override bool IsTabDragSource => false;
+    private protected override bool IsTabDragSource => false;
 
-    protected override (CornerRadius Corner, Thickness Thickness) ButtonChrome() =>
+    private protected override (CornerRadius Corner, Thickness Thickness) ButtonChrome() =>
         (new CornerRadius(CornerRadius), new Thickness(BorderThickness));
 }

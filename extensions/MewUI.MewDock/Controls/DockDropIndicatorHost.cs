@@ -1,21 +1,21 @@
 using Aprillz.MewUI.Animation;
 using Aprillz.MewUI.Controls;
-using Aprillz.MewUI.Rendering;
 
 namespace Aprillz.MewUI.MewDock.Controls;
 
 /// <summary>
-/// A semi-transparent accent highlight shown over the candidate drop zone during a drag (port of the golden
-/// MewDock DropTargetIndicator). Lives in the window's <see cref="OverlayLayer"/>, hit-test invisible; the rect
-/// is in window coordinates (<see cref="Model.DropInfo.Rect"/>). Fades in/out and morphs its bounds when the
-/// zone changes, ticked off <see cref="AnimationClock"/> with the render loop.
+/// Places the <see cref="DockDropIndicator"/> over the candidate drop zone during a drag. Lives in the window's
+/// <see cref="OverlayLayer"/>, hit-test invisible; the zone is in window coordinates
+/// (<see cref="Model.DropInfo.Rect"/>). Fades the indicator in and out and moves it when the zone changes, ticked
+/// off <see cref="AnimationClock"/> with the render loop.
 /// </summary>
-internal sealed class FlexDropTargetIndicator : FrameworkElement
+internal sealed class DockDropIndicatorHost : FrameworkElement, IVisualTreeHost
 {
     private static readonly TimeSpan MorphDuration = TimeSpan.FromMilliseconds(120);
     private static readonly TimeSpan FadeDuration = TimeSpan.FromMilliseconds(120);
 
     private readonly OverlayLayer _overlayLayer;
+    private readonly DockDropIndicator _indicator = new() { Opacity = 0 };
 
     private Rect _targetRect;
     private Rect _currentRect;
@@ -31,10 +31,11 @@ internal sealed class FlexDropTargetIndicator : FrameworkElement
     private bool _hasShown;
     private bool _dismissing;
 
-    public FlexDropTargetIndicator(OverlayLayer overlayLayer)
+    public DockDropIndicatorHost(OverlayLayer overlayLayer)
     {
         _overlayLayer = overlayLayer;
         IsHitTestVisible = false;
+        AttachChild(_indicator);
 
         _morphClock = new AnimationClock(MorphDuration, Easing.EaseOutCubic) { TickCallback = OnMorphTick };
         _fadeClock = new AnimationClock(FadeDuration, Easing.EaseOutQuad)
@@ -64,8 +65,7 @@ internal sealed class FlexDropTargetIndicator : FrameworkElement
             _hasShown = true;
             _morphClock.Stop();
             _targetRect = rect;
-            _currentRect = rect;
-            InvalidateVisual();
+            MoveTo(rect);
             return;
         }
 
@@ -99,35 +99,33 @@ internal sealed class FlexDropTargetIndicator : FrameworkElement
         FadeTo(0.0);
     }
 
-    protected override Size MeasureOverride(Size availableSize) => Size.Empty;
+    bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor) => visitor(_indicator);
 
-    protected override Size ArrangeOverride(Size finalSize) => finalSize;
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        _indicator.Measure(_currentRect.Size);
+        return Size.Empty;
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        _indicator.Place(_currentRect);
+        return finalSize;
+    }
 
     protected override UIElement? OnHitTest(Point point) => null;
 
-    protected override void OnRender(IGraphicsContext context)
+    private void MoveTo(Rect rect)
     {
-        if (_opacity <= 0 || _currentRect.Width <= 0 || _currentRect.Height <= 0)
-        {
-            return;
-        }
+        _currentRect = rect;
+        InvalidateMeasure();
+        InvalidateArrange();
+    }
 
-        var accent = Theme.Palette.Accent;
-        var fill = accent.WithAlpha(80);
-
-        if (_opacity < 1.0)
-        {
-            context.Save();
-            context.GlobalAlpha *= (float)_opacity;
-            context.FillRectangle(_currentRect, fill);
-            context.DrawRectangle(_currentRect, accent, 2);
-            context.Restore();
-        }
-        else
-        {
-            context.FillRectangle(_currentRect, fill);
-            context.DrawRectangle(_currentRect, accent, 2);
-        }
+    private void SetOpacity(double opacity)
+    {
+        _opacity = opacity;
+        _indicator.Opacity = opacity;
     }
 
     protected override void OnVisualRootChanged(Element? oldRoot, Element? newRoot)
@@ -147,16 +145,11 @@ internal sealed class FlexDropTargetIndicator : FrameworkElement
         _fadeClock.Start();
     }
 
-    private void OnFadeTick(double progress)
-    {
-        _opacity = _fadeFrom + (_fadeTo - _fadeFrom) * progress;
-        InvalidateVisual();
-    }
+    private void OnFadeTick(double progress) => SetOpacity(_fadeFrom + (_fadeTo - _fadeFrom) * progress);
 
     private void OnFadeCompleted()
     {
-        _opacity = _fadeTo;
-        InvalidateVisual();
+        SetOpacity(_fadeTo);
         if (_dismissing && _opacity <= 0)
         {
             _overlayLayer.Remove(this);
@@ -165,11 +158,10 @@ internal sealed class FlexDropTargetIndicator : FrameworkElement
 
     private void OnMorphTick(double progress)
     {
-        _currentRect = new Rect(
+        MoveTo(new Rect(
             _morphStartRect.X + (_targetRect.X - _morphStartRect.X) * progress,
             _morphStartRect.Y + (_targetRect.Y - _morphStartRect.Y) * progress,
             _morphStartRect.Width + (_targetRect.Width - _morphStartRect.Width) * progress,
-            _morphStartRect.Height + (_targetRect.Height - _morphStartRect.Height) * progress);
-        InvalidateVisual();
+            _morphStartRect.Height + (_targetRect.Height - _morphStartRect.Height) * progress));
     }
 }

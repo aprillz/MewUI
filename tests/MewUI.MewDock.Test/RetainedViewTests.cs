@@ -116,7 +116,7 @@ public sealed class RetainedViewTests
         var window = DockWindow.Create(manager);
         var left = TabSetView(manager, "left");
         var right = TabSetView(manager, "right");
-        var leftButton = Descendants(left).OfType<FlexTabButton>().Single();
+        var leftButton = Descendants(left).OfType<DockTabButton>().Single();
 
         Pane(manager, "C").Title = "C renamed";
         manager.AddToolPane("Tool", new TextBlock { Text = "tool" });
@@ -125,7 +125,7 @@ public sealed class RetainedViewTests
 
         Assert.AreSame(left, TabSetView(manager, "left"), "the untouched group keeps its view");
         Assert.AreSame(right, TabSetView(manager, "right"), "the group that changed keeps its view");
-        Assert.AreSame(leftButton, Descendants(left).OfType<FlexTabButton>().Single(), "the untouched tab keeps its button");
+        Assert.AreSame(leftButton, Descendants(left).OfType<DockTabButton>().Single(), "the untouched tab keeps its button");
 
         // The host header was made once, when the tab was "C"; this factory does not follow renames.
         var header = HeaderOf(manager, "C");
@@ -185,11 +185,11 @@ public sealed class RetainedViewTests
         protected override void OnRender(IGraphicsContext context) => RenderCount++;
     }
 
-    private static FlexTabSetView TabSetView(DockingManager manager, string id) =>
-        Descendants(manager).OfType<FlexTabSetView>().Single(view => view.Node.GetId() == id);
+    private static DockGroupView TabSetView(DockingManager manager, string id) =>
+        Descendants(manager).OfType<DockGroupView>().Single(view => view.Node.GetId() == id);
 
     private static UIElement HeaderOf(DockingManager manager, string title) =>
-        Descendants(manager).OfType<FlexTabButton>()
+        Descendants(manager).OfType<DockTabButton>()
             .SelectMany(button => Descendants(button).OfType<TextBlock>())
             .First(text => text.Text == title);
 

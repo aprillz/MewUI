@@ -45,7 +45,7 @@ public sealed class PaneViewTests
         var headers = new List<CountingHeader>();
         var manager = new DockingManager { HeaderFactory = _ => Track(headers, new CountingHeader()) };
         manager.LoadLayout(DockedTools(Tool("Explorer")));
-        var button = Descendants(manager).OfType<FlexTabButton>().First(candidate => IsHeaderOf(candidate, headers));
+        var button = Descendants(manager).OfType<DockTabButton>().First(candidate => IsHeaderOf(candidate, headers));
 
         RenderAlone(button);
 
@@ -58,7 +58,7 @@ public sealed class PaneViewTests
         var headers = new List<CountingHeader>();
         var manager = new DockingManager { HeaderFactory = _ => Track(headers, new CountingHeader()) };
         manager.LoadLayout(AutoHiddenTools(Tool("Explorer")));
-        var button = Descendants(manager).OfType<FlexBorderButton>().First();
+        var button = Descendants(manager).OfType<DockEdgeTabButton>().First();
 
         RenderAlone(button);
 

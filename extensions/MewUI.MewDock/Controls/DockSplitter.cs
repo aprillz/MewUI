@@ -4,37 +4,50 @@ using Aprillz.MewUI.Rendering;
 namespace Aprillz.MewUI.MewDock.Controls;
 
 /// <summary>
-/// A draggable bar between two adjacent row children. Owns cursor + mouse capture + drag state and exposes the
-/// drag as events so <see cref="FlexRowView"/> applies the weight resize (the split math lives in
-/// <see cref="Model.RowNode"/>). Colours come from the themed <see cref="DockStyles"/>: transparent at rest with
-/// a tinted grip, accent on hover/drag (reported as the Pressed visual state).
+/// The draggable bar between two neighbors of the dock layout, and at the inner edge of a docked or revealed
+/// panel. It reports <see cref="VisualStateFlags.Pressed"/> while it is dragged.
 /// </summary>
-internal sealed class FlexSplitter : Control
+public sealed class DockSplitter : Control
 {
-    public event Action<MouseEventArgs>? SplitterDragStarted;
-    public event Action<MouseEventArgs>? SplitterDragging;
-    public event Action? SplitterDragCompleted;
+    static DockSplitter() { }
+
+    private static readonly bool _defaultStyleRegistered =
+        DefaultStyles.Register<DockSplitter>(DockStyles.CreateSplitterStyle);
+
+    private static readonly MewPropertyKey<Orientation> OrientationPropertyKey =
+        MewProperty<Orientation>.RegisterReadOnly<DockSplitter>(nameof(Orientation), Orientation.Vertical, MewPropertyOptions.AffectsRender);
+
+    /// <summary>Identifies <see cref="Orientation"/>, for a style condition.</summary>
+    public static readonly MewProperty<Orientation> OrientationProperty = OrientationPropertyKey.Property;
+
+    internal event Action<MouseEventArgs>? SplitterDragStarted;
+    internal event Action<MouseEventArgs>? SplitterDragging;
+    internal event Action? SplitterDragCompleted;
 
     private bool _isDragging;
     private readonly bool _isColumnAxis;
 
-    public FlexSplitter()
+    internal DockSplitter()
     {
         Cursor = CursorType.SizeWE;
     }
 
+    /// <summary>Gets the direction the bar runs in: vertical between side-by-side neighbors, horizontal between stacked ones.</summary>
+    public Orientation Orientation => GetValue(OrientationProperty);
+
     /// <summary>Whether the children the bar sits between are stacked top to bottom, so it drags vertically.</summary>
-    public bool IsColumnAxis
+    internal bool IsColumnAxis
     {
         get => _isColumnAxis;
         init
         {
             _isColumnAxis = value;
             Cursor = value ? CursorType.SizeNS : CursorType.SizeWE;
+            SetValue(OrientationPropertyKey, value ? Orientation.Horizontal : Orientation.Vertical);
         }
     }
 
-    public double BarThickness { get; init; }
+    internal double BarThickness { get; init; }
 
     // Report Pressed while dragging so the style's Pressed trigger highlights the bar.
     protected override VisualState ComputeVisualState()
@@ -100,6 +113,11 @@ internal sealed class FlexSplitter : Control
 
     protected override void OnRender(IGraphicsContext context)
     {
+        if (IsTemplateApplied)
+        {
+            return;
+        }
+
         var bounds = Bounds;
         var background = GetValue(BackgroundProperty);
         var lineColor = GetValue(BorderBrushProperty);

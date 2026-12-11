@@ -8,47 +8,62 @@ using DockModel = Aprillz.MewUI.MewDock.Model.Model;
 namespace Aprillz.MewUI.MewDock.Controls;
 
 /// <summary>
-/// Renders a <see cref="TabSetNode"/> as a tab pane: a tab-button strip on top (with a maximize control and an
-/// overflow dropdown) and a framed body below, where the <see cref="PaneLayer"/> shows the selected tab's content. It
-/// follows the tabset's tabs, selection and names in place, and sets the node's rects (Rect / TabStripRect /
-/// ContentRect, plus each tab's TabRect) for drop hit-testing.
+/// The frame of a dock group: a <see cref="DockTabStrip"/> of <see cref="DockTabButton"/>s along one side and the
+/// shown pane inside the frame, under a <see cref="DockCaption"/> for a tool group. Its background and border draw
+/// the frame. It reports <see cref="VisualStateFlags.Active"/> while it is the active group.
 /// </summary>
-internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPaneContentOwner
+public sealed class DockGroupView : Control, IVisualTreeHost, INodeView, IPaneContentOwner
 {
-    private const double MinHeaderHeight = 26;
-    private const double TabSpacing = 2;
+    static DockGroupView() { }
+
+    private static readonly bool _defaultStyleRegistered =
+        DefaultStyles.Register<DockGroupView>(DockStyles.CreateGroupViewStyle);
+
+    /// <summary>Identifies <see cref="JoinsSelectedTab"/>.</summary>
+    public static readonly MewProperty<bool> JoinsSelectedTabProperty =
+        MewProperty<bool>.Register<DockGroupView>(nameof(JoinsSelectedTab), true, MewPropertyOptions.AffectsRender);
+
+    private static readonly MewPropertyKey<bool> IsDocumentPropertyKey =
+        MewProperty<bool>.RegisterReadOnly<DockGroupView>(nameof(IsDocument), false, MewPropertyOptions.AffectsRender);
+
+    /// <summary>Identifies <see cref="IsDocument"/>, for a style condition.</summary>
+    public static readonly MewProperty<bool> IsDocumentProperty = IsDocumentPropertyKey.Property;
+
+    // The gap between a button at the end of the strip and what is beside it.
+    private const double END_BUTTON_GAP = 2;
 
     private readonly TabSetNode _tabSet;
     private readonly DockModel _model;
     private readonly FlexViewContext _context;
-    private readonly List<FlexTabButton> _tabs = new();
+    private readonly List<DockTabButton> _tabs = new();
     private readonly HashSet<TabNode> _observedTabs = new();
-    private readonly Button _overflowButton;
-    private readonly HashSet<FlexTabButton> _hiddenTabs = new();
-    private Button? _maximizeButton;
+    private readonly DockTabStrip _strip = new();
+    private readonly DockGlyphButton _overflowButton;
+    private readonly HashSet<DockTabButton> _hiddenTabs = new();
+    private DockGlyphButton? _maximizeButton;
     private UIElement? _toolCaption;
     private bool _overflowActive;
-    private double _headerHeight = MinHeaderHeight;
+    private double _headerHeight;
     private Size _contentSize;
     private Rect _contentArea = Rect.Empty;
     private bool _released;
 
-    public FlexTabSetView(TabSetNode tabSet, FlexViewContext context)
+    internal DockGroupView(TabSetNode tabSet, FlexViewContext context)
     {
         _tabSet = tabSet;
         _model = tabSet.Model;
         _context = context;
         tabSet.View = this;
+        AttachChild(_strip);
 
         // The overflow dropdown: shown only when the tabs do not all fit; clicking it pops a menu of the hidden
         // tabs. Created once and kept; hidden by arranging it to an empty rect (not IsVisible, which thrashes layout).
-        _overflowButton = new Button
+        // The view places the button itself and hides it with an empty slot, which only a stretched element follows.
+        _overflowButton = new DockGlyphButton
         {
-            Content = new GlyphElement { Kind = GlyphKind.ChevronDown },
-            StyleName = BuiltInStyles.FlatButton,
-            Padding = new Thickness(0),
-            MinWidth = 18,
-            MinHeight = 18,
+            Kind = DockGlyphKind.Overflow,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
         };
         _overflowButton.Click += ShowOverflowMenu;
         _overflowButton.ToolTip = new TextBlock().BindText(MewUIDockString.ToolTipHiddenTabs);
@@ -68,13 +83,33 @@ internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPan
         SyncTabs();
     }
 
-    public Node Node => _tabSet;
+    /// <summary>
+    /// Gets or sets whether the frame opens under the selected tab so the two read as one shape. Set false for
+    /// tabs that stand apart from the frame.
+    /// </summary>
+    public bool JoinsSelectedTab
+    {
+        get => GetValue(JoinsSelectedTabProperty);
+        set => SetValue(JoinsSelectedTabProperty, value);
+    }
+
+    /// <summary>Gets whether the group holds documents rather than tools.</summary>
+    public bool IsDocument => GetValue(IsDocumentProperty);
+
+    /// <summary>Gets the group the frame shows.</summary>
+    public DockGroup Group => _context.GroupFor(_tabSet);
+
+    Node INodeView.Node => _tabSet;
+
+    internal Node Node => _tabSet;
 
     Size IPaneContentOwner.ContentSize => _contentSize;
 
     Rect IPaneContentOwner.ContentArea => _contentArea;
 
-    public void Release()
+    void INodeView.Release() => Release();
+
+    internal void Release()
     {
         if (_released)
         {
@@ -143,6 +178,7 @@ internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPan
     private void OnFocusChanged()
     {
         InvalidateVisualState();
+        _strip.SetActive(ReferenceEquals(_model.FocusedTabSet, _tabSet));
         foreach (var tab in _tabs)
         {
             tab.InvalidateVisualState();
@@ -182,7 +218,7 @@ internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPan
             }
         }
 
-        var buttons = new List<FlexTabButton>(_tabSet.Children.Count);
+        var buttons = new List<DockTabButton>(_tabSet.Children.Count);
         foreach (var child in _tabSet.Children)
         {
             var tab = (TabNode)child;
@@ -193,7 +229,7 @@ internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPan
             var button = _tabs.Find(candidate => ReferenceEquals(candidate.Tab, tab));
             if (button is null)
             {
-                button = new FlexTabButton(tab, _tabSet, _context);
+                button = new DockTabButton(tab, _tabSet, _context);
                 AttachChild(button);
             }
             buttons.Add(button);
@@ -217,6 +253,10 @@ internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPan
     /// <summary>Creates the chrome that depends on whether the group holds documents or tools, which the first tab decides.</summary>
     private void EnsureChrome()
     {
+        SetValue(IsDocumentPropertyKey, _tabSet.IsDocument);
+        _strip.IsDocument = _tabSet.IsDocument;
+        _strip.Edge = _tabSet.IsDocument ? DockEdge.Top : DockEdge.Bottom;
+
         if (!_tabSet.IsDocument && _toolCaption is null && _context.ToolHeader?.Invoke(_tabSet) is UIElement caption)
         {
             // A pane tabset wears a caption bar (title + pin/close/menu) above its content; the Extended layer supplies it.
@@ -232,14 +272,11 @@ internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPan
         bool wantsMaximize = _tabSet.IsEnableMaximize && _tabSet.IsDocument;
         if (wantsMaximize && _maximizeButton is null)
         {
-            // The maximize/restore control is a real flat button (captures its own click, so pressing it never
-            // starts the header drag). Pane tabsets have no maximize button.
-            _maximizeButton = new Button
+            // The button takes its own click, so pressing it never starts the strip drag.
+            _maximizeButton = new DockGlyphButton
             {
-                StyleName = BuiltInStyles.FlatButton,
-                Padding = new Thickness(0),
-                MinWidth = 18,
-                MinHeight = 18,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch,
             };
             _maximizeButton.Click += () => _model.DoAction(DockAction.MaximizeToggle(_tabSet.GetId(), _tabSet.LayoutId));
             AttachChild(_maximizeButton);
@@ -259,7 +296,7 @@ internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPan
             return;
         }
         bool maximized = _tabSet.IsMaximized;
-        _maximizeButton.Content = new GlyphElement { Kind = maximized ? GlyphKind.WindowRestore : GlyphKind.WindowMaximize };
+        _maximizeButton.Kind = maximized ? DockGlyphKind.Restore : DockGlyphKind.Maximize;
         _maximizeButton.ToolTip = new TextBlock().BindText(maximized ? MewUIDockString.ToolTipRestore : MewUIDockString.ToolTipMaximize);
     }
 
@@ -290,7 +327,7 @@ internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPan
         e.Preview = new DragPreviewContent
         {
             Scope = DragPreviewScope.CrossWindow,
-            Element = FlexDragChip.BuildGroup(selected.Name ?? MewUIDockString.TitleUnnamedTab.Value, _tabSet.Children.Count),
+            Element = DockDragPreview.BuildGroup(selected.Name ?? MewUIDockString.TitleUnnamedTab.Value, _tabSet.Children.Count),
             MaxWidth = 240,
             Hotspot = new Point(14, 12),
             Opacity = 0.9,
@@ -376,16 +413,15 @@ internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPan
         }
     }
 
-    // Report Focused when this tabset is the active one, so the themed frame highlights toward the accent.
     protected override VisualState ComputeVisualState()
     {
         var state = base.ComputeVisualState();
         var flags = state.Flags & ~VisualStateFlags.Focused;
         if (ReferenceEquals(_model.FocusedTabSet, _tabSet))
         {
-            flags |= VisualStateFlags.Focused;
+            flags |= VisualStateFlags.Active;
         }
-        return new VisualState { Flags = flags };
+        return state with { Flags = flags };
     }
 
     // The tab whose content + highlight the view shows. Normally the model's selected tab, but while that tab is
@@ -415,15 +451,19 @@ internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPan
         (_toolCaption as IToolHeader)?.Refresh();
         foreach (var tab in _tabs)
         {
-            tab.InvalidateVisualState();
+            tab.RefreshState();
         }
         InvalidateVisualState();
         InvalidateArrange(); // the active tab is always kept visible, which can change the overflow set
     }
 
-    // Drawing order: caption, tab buttons, then the right-aligned controls over the strip.
+    // Drawing order: strip, caption, tab buttons, then the right-aligned controls over the strip.
     bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor)
     {
+        if (!visitor(_strip))
+        {
+            return false;
+        }
         if (_toolCaption is not null && !visitor(_toolCaption))
         {
             return false;
@@ -445,9 +485,10 @@ internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPan
     protected override Size MeasureContent(Size availableSize)
     {
         double headerHeight = 0;
+        double stripThickness = _strip.MeasureThickness(horizontal: true);
         if (ShowTabStrip)
         {
-            headerHeight = MinHeaderHeight;
+            headerHeight = stripThickness;
             foreach (var tab in _tabs)
             {
                 tab.Measure(new Size(double.PositiveInfinity, availableSize.Height));
@@ -477,10 +518,13 @@ internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPan
         double headerY = HeaderAtBottom ? bounds.Bottom - _headerHeight : bounds.Y;
         _tabSet.SetTabStripRect(new Rect(bounds.X, headerY, bounds.Width, _headerHeight));
 
+        _strip.Place(ShowTabStrip ? StripBand(bounds, headerY) : Rect.Empty);
+
         if (ShowTabStrip)
         {
-            double rightControlsWidth = _maximizeButton?.DesiredSize.Width + 2 ?? 0;
-            var visible = ResolveVisibleTabs(bounds.Width - rightControlsWidth);
+            double rightControlsWidth = _maximizeButton?.DesiredSize.Width + END_BUTTON_GAP ?? 0;
+            double spacing = _strip.Spacing;
+            var visible = ResolveVisibleTabs(bounds.Width - rightControlsWidth, spacing);
 
             double offset = bounds.X;
             foreach (var tab in visible)
@@ -489,7 +533,7 @@ internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPan
                 var tabRect = new Rect(offset, headerY, width, _headerHeight);
                 tab.Arrange(tabRect);
                 tab.Tab.TabRect = tabRect;
-                offset += width + TabSpacing;
+                offset += width + spacing;
             }
             // A tab left out of the strip has no place in it: not where it was, for drawing, hit tests or drops.
             foreach (var hidden in _hiddenTabs)
@@ -504,14 +548,14 @@ internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPan
             {
                 double width = _maximizeButton.DesiredSize.Width;
                 double height = _maximizeButton.DesiredSize.Height;
-                _maximizeButton.Arrange(new Rect(rightEdge - width - 2, headerY + (_headerHeight - height) / 2, width, height));
-                rightEdge -= width + 2;
+                _maximizeButton.Arrange(new Rect(rightEdge - width - END_BUTTON_GAP, headerY + (_headerHeight - height) / 2, width, height));
+                rightEdge -= width + END_BUTTON_GAP;
             }
             if (_overflowActive)
             {
                 double width = _overflowButton.DesiredSize.Width;
                 double height = _overflowButton.DesiredSize.Height;
-                _overflowButton.Arrange(new Rect(rightEdge - width - 2, headerY + (_headerHeight - height) / 2, width, height));
+                _overflowButton.Arrange(new Rect(rightEdge - width - END_BUTTON_GAP, headerY + (_headerHeight - height) / 2, width, height));
             }
             else
             {
@@ -557,13 +601,13 @@ internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPan
 
     // Computes which tabs fit in availableForTabs; the leading run is shown and the active tab is always kept
     // visible. Populates _hiddenTabs / _overflowActive for the arrange and hit-test code (port of golden-layout).
-    private List<FlexTabButton> ResolveVisibleTabs(double availableForTabs)
+    private List<DockTabButton> ResolveVisibleTabs(double availableForTabs, double spacing)
     {
         _hiddenTabs.Clear();
 
         // Tear-off: the tab being dragged is hidden from the strip (its button stays alive for the drag); the rest
         // reflow to close the gap. ESC/cancel clears DraggingNode and the tab reappears.
-        var active = new List<FlexTabButton>();
+        var active = new List<DockTabButton>();
         foreach (var tab in _tabs)
         {
             if (ReferenceEquals(tab.Tab, _model.DraggingNode))
@@ -576,37 +620,24 @@ internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPan
             }
         }
 
-        double total = 0;
-        for (int index = 0; index < active.Count; index++)
-        {
-            total += active[index].DesiredSize.Width + (index > 0 ? TabSpacing : 0);
-        }
-
-        if (active.Count <= 1 || total <= availableForTabs)
+        if (active.Count <= 1 || LeadingWidth(active, active.Count, spacing) <= availableForTabs)
         {
             _overflowActive = false;
             return active;
         }
 
-        availableForTabs -= _overflowButton.DesiredSize.Width + TabSpacing;
+        availableForTabs -= _overflowButton.DesiredSize.Width + END_BUTTON_GAP;
 
         int fitCount = 0;
-        double accumulated = 0;
-        for (int index = 0; index < active.Count; index++)
+        while (fitCount < active.Count && LeadingWidth(active, fitCount + 1, spacing) <= availableForTabs)
         {
-            double step = active[index].DesiredSize.Width + (index > 0 ? TabSpacing : 0);
-            if (accumulated + step > availableForTabs)
-            {
-                break;
-            }
-            accumulated += step;
             fitCount++;
         }
 
         int activeIndex = -1;
         for (int index = 0; index < active.Count; index++)
         {
-            if (active[index].IsActive)
+            if (active[index].ShowsSelected)
             {
                 activeIndex = index;
                 break;
@@ -618,13 +649,13 @@ internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPan
         {
             // The selected tab goes after the leading run, so drop leading tabs until it fits beside them.
             double activeWidth = active[activeIndex].DesiredSize.Width;
-            while (leadCount > 0 && LeadingWidth(active, leadCount) + TabSpacing + activeWidth > availableForTabs)
+            while (leadCount > 0 && LeadingWidth(active, leadCount, spacing) + spacing + activeWidth > availableForTabs)
             {
                 leadCount--;
             }
         }
 
-        var visible = new List<FlexTabButton>();
+        var visible = new List<DockTabButton>();
         for (int index = 0; index < active.Count; index++)
         {
             if (index < leadCount || index == activeIndex)
@@ -649,12 +680,12 @@ internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPan
     }
 
     /// <summary>The width of the first <paramref name="count"/> tabs laid out side by side.</summary>
-    private static double LeadingWidth(List<FlexTabButton> tabs, int count)
+    private static double LeadingWidth(List<DockTabButton> tabs, int count, double spacing)
     {
         double width = 0;
         for (int index = 0; index < count; index++)
         {
-            width += tabs[index].DesiredSize.Width + (index > 0 ? TabSpacing : 0);
+            width += tabs[index].DesiredSize.Width + (index > 0 ? spacing : 0);
         }
         return width;
     }
@@ -717,15 +748,34 @@ internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPan
         return Bounds.Contains(point) ? this : null;
     }
 
+    /// <summary>The frame around the caption and the content: the bounds without the strip, on whole pixels.</summary>
+    private Rect FrameRect(Rect bounds)
+    {
+        var snapped = GetSnappedBorderBounds(bounds);
+        double bodyY = HeaderAtBottom ? snapped.Y : snapped.Y + _headerHeight;
+        return new Rect(snapped.X, bodyY, snapped.Width, Math.Max(0, snapped.Height - _headerHeight));
+    }
+
+    /// <summary>The strip area up to the frame as it is drawn, so the strip, drawn after the frame, leaves the frame border whole.</summary>
+    private Rect StripBand(Rect bounds, double headerY)
+    {
+        var drawnFrame = GetSnappedBorderBounds(FrameRect(bounds));
+        double top = headerY;
+        double bottom = headerY + _headerHeight;
+        if (HeaderAtBottom)
+        {
+            top = Math.Max(top, drawnFrame.Bottom);
+        }
+        else
+        {
+            bottom = Math.Min(bottom, drawnFrame.Y);
+        }
+        return new Rect(bounds.X, top, bounds.Width, Math.Max(0, bottom - top));
+    }
+
     protected override void OnRender(IGraphicsContext context)
     {
-        // Header strip background (the selected tab takes the same container colour so it reads as continuous).
-        double headerY = HeaderAtBottom ? Bounds.Bottom - _headerHeight : Bounds.Y;
-        context.FillRectangle(new Rect(Bounds.X, headerY, Bounds.Width, _headerHeight), Theme.Palette.ContainerBackground);
-
-        var snapped = GetSnappedBorderBounds(Bounds);
-        double bodyY = HeaderAtBottom ? snapped.Y : snapped.Y + _headerHeight;
-        var body = new Rect(snapped.X, bodyY, snapped.Width, Math.Max(0, snapped.Height - _headerHeight));
+        var body = FrameRect(Bounds);
         if (body.Width <= 0 || body.Height <= 0)
         {
             return;
@@ -735,11 +785,23 @@ internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPan
         var outline = GetValue(BorderBrushProperty);
         double radius = CornerRadius;
 
-        // Round away from the tab strip (tabs on top -> bottom rounded; tabs on bottom -> top rounded); snapped crisp.
-        var corner = HeaderAtBottom ? new CornerRadius(radius, radius, 0, 0) : new CornerRadius(0, 0, radius, radius);
+        // A frame the selected tab joins is square on the strip side, where the tab meets it.
+        CornerRadius corner;
+        if (!JoinsSelectedTab)
+        {
+            corner = new CornerRadius(radius);
+        }
+        else if (HeaderAtBottom)
+        {
+            corner = new CornerRadius(radius, radius, 0, 0);
+        }
+        else
+        {
+            corner = new CornerRadius(0, 0, radius, radius);
+        }
         DrawBackgroundAndBorder(context, body, background, outline, new Thickness(BorderThickness), corner);
 
-        if (ShowTabStrip)
+        if (ShowTabStrip && JoinsSelectedTab)
         {
             PierceActiveTabBorder(context, body, background);
         }
@@ -755,10 +817,10 @@ internal sealed class FlexTabSetView : Control, IVisualTreeHost, INodeView, IPan
             return;
         }
 
-        FlexTabButton? activeTab = null;
+        DockTabButton? activeTab = null;
         foreach (var tab in _tabs)
         {
-            if (tab.IsActive && !_hiddenTabs.Contains(tab))
+            if (tab.ShowsSelected && !_hiddenTabs.Contains(tab))
             {
                 activeTab = tab;
                 break;
