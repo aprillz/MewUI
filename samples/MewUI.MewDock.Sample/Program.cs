@@ -137,6 +137,7 @@ const string verticalJson = """
 // --- Docking manager (the facade): one control hosting the whole dock space -------------------------------
 var manager = new DockingManager().WithContentFactory(Factory);
 ObservableValue<bool> isDocumentHost = new(true);
+ObservableValue<bool> isPillLook = new(false);
 
 void Load(string json)
 {
@@ -240,6 +241,17 @@ var toolbar = new StackPanel()
                 if (savedJson is { } json)
                 {
                     Load(json);
+                }
+            }),
+        new Button()
+            .BindContent(isPillLook, pill => pill ? "Look: Pill tabs" : "Look: Default")
+            .OnClick(() =>
+            {
+                isPillLook.Value = !isPillLook.Value;
+                // On the window, so the rules also reach the drop highlight shown over it during a drag.
+                if (manager.FindVisualRoot() is Window host)
+                {
+                    host.StyleSheet = isPillLook.Value ? PillLook.Create() : null;
                 }
             }),
         new Button()
