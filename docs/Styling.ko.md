@@ -46,11 +46,15 @@ Style 값 (매칭되는 StateTrigger, 그 다음 base setter)
 상속값 또는 속성 기본값
 ```
 
-프레임워크 기본 스타일과 선택된 애플리케이션 스타일은 같은 `Style` 값 소스 안의 두
-레이어를 구성합니다. Setter와 trigger는 아래 레이어부터 위로 누적되므로 애플리케이션
-스타일이 속성을 정의하면 이기고, 정의하지 않으면 프레임워크 값을 이어받습니다.
-Transition도 같은 우선순위를 따릅니다. 애플리케이션 스타일에서 먼저 찾고, 없을 때
-프레임워크 기본 스타일을 조회합니다.
+프레임워크 기본 스타일과 선택된 애플리케이션 스타일은 같은 `Style` 값 소스 안의 두 레이어를 구성합니다. 두 레이어의 선언은 아래 순서로 적용되고, 같은 속성에서는 뒤의 선언이 앞의 선언을 대체합니다.
+
+1. 프레임워크 기본 스타일의 setter.
+2. 프레임워크 기본 스타일의 트리거 가운데 속성 조건이나 `OnBackdrop`만 쓰는 트리거.
+3. 애플리케이션 스타일의 setter.
+4. 프레임워크 기본 스타일의 상태 트리거(`Hot`, `Pressed`, `Selected`, 비활성 상태 등).
+5. 애플리케이션 스타일의 트리거.
+
+따라서 애플리케이션 스타일이 `Background`만 지정해도 기본 스타일의 hover, pressed, 비활성 모양은 그대로 남고, 방향 같은 속성에 따라 달라지는 기본값은 애플리케이션 스타일의 setter가 이깁니다. 상태의 값을 바꾸려면 그 상태의 트리거를 선언합니다. 한 레이어 안에서는 매칭된 트리거가 항상 setter를 이깁니다. Transition은 애플리케이션 스타일에서 먼저 찾고, 없을 때 프레임워크 기본 스타일을 조회합니다.
 
 ---
 
@@ -89,7 +93,41 @@ var accentButton = new Style(typeof(Button))
 
 ### 2.3 StateTrigger
 
-트리거는 컨트롤의 시각 상태가 매칭될 때 조건부로 setter를 적용합니다. 같은 속성에 대해 base setter를 override합니다.
+트리거는 컨트롤의 시각 상태가 매칭될 때 조건부로 setter를 적용합니다. 같은 속성에 대해 base setter를 override하며, 프레임워크 기본 스타일의 상태 트리거는 애플리케이션 스타일의 base setter도 override합니다(스타일 해결 우선순위 참고).
+
+자주 쓰는 세 가지 경우는 다음과 같습니다.
+
+```csharp
+// 1. 값 하나만 변경. hover, pressed, 비활성은 기본 모양을 유지합니다.
+var tinted = new Style(typeof(Button))
+{
+    Setters = [Setter.Create(Control.BackgroundProperty, Color.FromRgb(232, 240, 255))],
+};
+
+// 2. 상태의 값까지 변경: 그 상태의 트리거를 선언합니다.
+// 버튼을 누르는 동안에도 Hot이 매칭되므로, 뒤에 Pressed 트리거가 없으면 누른 상태에도 이 값이 보입니다.
+var tintedHot = new Style(typeof(Button))
+{
+    Setters = [Setter.Create(Control.BackgroundProperty, Color.FromRgb(232, 240, 255))],
+    Triggers =
+    [
+        new StateTrigger
+        {
+            Match = VisualStateFlags.Hot,
+            Setters = [Setter.Create(Control.BackgroundProperty, Color.FromRgb(210, 225, 255))],
+        },
+    ],
+};
+
+// 3. 모든 상태에서 값 고정: 조건이 없는 트리거는 항상 매칭됩니다.
+var fixedBackground = new Style(typeof(Button))
+{
+    Triggers =
+    [
+        new StateTrigger { Setters = [Setter.Create(Control.BackgroundProperty, Color.Transparent)] },
+    ],
+};
+```
 
 ```csharp
 var accentButton = new Style(typeof(Button))
@@ -210,6 +248,8 @@ var myButton = new Style(typeof(Button))
 애플리케이션 스타일이 완전한 룩을 제공하고 프레임워크의 기본 setter, trigger,
 transition을 하나도 이어받지 않아야 한다면 `OverridesDefaultStyle = true`를 지정합니다.
 이 스타일 자체의 `BasedOn` 체인은 그대로 적용됩니다.
+
+컨트롤의 템플릿과 색을 전부 바꾸는 스타일에 사용합니다. 기본 모양의 상태 값이 하나도 비치지 않으며, 스타일은 템플릿이 그리는 값을 `MinHeight`, `Padding` 같은 치수까지 모두 직접 지정합니다. 이런 스타일은 `new Style(typeof(T))`로 만듭니다. `Style.DeriveFromDefault<T>`로 만든 스타일은 기본 스타일을 기반으로 하므로 기본값을 계속 이어받습니다.
 
 ```csharp
 var looklessButton = new Style(typeof(Button))
@@ -432,6 +472,8 @@ var baseStyle = Style.ForType<Button>();
 값을 모두 제공해야 합니다. DEBUG 빌드의 속성 inspector는 스타일 후보를
 `Framework default`와 `Application`으로 표시하고, 이번 cascade로 새로 상속된 프레임워크
 값도 표시합니다.
+
+프레임워크 기본 스타일의 상태 트리거는 이제 애플리케이션 스타일의 base setter를 이깁니다. base setter로 기본 상태 값을 가리던 스타일(예: 비활성일 때도 투명해야 하는 `Background`)에는 기본 상태 값이 다시 나타납니다. 그 상태의 트리거를 선언하거나, 조건이 없는 트리거에 setter를 두어 모든 상태에서 값을 고정하거나, 모양 전체를 바꾸는 스타일이면 `OverridesDefaultStyle = true`를 지정합니다.
 
 ---
 
