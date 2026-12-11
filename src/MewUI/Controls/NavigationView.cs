@@ -621,11 +621,9 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
     {
         // The lists lie on the pane's own surface, so they draw no chrome of their own.
         FrameworkNamedStyles.Register(name, static () => Style.DeriveFromRegisteredDefault(typeof(NavigationList),
-            setters:
-            [
-                Setter.Create(BackgroundProperty, Color.Transparent),
-                Setter.Create(BorderThicknessProperty, 0.0),
-            ]));
+            setters: [Setter.Create(BorderThicknessProperty, 0.0)],
+            // No condition: the lists stay clear in every state, the disabled one included.
+            triggers: [new StateTrigger { Setters = [Setter.Create(BackgroundProperty, Color.Transparent)] }]));
         return name;
     }
 

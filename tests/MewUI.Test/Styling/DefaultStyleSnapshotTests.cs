@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
 
@@ -76,34 +77,82 @@ public sealed class DefaultStyleSnapshotTests
                 continue;
             }
 
-            foreach (var state in _states)
-            {
-                var values = new SortedDictionary<string, string>(StringComparer.Ordinal);
-                Collect(style, state, theme, values);
-                builder.Append(type.FullName).Append(" [").Append(state).Append("] ")
-                    .AppendJoin("; ", values.Select(static pair => pair.Key + "=" + pair.Value)).Append('\n');
-            }
+            WriteStates(builder, type.FullName!, defaultStyle: style, applicationStyle: null, theme);
+        }
+
+        foreach (string name in FrameworkStyleNames())
+        {
+            var named = FrameworkNamedStyles.GetStyle(name)!;
+            var defaultStyle = named.OverridesDefaultStyle ? null : DefaultStyles.GetStyleForTypeChain(named.TargetType);
+            WriteStates(builder, $"style '{name}' on {named.TargetType.FullName}", defaultStyle, named, theme);
         }
 
         return builder.ToString();
     }
 
-    private static void Collect(Style style, VisualStateFlags state, Theme theme, SortedDictionary<string, string> values)
+    private static IEnumerable<string> FrameworkStyleNames()
     {
-        if (style.BasedOn != null)
+        // A control registers the styles it names in its static constructor.
+        foreach (var type in typeof(Control).Assembly.GetTypes())
         {
-            Collect(style.BasedOn, state, theme, values);
+            if (!type.ContainsGenericParameters)
+            {
+                RuntimeHelpers.RunClassConstructor(type.TypeHandle);
+            }
         }
 
-        Apply(style.Setters, theme, values, condition: string.Empty);
-        foreach (var trigger in style.Triggers)
+        // The names an application asks for by property register on first use.
+        foreach (var property in typeof(BuiltInStyles).GetProperties(BindingFlags.Public | BindingFlags.Static))
         {
-            if (trigger.Matches(state))
+            _ = property.GetValue(null);
+        }
+
+        return FrameworkNamedStyles.Names.Order(StringComparer.Ordinal);
+    }
+
+    private static void WriteStates(
+        StringBuilder builder,
+        string label,
+        Style? defaultStyle,
+        Style? applicationStyle,
+        Theme theme)
+    {
+        var applicationChain = new HashSet<Style>(ReferenceEqualityComparer.Instance);
+        for (var current = applicationStyle; current != null; current = current.BasedOn)
+        {
+            applicationChain.Add(current);
+        }
+
+        foreach (var state in _states)
+        {
+            var values = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            var writer = new DeclarationWriter { State = state, Theme = theme, Values = values };
+            StyleDeclarationOrder.Visit(defaultStyle, applicationStyle, applicationChain, ref writer);
+
+            builder.Append(label).Append(" [").Append(state).Append("] ")
+                .AppendJoin("; ", values.Select(static pair => pair.Key + "=" + pair.Value)).Append('\n');
+        }
+    }
+
+    // Walks the declarations in the order the framework applies them, so the file follows the real precedence.
+    private struct DeclarationWriter : IStyleDeclarationVisitor
+    {
+        public VisualStateFlags State;
+        public Theme Theme;
+        public SortedDictionary<string, string> Values;
+
+        public void Visit(Style style, StateTrigger? trigger, bool reachedFromDefaultStyle)
+        {
+            if (trigger == null)
+            {
+                Apply(style.Setters, Theme, Values, condition: string.Empty);
+            }
+            else if (trigger.Matches(State))
             {
                 // A trigger that also compares a property is recorded beside the values it would replace.
                 string condition = string.Concat(trigger.Conditions.Select(static condition =>
                     $" when {condition.Property.Name}={Describe(condition.Value)}"));
-                Apply(trigger.Setters, theme, values, condition);
+                Apply(trigger.Setters, Theme, Values, condition);
             }
         }
     }

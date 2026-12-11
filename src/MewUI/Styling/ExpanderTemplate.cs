@@ -11,6 +11,13 @@ internal static class ExpanderTemplate
 
     private const string HEADER_TOGGLE_STYLE = "expander-header-toggle";
 
+    // Without a static constructor the type is beforefieldinit, and nothing reads the field below,
+    // so the registration could still be pending when the header row resolves its style name.
+    static ExpanderTemplate() { }
+
+    private static readonly bool _headerToggleStyleRegistered =
+        FrameworkNamedStyles.Register(HEADER_TOGGLE_STYLE, CreateHeaderToggleStyle);
+
     private static DelegateControlTemplate<Expander>? _instance;
 
     /// <summary>Gets the shared template definition; each control that applies it builds its own tree.</summary>
@@ -39,7 +46,6 @@ internal static class ExpanderTemplate
         var headerRow = new DockPanel().Children(glyph, headerPresenter);
         ctx.Bind(headerRow, TextElement.ForegroundProperty);
 
-        FrameworkNamedStyles.Register(HEADER_TOGGLE_STYLE, CreateHeaderToggleStyle);
         var toggle = new ToggleButton
         {
             StyleName = HEADER_TOGGLE_STYLE,
@@ -70,13 +76,23 @@ internal static class ExpanderTemplate
         {
             Setters =
             [
-                Setter.Create(Control.BackgroundProperty, Color.Transparent),
-                Setter.Create(Control.BorderBrushProperty, Color.Transparent),
                 Setter.Create(Control.BorderThicknessProperty, 0.0),
                 Setter.Create(Control.CornerRadiusProperty, 0.0),
                 Setter.Create(Control.PaddingProperty, Thickness.Zero),
                 Setter.Create(FrameworkElement.MinHeightProperty, 0.0),
                 Setter.Create(FrameworkElement.MinWidthProperty, 0.0),
+            ],
+            Triggers =
+            [
+                // No condition: the toggle button's own states would otherwise show through.
+                new StateTrigger
+                {
+                    Setters =
+                    [
+                        Setter.Create(Control.BackgroundProperty, Color.Transparent),
+                        Setter.Create(Control.BorderBrushProperty, Color.Transparent),
+                    ],
+                },
             ],
         };
 }

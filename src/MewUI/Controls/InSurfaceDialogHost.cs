@@ -273,6 +273,11 @@ internal sealed class InSurfaceDialogHost : UIElement, IVisualTreeHost
                         Setter.Create(Control.ForegroundProperty, Color.White),
                     ],
                 },
+                new StateTrigger
+                {
+                    Exclude = VisualStateFlags.Enabled,
+                    Setters = [Setter.Create(Control.BackgroundProperty, Color.Transparent)],
+                },
             ],
         };
 

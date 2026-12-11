@@ -910,10 +910,8 @@ internal static class FileDialogStyles
         DefaultStyles.EnsureRegistered<Control>(DefaultStyles.CreateControlBaseStyle);
         DefaultStyles.EnsureRegistered<TextBase>(DefaultStyles.CreateTextBaseStyle);
         return Style.DeriveFromRegisteredDefault(typeof(TextBox),
-            setters:
-            [
-                Setter.Create(Control.BorderThicknessProperty, 0.0),
-                Setter.Create(Control.BackgroundProperty, Color.Transparent),
-            ]);
+            setters: [Setter.Create(Control.BorderThicknessProperty, 0.0)],
+            // No condition: the box stays clear in every state, the disabled one included.
+            triggers: [new StateTrigger { Setters = [Setter.Create(Control.BackgroundProperty, Color.Transparent)] }]);
     }
 }

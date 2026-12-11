@@ -195,6 +195,7 @@ public static class DefaultStyles
                 $"The default style registered for '{controlType.FullName}' targets '{style.TargetType.FullName}'.");
         }
 
+        style.MarkAsDefaultStyle();
         _styles[controlType] = style;
         return true;
     }
@@ -1032,9 +1033,7 @@ public static class DefaultStyles
             ],
         };
 
-    // A face lies on the owner's chrome, so it clears the base fill and border and paints only its
-    // own state. The triggers are declared here rather than inherited: a derived style's base setter
-    // outranks the BasedOn style's triggers, so the transparent base would otherwise swallow hover.
+    // A face lies on the owner's chrome, so it clears the base fill and border; the states are the button's.
     internal static Style CreateDropDownFaceStyle()
     {
         EnsureRegistered<Control>(CreateControlBaseStyle);
@@ -1052,17 +1051,6 @@ public static class DefaultStyles
             ],
             Triggers =
             [
-                new StateTrigger
-                {
-                    Match = VisualStateFlags.Hot,
-                    Setters = [Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonHoverBackground)],
-                },
-                new StateTrigger
-                {
-                    Match = VisualStateFlags.Pressed,
-                    Setters = [Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonPressedBackground)],
-                },
-
                 // On an accent chrome the half under the pointer reacts within the accent instead of
                 // reverting to the button face. The owner's style turns this on by naming the face.
                 new StateTrigger
@@ -1085,16 +1073,6 @@ public static class DefaultStyles
                     Match = VisualStateFlags.Pressed,
                     Conditions = [PropertyCondition.When(DropDownFaceButton.IsOnAccentProperty, true)],
                     Setters = [Setter.Create(Control.BackgroundProperty, t => ThemeColors.AccentPressedBackground(t))],
-                },
-                new StateTrigger
-                {
-                    Match = VisualStateFlags.None,
-                    Exclude = VisualStateFlags.Enabled,
-                    Setters =
-                    [
-                        Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonDisabledBackground),
-                        Setter.Create(TextElement.ForegroundProperty, t => t.Palette.DisabledText),
-                    ],
                 },
             ],
         };

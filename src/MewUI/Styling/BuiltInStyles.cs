@@ -204,11 +204,15 @@ public static class BuiltInStyles
         DefaultStyles.EnsureRegistered<ScrollableItemsBase>(DefaultStyles.CreateScrollableItemsBaseStyle);
         DefaultStyles.EnsureRegistered<ListBox>(DefaultStyles.CreateListBoxStyle);
         return Style.DeriveFromRegisteredDefault(typeof(ListBox),
-            setters:
+            triggers:
             [
-                Setter.Create(Control.BorderBrushProperty, t => ThemeColors.AccentTintedBorder(t)),
-            ],
-            triggers: [DefaultStyles.CreateMaterialTintTrigger(t => t.Palette.ControlBackground)]);
+                // No condition: the popup border keeps this color in every state of the control it frames.
+                new StateTrigger
+                {
+                    Setters = [Setter.Create(Control.BorderBrushProperty, t => ThemeColors.AccentTintedBorder(t))],
+                },
+                DefaultStyles.CreateMaterialTintTrigger(t => t.Palette.ControlBackground),
+            ]);
     }
 
     internal static Style CreateDatePickerPopupStyle()
@@ -216,11 +220,15 @@ public static class BuiltInStyles
         DefaultStyles.EnsureRegistered<Control>(DefaultStyles.CreateControlBaseStyle);
         DefaultStyles.EnsureRegistered<Calendar>(DefaultStyles.CreateCalendarStyle);
         return Style.DeriveFromRegisteredDefault(typeof(Calendar),
-            setters:
+            triggers:
             [
-                Setter.Create(Control.BorderBrushProperty, t => ThemeColors.AccentTintedBorder(t)),
-            ],
-            triggers: [DefaultStyles.CreateMaterialTintTrigger(t => t.Palette.ControlBackground)]);
+                // No condition: the popup border keeps this color in every state of the control it frames.
+                new StateTrigger
+                {
+                    Setters = [Setter.Create(Control.BorderBrushProperty, t => ThemeColors.AccentTintedBorder(t))],
+                },
+                DefaultStyles.CreateMaterialTintTrigger(t => t.Palette.ControlBackground),
+            ]);
     }
 
     internal static Style CreateAccentSplitButtonStyle()
