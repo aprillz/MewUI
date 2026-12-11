@@ -153,6 +153,9 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
         }
 
         CreateWindow();
+
+        // Touch never hovers, so a touch-only window would otherwise keep the server's default cursor.
+        Window.UpdateCursorForElement(Window.MouseOverElement);
     }
 
     public void PresentSurface()
