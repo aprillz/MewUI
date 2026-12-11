@@ -58,6 +58,11 @@ public class NativeCustomWindow : Window
                     Match = VisualStateFlags.Pressed,
                     Setters = [Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonPressedBackground)],
                 },
+                new StateTrigger
+                {
+                    Exclude = VisualStateFlags.Enabled,
+                    Setters = [Setter.Create(Control.BackgroundProperty, t => t.Palette.ButtonFace.WithAlpha(0))],
+                },
             ],
         };
 
@@ -89,6 +94,11 @@ public class NativeCustomWindow : Window
                         Setter.Create(Control.BackgroundProperty, Color.FromRgb(200, 12, 28)),
                         Setter.Create(Control.ForegroundProperty, Color.White),
                     ],
+                },
+                new StateTrigger
+                {
+                    Exclude = VisualStateFlags.Enabled,
+                    Setters = [Setter.Create(Control.BackgroundProperty, Color.FromRgb(232, 17, 35).WithAlpha(0))],
                 },
             ],
         };

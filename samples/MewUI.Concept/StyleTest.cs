@@ -123,10 +123,19 @@ internal static class StyleTest
                 },
                 new StateTrigger
                 {
+                    Match = VisualStateFlags.Pressed,
+                    Setters =
+                    [
+                        Setter.Create(Control.BackgroundProperty, t  => t.Palette.ButtonHoverBackground),
+                    ],
+                },
+                new StateTrigger
+                {
                     Match = VisualStateFlags.None,
                     Exclude = VisualStateFlags.Enabled,
                     Setters =
                     [
+                        Setter.Create(Control.BackgroundProperty, t=>t.Palette.ButtonHoverBackground.WithAlpha(0)),
                         Setter.Create(Control.ForegroundProperty, t  => t.Palette.DisabledText),
                     ],
                 },

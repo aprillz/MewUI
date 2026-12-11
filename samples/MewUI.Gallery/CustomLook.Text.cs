@@ -8,19 +8,19 @@ internal static partial class CustomLook
 
     private static void DefineText(StyleSheet sheet)
     {
-        sheet.Define<TextBox>(Style.DeriveFromDefault<TextBox>(
+        sheet.Define<TextBox>(Look<TextBox>(
             setters: [.. FieldSetters(PILL_RADIUS), TemplateOf<TextBox>(BuildField)],
             triggers: FieldTriggers(),
             transitions: ColorTransitions));
-        sheet.Define<PasswordBox>(Style.DeriveFromDefault<PasswordBox>(
+        sheet.Define<PasswordBox>(Look<PasswordBox>(
             setters: [.. FieldSetters(PILL_RADIUS), TemplateOf<PasswordBox>(BuildField)],
             triggers: FieldTriggers(),
             transitions: ColorTransitions));
-        sheet.Define<MultiLineTextBox>(Style.DeriveFromDefault<MultiLineTextBox>(
+        sheet.Define<MultiLineTextBox>(Look<MultiLineTextBox>(
             setters: [.. FieldSetters(PANEL_RADIUS), Padding(new Thickness(12, 8, 12, 8)), TemplateOf<MultiLineTextBox>(BuildField)],
             triggers: FieldTriggers(),
             transitions: ColorTransitions));
-        sheet.Define<SyntaxViewer>(Style.DeriveFromDefault<SyntaxViewer>(
+        sheet.Define<SyntaxViewer>(Look<SyntaxViewer>(
             setters:
             [
                 Background(Panel),
@@ -29,6 +29,7 @@ internal static partial class CustomLook
                 Corners(PANEL_RADIUS),
                 Foreground(Ink),
                 Padding(new Thickness(12, 8, 12, 8)),
+                MinHeight(28),
                 Setter.Create(SyntaxViewer.SelectionBackgroundProperty, Accent.WithAlpha(90)),
                 TemplateOf<SyntaxViewer>(BuildSyntaxViewer),
             ],
@@ -36,7 +37,7 @@ internal static partial class CustomLook
             transitions: ColorTransitions));
 
         // The edit box inside a NumericUpDown: the text host alone, on the owner's pill.
-        sheet.Define(BARE_TEXT, static () => Style.DeriveFromDefault<TextBox>(
+        sheet.Define(BARE_TEXT, static () => Look<TextBox>(
             setters:
             [
                 Background(Color.Transparent),

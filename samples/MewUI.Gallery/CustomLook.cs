@@ -4,8 +4,9 @@ namespace Aprillz.MewUI.Gallery;
 
 /// <summary>
 /// A look of rounded shapes on a fixed navy and orange palette that replaces the style and template of every
-/// templated control under the element that holds <see cref="CreateSheet"/>. It reads no theme value, so it
-/// looks the same in light and dark.
+/// templated control under the element that holds <see cref="CreateSheet"/>. Its styles set
+/// <see cref="Style.OverridesDefaultStyle"/>, so no color or state of the default look shows through, and it
+/// reads no theme color, so it looks the same in light and dark.
 /// </summary>
 internal static partial class CustomLook
 {
@@ -57,6 +58,28 @@ internal static partial class CustomLook
         DefineContainers(sheet);
         return sheet;
     }
+
+    /// <summary>A style that takes nothing from the default style of <typeparamref name="T"/>: the look states every value it shows.</summary>
+    private static Style Look<T>(
+        IReadOnlyList<SetterBase> setters,
+        IReadOnlyList<StateTrigger>? triggers = null,
+        IReadOnlyList<Transition>? transitions = null)
+        where T : FrameworkElement
+        => new(typeof(T))
+        {
+            OverridesDefaultStyle = true,
+            Setters = setters,
+            Triggers = triggers ?? [],
+            Transitions = transitions ?? [],
+        };
+
+    /// <summary>The application font, which the root of a popup states itself.</summary>
+    private static SetterBase[] PopupFontSetters() =>
+    [
+        Setter.Create(TextElement.FontFamilyProperty, static theme => theme.Metrics.FontFamily),
+        Setter.Create(TextElement.FontSizeProperty, static theme => theme.Metrics.FontSize),
+        Setter.Create(TextElement.FontWeightProperty, static theme => theme.Metrics.FontWeight),
+    ];
 
     private static Setter TemplateOf<T>(Func<T, ControlTemplateContext, Element> build) where T : Control
         => Setter.Create(Control.TemplateProperty, (ControlTemplate?)new DelegateControlTemplate<T>(build));

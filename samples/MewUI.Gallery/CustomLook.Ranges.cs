@@ -12,7 +12,7 @@ internal static partial class CustomLook
 
     private static void DefineRanges(StyleSheet sheet)
     {
-        sheet.Define(SLIDER_THUMB, static () => Style.DeriveFromDefault<Thumb>(
+        sheet.Define(SLIDER_THUMB, static () => Look<Thumb>(
             setters: [Background(Ink), BorderBrush(Accent), BorderThickness(4), Corners(SLIDER_THUMB_SIZE / 2)],
             triggers:
             [
@@ -22,7 +22,7 @@ internal static partial class CustomLook
             ],
             transitions: ColorTransitions));
 
-        sheet.Define(SCROLL_THUMB, static () => Style.DeriveFromDefault<Thumb>(
+        sheet.Define(SCROLL_THUMB, static () => Look<Thumb>(
             setters: [Background(InkMuted.WithAlpha(110)), BorderThickness(0), Corners(SCROLL_BAR_SIZE / 2 - 2)],
             triggers:
             [
@@ -32,7 +32,7 @@ internal static partial class CustomLook
             ],
             transitions: ColorTransitions));
 
-        sheet.Define<Slider>(Style.DeriveFromDefault<Slider>(
+        sheet.Define<Slider>(Look<Slider>(
             setters:
             [
                 Background(Line),
@@ -50,7 +50,7 @@ internal static partial class CustomLook
             ],
             transitions: [Transition.Create(Control.BorderBrushProperty, 120)]));
 
-        sheet.Define<ScrollBar>(Style.DeriveFromDefault<ScrollBar>(
+        sheet.Define<ScrollBar>(Look<ScrollBar>(
             setters: [Background(Color.Transparent), Corners(SCROLL_BAR_SIZE / 2), TemplateOf<ScrollBar>(BuildScrollBar)],
             triggers:
             [
@@ -58,19 +58,19 @@ internal static partial class CustomLook
                 When(VisualStateFlags.Pressed, Background(Surface)),
             ]));
 
-        sheet.Define<ProgressBar>(Style.DeriveFromDefault<ProgressBar>(
+        sheet.Define<ProgressBar>(Look<ProgressBar>(
             setters:
             [
                 Background(Surface),
                 BorderThickness(0),
                 Corners(5),
                 Setter.Create(ProgressBar.FillProperty, Accent),
-                MinHeight(10),
+                Setter.Create(FrameworkElement.HeightProperty, 10.0),
                 TemplateOf<ProgressBar>(BuildProgressBar),
             ],
             triggers: [WhenDisabled(Background(DisabledSurface), Setter.Create(ProgressBar.FillProperty, DisabledInk))]));
 
-        sheet.Define<ProgressRing>(Style.DeriveFromDefault<ProgressRing>(
+        sheet.Define<ProgressRing>(Look<ProgressRing>(
             setters:
             [
                 Background(Surface),
@@ -80,7 +80,7 @@ internal static partial class CustomLook
             ],
             triggers: [WhenDisabled(Background(DisabledSurface), Foreground(DisabledInk), Setter.Create(ProgressRing.FillProperty, DisabledInk))]));
 
-        sheet.Define<NumericUpDown>(Style.DeriveFromDefault<NumericUpDown>(
+        sheet.Define<NumericUpDown>(Look<NumericUpDown>(
             setters: [.. FaceSetters(), Padding(new Thickness(16, 0, 8, 0)), TemplateOf<NumericUpDown>(BuildNumericUpDown)],
             triggers:
             [

@@ -6,22 +6,22 @@ internal static partial class CustomLook
 {
     private static void DefineContainers(StyleSheet sheet)
     {
-        sheet.Define<Expander>(Style.DeriveFromDefault<Expander>(
+        sheet.Define<Expander>(Look<Expander>(
             setters: [.. PanelSetters(), BadgeFill(Accent), TemplateOf<Expander>(BuildExpander)],
             triggers: [When(VisualStateFlags.FocusVisible, BorderBrush(Accent)), PanelDisabled(BadgeFill(DisabledInk))]));
-        sheet.Define<GroupBox>(Style.DeriveFromDefault<GroupBox>(
+        sheet.Define<GroupBox>(Look<GroupBox>(
             setters: [.. PanelSetters(), BadgeFill(Accent), TemplateOf<GroupBox>(BuildGroupBox)],
             triggers: [PanelDisabled(BadgeFill(DisabledInk))]));
-        sheet.Define<ScrollViewer>(Style.DeriveFromDefault<ScrollViewer>(
+        sheet.Define<ScrollViewer>(Look<ScrollViewer>(
             setters: [.. PanelSetters(), Padding(new Thickness(4)), TemplateOf<ScrollViewer>(BuildScrollViewer)],
             triggers: [PanelDisabled()]));
-        sheet.Define<Calendar>(Style.DeriveFromDefault<Calendar>(
+        sheet.Define<Calendar>(Look<Calendar>(
             setters: [.. PanelSetters(), Padding(new Thickness(10)), TemplateOf<Calendar>(BuildCalendar)],
             triggers: [When(VisualStateFlags.FocusVisible, BorderBrush(Accent)), PanelDisabled()]));
-        sheet.Define(BuiltInStyles.DatePickerPopup, static () => Style.DeriveFromDefault<Calendar>(
+        sheet.Define(DatePicker.PopupStyleName, static () => Look<Calendar>(
             setters: [.. PanelSetters(), BorderThickness(0), Padding(new Thickness(6)), TemplateOf<Calendar>(BuildCalendar)],
             triggers: [PanelDisabled()]));
-        sheet.Define<CalendarCell>(Style.DeriveFromDefault<CalendarCell>(
+        sheet.Define<CalendarCell>(Look<CalendarCell>(
             setters: [Background(Color.Transparent), BorderBrush(Color.Transparent), Corners(PILL_RADIUS), Foreground(Ink)],
             triggers:
             [
@@ -34,20 +34,29 @@ internal static partial class CustomLook
                 .. MarkedTriggers(VisualStateFlags.Selected),
             ],
             transitions: ColorTransitions));
-        sheet.Define<NavigationView>(Style.DeriveFromDefault<NavigationView>(
-            setters: [.. PanelSetters(), Padding(Thickness.Zero), TemplateOf<NavigationView>(BuildNavigationView)],
+        sheet.Define<NavigationView>(Look<NavigationView>(
+            setters:
+            [
+                .. PanelSetters(),
+                Padding(Thickness.Zero),
+                // The rail holds a square row inside the inset its list gives its rows.
+                Setter.Create(NavigationView.CompactPaneWidthProperty, 48.0),
+                TemplateOf<NavigationView>(BuildNavigationView),
+            ],
             triggers: [PanelDisabled()]));
-        sheet.Define<Label>(Style.DeriveFromDefault<Label>(
+        sheet.Define<Label>(Look<Label>(
             setters:
             [
                 Background(Accent.WithAlpha(48)),
+                // A hairline inset around the text; no line shows, since the style sets no border brush.
+                BorderThickness(0.5),
                 Corners(10),
                 Foreground(Accent),
                 Padding(new Thickness(10, 3, 10, 3)),
                 TemplateOf<Label>(BuildLabel),
             ],
             triggers: [WhenDisabled(Background(DisabledSurface), Foreground(DisabledInk))]));
-        sheet.Define<ToolTip>(Style.DeriveFromDefault<ToolTip>(
+        sheet.Define<ToolTip>(Look<ToolTip>(
             setters:
             [
                 Background(Accent),
@@ -55,6 +64,7 @@ internal static partial class CustomLook
                 Corners(PANEL_RADIUS),
                 Foreground(InkOnAccent),
                 Padding(new Thickness(12, 6, 12, 6)),
+                .. PopupFontSetters(),
                 TemplateOf<ToolTip>(static (_, ctx) => Chrome(ctx, new ContentPresenter())),
             ]));
     }

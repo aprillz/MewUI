@@ -14,25 +14,25 @@ internal static partial class CustomLook
     private static void DefineButtons(StyleSheet sheet)
     {
         // RepeatButton has no rule of its own and takes the Button rule through its base type.
-        sheet.Define<Button>(Style.DeriveFromDefault<Button>(
+        sheet.Define<Button>(Look<Button>(
             setters: [.. FaceSetters(), TemplateOf<Button>(BuildFace)],
             triggers: FaceTriggers(),
             transitions: ColorTransitions));
 
-        sheet.Define<ToggleButton>(Style.DeriveFromDefault<ToggleButton>(
+        sheet.Define<ToggleButton>(Look<ToggleButton>(
             setters: [.. FaceSetters(), TemplateOf<ToggleButton>(BuildFace)],
             triggers: [.. FaceTriggers(), .. MarkedTriggers(VisualStateFlags.Checked)],
             transitions: ColorTransitions));
 
-        sheet.Define<CheckBox>(Style.DeriveFromDefault<CheckBox>(
+        sheet.Define<CheckBox>(Look<CheckBox>(
             setters: [.. MarkSetters(), TemplateOf<CheckBox>(BuildCheckBox)],
             triggers: MarkTriggers(VisualStateFlags.Checked, VisualStateFlags.Indeterminate)));
 
-        sheet.Define<RadioButton>(Style.DeriveFromDefault<RadioButton>(
+        sheet.Define<RadioButton>(Look<RadioButton>(
             setters: [.. MarkSetters(), TemplateOf<RadioButton>(BuildRadioButton)],
             triggers: MarkTriggers(VisualStateFlags.Checked)));
 
-        sheet.Define<ToggleSwitch>(Style.DeriveFromDefault<ToggleSwitch>(
+        sheet.Define<ToggleSwitch>(Look<ToggleSwitch>(
             setters:
             [
                 Background(Surface),
@@ -41,6 +41,7 @@ internal static partial class CustomLook
                 Foreground(Ink),
                 Setter.Create(ToggleSwitch.ThumbBrushProperty, InkMuted),
                 Padding(_labelledPadding),
+                MinHeight(28),
                 RingBrush(Color.Transparent),
                 TemplateOf<ToggleSwitch>(BuildToggleSwitch),
             ],
@@ -61,10 +62,8 @@ internal static partial class CustomLook
         sheet.Define(FACE_WHOLE, static () => CreateFaceStyle(static radius => new CornerRadius(radius)));
         sheet.Define(FACE_LEFT, static () => CreateFaceStyle(static radius => new CornerRadius(radius, 0, 0, radius)));
         sheet.Define(FACE_RIGHT, static () => CreateFaceStyle(static radius => new CornerRadius(0, radius, radius, 0)));
-        sheet.Define(PLAIN_TOGGLE, static () => new Style(typeof(ToggleButton))
-        {
-            OverridesDefaultStyle = true,
-            Setters =
+        sheet.Define(PLAIN_TOGGLE, static () => Look<ToggleButton>(
+            setters:
             [
                 Background(Color.Transparent),
                 BorderThickness(0),
@@ -72,13 +71,12 @@ internal static partial class CustomLook
                 Padding(new Thickness(4)),
                 TemplateOf<ToggleButton>(static (_, ctx) => Chrome(ctx, new ContentPresenter())),
             ],
-            Triggers =
+            triggers:
             [
                 When(VisualStateFlags.Hot, Background(SurfaceHot)),
                 When(VisualStateFlags.Pressed, Background(SurfacePressed)),
-            ],
-        });
-        sheet.Define(GHOST_BUTTON, static () => Style.DeriveFromDefault<Button>(
+            ]));
+        sheet.Define(GHOST_BUTTON, static () => Look<Button>(
             setters:
             [
                 Background(Surface.WithAlpha(0)),
@@ -99,12 +97,12 @@ internal static partial class CustomLook
             ],
             transitions: ColorTransitions));
 
-        sheet.Define<DropDownButton>(Style.DeriveFromDefault<DropDownButton>(
+        sheet.Define<DropDownButton>(Look<DropDownButton>(
             setters: [.. FaceSetters(), Padding(new Thickness(16, 0, 4, 0)), TemplateOf<DropDownButton>(BuildDropDownButton)],
             triggers: OwnerOfFacesTriggers(),
             transitions: ColorTransitions));
 
-        sheet.Define<SplitButton>(Style.DeriveFromDefault<SplitButton>(
+        sheet.Define<SplitButton>(Look<SplitButton>(
             setters: [.. FaceSetters(), TemplateOf<SplitButton>(BuildSplitButton)],
             triggers: OwnerOfFacesTriggers(),
             transitions: ColorTransitions));
@@ -144,7 +142,7 @@ internal static partial class CustomLook
 
     // A face lies on its owner's pill: it draws only its own state, clipped to its side of the pill.
     private static Style CreateFaceStyle(Func<double, CornerRadius> corners)
-        => Style.DeriveFromDefault<Button>(
+        => Look<Button>(
             setters:
             [
                 Background(SurfaceHot.WithAlpha(0)),
