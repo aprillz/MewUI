@@ -35,9 +35,67 @@ border.BackdropFallbackBrush = new SolidColorBrush(Color.FromArgb(220, 40, 40, 4
 
 Give the fallback a color that reads well under the element's content on its own, since nothing behind shows through it.
 
+### Shader filter
+
+`ShaderFilter` runs your own pixel shader over its input, such as a lens that bends the backdrop at the element's rim. A `ShaderFilterProgram` holds one module per shader format, and each backend runs the module in the format it accepts:
+
+| Backend | Accepted formats |
+|---|---|
+| Direct2D | `HlslBytecode` |
+| MewVG on OpenGL (Windows, X11) | `GlslSource` |
+| MewVG on Metal (macOS) | `MetalLibrary`, `MetalSource` |
+| GDI, OpenGL ES, browser | none |
+
+Where the backend has no module for its format, or rejects the module, the backdrop draws its `BackdropFallbackBrush`. The backend does not compile HLSL; compile it to bytecode yourself (for example with `D3DCompile` from `d3dcompiler_47.dll`, or `fxc` at build time).
+
+```csharp
+var program = new ShaderFilterProgram(
+[
+    new ShaderModuleDescriptor(ShaderModuleFormat.GlslSource, "main", glslBytes),
+    new ShaderModuleDescriptor(ShaderModuleFormat.HlslBytecode, "main", hlslBytecode),
+    new ShaderModuleDescriptor(ShaderModuleFormat.MetalSource, "lens", metalBytes),
+], parameterCount: 2);
+
+border.BackdropFilter = new ShaderFilter(program, [strength, width], input: new BlurFilter(6));
+```
+
+Filters are immutable: to change a parameter, assign a new `ShaderFilter` with the same program. Each device builds the program once, so keep the program and make new filters from it.
+
+A program can read up to four inputs. Give the count when you make the program, and the same number of inputs to each filter; `null` or `SourceFilter.Instance` stands for the backdrop as read. A lens that refracts the blurred backdrop inside its shape and shows the backdrop as it is outside takes two:
+
+```csharp
+var program = new ShaderFilterProgram(modules, parameterCount: 2, inputCount: 2);
+border.BackdropFilter = new ShaderFilter(program, [strength, width], [new BlurFilter(6), SourceFilter.Instance]);
+```
+
+The output takes the size and place of the first input. Where the window has transparency, the backdrop clears the element's box before it draws the filter's output, so whatever the shader leaves transparent shows what is behind the window. A shader that draws only part of the box should return the unfiltered input in the rest, as the two-input lens above does.
+
+Every module reads the same constant block, in 16-byte vectors:
+
+| Vector | Contents |
+|---|---|
+| 0 | output width and height in pixels, pixels per DIP, input count |
+| 1 | the element's box in output pixels: left, top, right, bottom |
+| 2 | the box's corner radii in pixels: top left, top right, bottom right, bottom left |
+| 3 + 2i | input i: where its pixels start in output pixels (x, y), and its width and height in pixels |
+| 4 + 2i | input i: input pixel position to texture coordinate, `uv = x * xy + zw` (zero for HLSL) |
+| 11 and on | the parameters, four to a vector, the unused tail zero |
+
+The vectors of inputs the program does not read are zero, and the parameters start at vector 11 for any input count. Positions are pixels from the top-left corner, and colors are premultiplied. The box can reach past the input when the element is partly outside the window. To read input i at output position `p`, take the input pixel `x = clamp(p - start, 0.5, size - 0.5)`; a clamped sample repeats the edge pixel, as the blur does.
+
+How each format binds:
+
+| Format | Stage | Position | Inputs | Constant block |
+|---|---|---|---|---|
+| `GlslSource` | fragment shader, `#version 140` or later | `in vec2 mew_position` | `uniform sampler2D mew_input0` to `mew_input3` | `uniform vec4 mew_constants[N]` |
+| `HlslBytecode` | pixel shader, `ps_4_0` or later, input signature `SV_POSITION`, `SCENE_POSITION`, then `TEXCOORD0` to `TEXCOORD(n-1)` for n inputs | `SCENE_POSITION.xy` | `t0` to `t3` with `s0` to `s3`; the coordinate of input pixel `x` is `TEXCOORDi.xy + (x - SCENE_POSITION.xy) * TEXCOORDi.zw` | `cbuffer : register(b0)` |
+| `MetalSource`, `MetalLibrary` | fragment function named by the entry point | `float2 mew_position [[user(mew_position)]]` in the stage input | `texture(0)` to `texture(3)`, `sampler(0)` | `buffer(0)` |
+
+The `MewUI.LiquidGlass.Sample` project has a two-input lens written in all three formats.
+
 ### Cost
 
-A frame redraws the backdrop only where something under its box changed, and only as far as the blur reaches from the change. Inside a faded element or a cached element the backdrop is read and filtered whole whenever anything in its box is redrawn. A larger box and a larger blur radius cost more.
+A frame redraws the backdrop only where something under its box changed, and only as far as the blur reaches from the change. Inside a faded element or a cached element the backdrop is read and filtered whole whenever anything in its box is redrawn. A larger box and a larger blur radius cost more. A shader filter may read any pixel of its input, so its backdrop is read and filtered whole whenever anything under its box changes.
 
 ## System backdrop
 
