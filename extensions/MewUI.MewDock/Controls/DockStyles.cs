@@ -128,6 +128,15 @@ internal static class DockStyles
             },
             new StateTrigger
             {
+                Match = VisualStateFlags.Pressed,
+                Setters =
+                [
+                    Setter.Create(Control.BackgroundProperty, (Theme t) => t.Palette.ButtonHoverBackground),
+                    Setter.Create(Control.BorderBrushProperty, (Theme t) => Color.Composite(t.Palette.ControlBorder, t.Palette.AccentBorderHotOverlay)),
+                ],
+            },
+            new StateTrigger
+            {
                 Match = VisualStateFlags.Selected,
                 Setters = [Setter.Create(Control.BackgroundProperty, (Theme t) => t.Palette.ContainerBackground)],
             },
