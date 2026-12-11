@@ -9,8 +9,9 @@ public sealed partial class DatePicker : DropDownBase
 {
     static DatePicker() { }
 
-    private static readonly bool _popupStyleRegistered =
-        FrameworkNamedStyles.Register("datepicker-popup", BuiltInStyles.CreateDatePickerPopupStyle);
+    /// <summary>Name of the style the drop-down calendar wears, which an application style sheet can redefine.</summary>
+    public static readonly string PopupStyleName =
+        FrameworkNamedStyles.RegisterName("datepicker-popup", BuiltInStyles.CreateDatePickerPopupStyle);
 
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<DatePicker>(DefaultStyles.CreateDatePickerStyle);
@@ -92,7 +93,7 @@ public sealed partial class DatePicker : DropDownBase
         _calendar = new Calendar
         {
             FirstDayOfWeek = FirstDayOfWeek,
-            StyleName = BuiltInStyles.DatePickerPopup,
+            StyleName = PopupStyleName,
         };
 
         if (SelectedDate.HasValue)

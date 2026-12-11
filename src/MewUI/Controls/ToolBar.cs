@@ -15,14 +15,17 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<ToolBar>(DefaultStyles.CreateToolBarStyle);
 
-    // The parts are ordinary controls wearing a named style, so a button the application puts in a host
-    // can wear the same one and an application style sheet can redefine all of them at once.
-    private static readonly bool _buttonStyleRegistered =
-        FrameworkNamedStyles.Register("toolbar-button", DefaultStyles.CreateToolBarButtonStyle);
-    private static readonly bool _toggleButtonStyleRegistered =
-        FrameworkNamedStyles.Register("toolbar-toggle-button", DefaultStyles.CreateToolBarToggleButtonStyle);
-    private static readonly bool _labelStyleRegistered =
-        FrameworkNamedStyles.Register("toolbar-label", DefaultStyles.CreateToolBarLabelStyle);
+    /// <summary>Name of the style a button entry wears; a button the application hosts can name it too.</summary>
+    public static readonly string ButtonStyleName =
+        FrameworkNamedStyles.RegisterName("toolbar-button", DefaultStyles.CreateToolBarButtonStyle);
+
+    /// <summary>Name of the style a toggle entry wears; a toggle button the application hosts can name it too.</summary>
+    public static readonly string ToggleButtonStyleName =
+        FrameworkNamedStyles.RegisterName("toolbar-toggle-button", DefaultStyles.CreateToolBarToggleButtonStyle);
+
+    /// <summary>Name of the style a label entry wears; a label the application hosts can name it too.</summary>
+    public static readonly string LabelStyleName =
+        FrameworkNamedStyles.RegisterName("toolbar-label", DefaultStyles.CreateToolBarLabelStyle);
 
     /// <summary>How entries show their commands unless the entry overrides it.</summary>
     public static readonly MewProperty<CommandPresentationMode> ItemPresentationProperty =
@@ -344,7 +347,7 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
                 // materialized here from the same command presentation a button would have used.
                 var toggleButton = new ToggleButton
                 {
-                    StyleName = BuiltInStyles.ToolBarToggleButton,
+                    StyleName = ToggleButtonStyleName,
                     Command = toggle.Command,
                     CommandData = toggle.CommandData,
                     Content = BuildCommandContent(toggle),
@@ -374,7 +377,7 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
                 // from the entry or the toolbar, and an entry with no icon has to fall back to text.
                 return new Button
                 {
-                    StyleName = BuiltInStyles.ToolBarButton,
+                    StyleName = ButtonStyleName,
                     Command = item.Command,
                     CommandData = item.CommandData,
                     Content = BuildCommandContent(item),
@@ -386,7 +389,7 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
             case ToolBarLabelItem label:
                 return new Label
                 {
-                    StyleName = BuiltInStyles.ToolBarLabel,
+                    StyleName = LabelStyleName,
                     Text = label.Text,
 
                     // A label runs nothing, so a press on it belongs to the group under it: that is what

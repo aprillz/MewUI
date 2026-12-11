@@ -124,11 +124,12 @@ public partial class NavigationList : SelectingItemsControl
         container.ShowsRowState = isItem;
         if (container.GetType() == typeof(ItemContainer))
         {
-            container.StyleName = isItem ? ItemContainerStyleName ?? _itemStyleName : null;
+            container.StyleName = isItem ? ItemContainerStyleName ?? ItemStyleName : null;
         }
     }
 
-    private static readonly string _itemStyleName = RegisterItemStyle("navigation-list-item", static theme => RowsLayout.DefaultListRowHeight(theme));
+    /// <summary>Name of the style a selectable row wears unless <see cref="ScrollableItemsBase.ItemContainerStyleName"/> names another.</summary>
+    public static readonly string ItemStyleName = RegisterItemStyle("navigation-list-item", static theme => RowsLayout.DefaultListRowHeight(theme));
 
     /// <summary>Registers the style of a selectable row with the least height it takes.</summary>
     internal static string RegisterItemStyle(string name, Func<Theme, double> minHeight)

@@ -44,74 +44,24 @@ public static class BuiltInStyles
     }
 
     /// <summary>Gets the style name of a <see cref="ComboBox"/> drop-down list popup.</summary>
-    public static string ComboBoxPopup
-    {
-        get
-        {
-            FrameworkNamedStyles.Register("combobox-popup", CreateComboBoxPopupStyle);
-            return "combobox-popup";
-        }
-    }
+    [Obsolete("Use ComboBox.PopupStyleName.")]
+    public static string ComboBoxPopup => ComboBox.PopupStyleName;
 
     /// <summary>Gets the style name of a <see cref="DatePicker"/> calendar popup.</summary>
-    public static string DatePickerPopup
-    {
-        get
-        {
-            FrameworkNamedStyles.Register("datepicker-popup", CreateDatePickerPopupStyle);
-            return "datepicker-popup";
-        }
-    }
+    [Obsolete("Use DatePicker.PopupStyleName.")]
+    public static string DatePickerPopup => DatePicker.PopupStyleName;
 
     /// <summary>Gets the style name of a toolbar entry's button.</summary>
-    public static string ToolBarButton
-    {
-        get
-        {
-            FrameworkNamedStyles.Register("toolbar-button", DefaultStyles.CreateToolBarButtonStyle);
-            return "toolbar-button";
-        }
-    }
+    [Obsolete("Use ToolBar.ButtonStyleName.")]
+    public static string ToolBarButton => ToolBar.ButtonStyleName;
 
     /// <summary>Gets the style name of a toolbar entry's toggle button.</summary>
-    public static string ToolBarToggleButton
-    {
-        get
-        {
-            FrameworkNamedStyles.Register("toolbar-toggle-button", DefaultStyles.CreateToolBarToggleButtonStyle);
-            return "toolbar-toggle-button";
-        }
-    }
+    [Obsolete("Use ToolBar.ToggleButtonStyleName.")]
+    public static string ToolBarToggleButton => ToolBar.ToggleButtonStyleName;
 
     /// <summary>Gets the style name of a toolbar label entry.</summary>
-    public static string ToolBarLabel
-    {
-        get
-        {
-            FrameworkNamedStyles.Register("toolbar-label", DefaultStyles.CreateToolBarLabelStyle);
-            return "toolbar-label";
-        }
-    }
-
-    /// <summary>Gets the style name of a button in a <see cref="ButtonGroup"/>.</summary>
-    public static string ButtonGroupButton
-    {
-        get
-        {
-            FrameworkNamedStyles.Register(ButtonGroup.BUTTON_STYLE_NAME, DefaultStyles.CreateButtonGroupButtonStyle);
-            return ButtonGroup.BUTTON_STYLE_NAME;
-        }
-    }
-
-    /// <summary>Gets the style name of a toggle button in a <see cref="ButtonGroup"/>.</summary>
-    public static string ButtonGroupToggleButton
-    {
-        get
-        {
-            FrameworkNamedStyles.Register(ButtonGroup.TOGGLE_BUTTON_STYLE_NAME, DefaultStyles.CreateButtonGroupToggleButtonStyle);
-            return ButtonGroup.TOGGLE_BUTTON_STYLE_NAME;
-        }
-    }
+    [Obsolete("Use ToolBar.LabelStyleName.")]
+    public static string ToolBarLabel => ToolBar.LabelStyleName;
 
     private static readonly (string Name, Func<Style> Factory)[] _all =
     [
@@ -123,8 +73,8 @@ public static class BuiltInStyles
         ("toolbar-button", DefaultStyles.CreateToolBarButtonStyle),
         ("toolbar-toggle-button", DefaultStyles.CreateToolBarToggleButtonStyle),
         ("toolbar-label", DefaultStyles.CreateToolBarLabelStyle),
-        (ButtonGroup.BUTTON_STYLE_NAME, DefaultStyles.CreateButtonGroupButtonStyle),
-        (ButtonGroup.TOGGLE_BUTTON_STYLE_NAME, DefaultStyles.CreateButtonGroupToggleButtonStyle),
+        ("button-group-button", DefaultStyles.CreateButtonGroupButtonStyle),
+        ("button-group-toggle-button", DefaultStyles.CreateButtonGroupToggleButtonStyle),
     ];
 
     internal static void Register(StyleSheet sheet)
