@@ -136,7 +136,7 @@ public sealed class DockingManager : Panel
         _model = model;
         // Content of a tab the new layout still has (by id) stays with it; the rest is let go.
         PruneHosts();
-        _view = ExtendedDock.CreateView(model, ResolveHost, ResolveHeader, ConfigureTabMenuForNode, ConfigureGroupMenuForNode, RequestClose);
+        _view = ExtendedDock.CreateView(model, ResolveHost, ResolveHeader, ConfigureTabMenuForNode, ConfigureGroupMenuForNode, RequestClose, GetOrCreatePane, GetOrCreateGroup);
 
         _view.Content = _centerContent;
         _model.ChangesCompleted += OnModelChanged;

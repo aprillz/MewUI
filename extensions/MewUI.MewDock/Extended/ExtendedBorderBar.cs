@@ -6,11 +6,11 @@ using Aprillz.MewUI.Rendering;
 namespace Aprillz.MewUI.MewDock.Extended;
 
 /// <summary>
-/// The Unpinned (auto-hide) Tool Dock: the faithful <see cref="FlexBorderBar"/> edge strip plus a caption bar on
+/// The Unpinned (auto-hide) Tool Dock: the faithful <see cref="DockEdgeBar"/> edge strip plus a caption bar on
 /// top of the instant-expand panel (title + pin/close). It does NOT host a bottom tab strip or splitting - those
 /// belong to a Pinned Tool TabSet. Clicking an edge tab instant-expands that tool; the pin re-docks/auto-hides.
 /// </summary>
-internal sealed class ExtendedBorderBar : FlexBorderBar
+internal sealed class ExtendedBorderBar : DockEdgeBar
 {
     private readonly DockCaption _caption;
 
@@ -21,13 +21,13 @@ internal sealed class ExtendedBorderBar : FlexBorderBar
     }
 
     // Auto-hide strip tabs: no per-tab close, no drag, always-closed chrome.
-    protected override FlexBorderButton CreateButton(TabNode tab) => new ExtendedBorderButton(tab, _border, _context);
+    private protected override DockEdgeTabButton CreateButton(TabNode tab) => new ExtendedBorderButton(tab, _border, _context);
 
     // Auto-hide: the edge strip plus a gap reserve space (so the strip sits off the content); the revealed panel
     // overlays the document content.
-    public override double Footprint => BarThickness + SplitterSize;
+    internal override double Footprint => BarThickness + SplitterSize;
 
-    public override double OverlayExtent => Expanded ? PanelSize : 0;
+    internal override double OverlayExtent => Expanded ? PanelSize : 0;
 
     internal override void SyncSelection()
     {
@@ -45,7 +45,7 @@ internal sealed class ExtendedBorderBar : FlexBorderBar
 
     // The caption stays attached (and visited, so it follows the window it is in); a closed bar gives it no place, so
     // the framework neither draws nor hit-tests it. It is visited last because it is drawn over the strip.
-    protected override bool VisitChildrenCore(Func<Element, bool> visitor)
+    private protected override bool VisitChildrenCore(Func<Element, bool> visitor)
         => base.VisitChildrenCore(visitor) && visitor(_caption);
 
     protected override void ArrangeContent(Rect bounds)
@@ -58,7 +58,7 @@ internal sealed class ExtendedBorderBar : FlexBorderBar
         }
     }
 
-    protected override void MeasurePanel(Size panelSize)
+    private protected override void MeasurePanel(Size panelSize)
     {
         var inner = PanelInner(new Rect(0, 0, panelSize.Width, panelSize.Height));
         _caption.Measure(inner.Size);
@@ -67,7 +67,7 @@ internal sealed class ExtendedBorderBar : FlexBorderBar
 
     // Panel = caption (top) + content (below), inside the floated frame border. Use the SAME pixel-snapped frame as
     // OnRender so the caption edges line up with the border at fractional DPI (e.g. 150%) instead of being 1px off.
-    protected override void ArrangePanel(Rect panelRect)
+    private protected override void ArrangePanel(Rect panelRect)
     {
         if (!Expanded)
         {
@@ -85,7 +85,7 @@ internal sealed class ExtendedBorderBar : FlexBorderBar
 
     /// <summary>The area inside the floated panel's frame border, where the caption and the content go.</summary>
     private Rect PanelInner(Rect panelRect)
-        => DockPixels.Inside(GetSnappedBorderBounds(FloatPanel(panelRect)), Theme.Metrics.ControlBorderThickness, GetDpi() / 96.0);
+        => DockPixels.Inside(GetSnappedBorderBounds(FloatPanel(panelRect)), BorderThickness, GetDpi() / 96.0);
 
     // The revealed panel floats off the strip by the border gap on the STRIP-facing side only (the other sides reach
     // the dock-area edges).
@@ -103,9 +103,7 @@ internal sealed class ExtendedBorderBar : FlexBorderBar
 
     protected override void OnRender(IGraphicsContext context)
     {
-        // Strip background only; the revealed panel is a FLOATING box with every corner rounded and no pierce (the
-        // faithful base draws a directional, strip-connected frame, which is wrong for an auto-hide overlay).
-        context.FillRectangle(_border.TabHeaderRect, Theme.Palette.ContainerBackground);
+        // The revealed panel floats off the strip, so every corner is rounded and no tab joins it.
         if (!Expanded)
         {
             return;
@@ -115,23 +113,20 @@ internal sealed class ExtendedBorderBar : FlexBorderBar
         {
             return;
         }
-        double r = Theme.Metrics.ControlCornerRadius;
-        double t = Theme.Metrics.ControlBorderThickness;
-        // Styled border (same accent-on-focus colour + transition as the other panes; see DockStyles).
         DrawBackgroundAndBorder(context, GetSnappedBorderBounds(panel),
-            Theme.Palette.ContainerBackground, GetValue(Control.BorderBrushProperty), new Thickness(t), new CornerRadius(r));
+            GetValue(BackgroundProperty), GetValue(BorderBrushProperty), new Thickness(BorderThickness), new CornerRadius(CornerRadius));
     }
 
-    // Focused while the auto-hide pane is revealed and no tabset holds focus (drives the accent border via the style).
+    // The revealed pane is the active one while no group is.
     protected override VisualState ComputeVisualState()
     {
         var state = base.ComputeVisualState();
         var flags = state.Flags & ~VisualStateFlags.Focused;
         if (Expanded && _border.Model.FocusedTabSet is null)
         {
-            flags |= VisualStateFlags.Focused;
+            flags |= VisualStateFlags.Active;
         }
-        return new VisualState { Flags = flags };
+        return state with { Flags = flags };
     }
 
     protected override UIElement? OnHitTest(Point point)

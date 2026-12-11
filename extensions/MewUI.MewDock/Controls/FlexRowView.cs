@@ -5,7 +5,7 @@ namespace Aprillz.MewUI.MewDock.Controls;
 
 /// <summary>
 /// Renders a <see cref="RowNode"/> by splitting its rect among its children proportional to weight along the
-/// row's orientation, with a draggable <see cref="FlexSplitter"/> between adjacent children. It follows the row's
+/// row's orientation, with a draggable <see cref="DockSplitter"/> between adjacent children. It follows the row's
 /// children as they are inserted and removed, keeping the views of the children that stay. A splitter drag changes
 /// the weights live and commits them with an AdjustWeights action when it ends.
 /// </summary>
@@ -13,7 +13,7 @@ internal sealed class FlexRowView : Panel, INodeView
 {
     private readonly RowNode _row;
     private readonly FlexViewContext _context;
-    private readonly List<FlexSplitter> _splitters = new();
+    private readonly List<DockSplitter> _splitters = new();
     private readonly HashSet<Node> _observed = new();
     private Orientation _splitterOrientation;
     private bool _released;
@@ -159,10 +159,10 @@ internal sealed class FlexRowView : Panel, INodeView
         InvalidateMeasure();
     }
 
-    private FlexSplitter CreateSplitter()
+    private DockSplitter CreateSplitter()
     {
         bool horizontal = _splitterOrientation == Orientation.Horizontal;
-        var splitter = new FlexSplitter { IsColumnAxis = !horizontal, BarThickness = _row.Model.SplitterSize };
+        var splitter = new DockSplitter { IsColumnAxis = !horizontal, BarThickness = _row.Model.SplitterSize };
 
         // The splitter before child index (FlexLayout RowNode.calculateSplit indexes by the child to its right).
         int index = 0;

@@ -17,7 +17,9 @@ internal static class ExtendedDock
         Func<TabNode, UIElement?>? header = null,
         Action<TabNode, ContextMenu, CommandScope>? configureTabMenu = null,
         Action<TabSetNode, ContextMenu, CommandScope>? configureGroupMenu = null,
-        Action<TabNode>? requestClose = null)
+        Action<TabNode>? requestClose = null,
+        Func<TabNode, DockPane>? pane = null,
+        Func<TabSetNode, DockGroup>? group = null)
     {
         // No flags anywhere: the model behavior comes from the ExtendedDockModel type, the view behavior from the
         // Extended view types this factory wires (ExtendedLayoutView / ExtendedBorderBar / ExtendedBorderButton).
@@ -27,7 +29,9 @@ internal static class ExtendedDock
             tabSet => DockCaption.ForTool(tabSet, context!.Close),
             configureTabMenu,
             configureGroupMenu,
-            requestClose);
+            requestClose,
+            pane,
+            group);
         var view = new ExtendedLayoutView(model, context);
         view.Initialize();
         return view;

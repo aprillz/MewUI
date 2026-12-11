@@ -23,7 +23,7 @@ internal class FlexLayoutView : Panel
     private readonly FlexViewContext _context;
     private readonly string _layoutId;
     private readonly bool _isMain;
-    private readonly Dictionary<BorderNode, FlexBorderBar> _bars = new();
+    private readonly Dictionary<BorderNode, DockEdgeBar> _bars = new();
     private readonly HashSet<BorderNode> _observedBorders = new();
     private readonly Dictionary<string, (Window Window, FlexLayoutView View)> _popouts = new();
     // Content of the document tree and the pinned docks, drawn over them and under the border strips.
@@ -32,7 +32,7 @@ internal class FlexLayoutView : Panel
     private readonly PaneLayer _revealLayer = new();
     private UIElement? _rootView;
     private UIElement? _content;
-    private FlexDropTargetIndicator? _indicator;
+    private DockDropIndicatorHost? _indicator;
     private EdgeDockIndicators? _edgeIndicators;
     private DockLocation? _revealedBorder;
     private DockLocation? _pendingDocumentEdge;
@@ -45,7 +45,6 @@ internal class FlexLayoutView : Panel
         _context = context;
         _layoutId = layoutId ?? DockModel.MainLayoutId;
         _isMain = _layoutId == DockModel.MainLayoutId;
-        StyleSheet = DockStyles.CreateStyleSheet();
         AllowDrop = true;
 
         Add(_dockedLayer);
@@ -114,7 +113,7 @@ internal class FlexLayoutView : Panel
 
     private protected UIElement? RootView => _rootView;
 
-    private protected FlexDropTargetIndicator? Indicator => _indicator;
+    private protected DockDropIndicatorHost? Indicator => _indicator;
 
     // Edge-region seams: a feature layer that reserves edge regions around the document (the Extended pinned
     // docks) hooks the sync / measure / arrange / drag pipeline here. Faithful: no regions, no-ops.
@@ -330,7 +329,7 @@ internal class FlexLayoutView : Panel
             border.IsShowing = show;
             if (show && !_bars.ContainsKey(border))
             {
-                var bar = _context.BorderView?.Invoke(border, _context) ?? new FlexBorderBar(border, _context);
+                var bar = _context.BorderView?.Invoke(border, _context) ?? new DockEdgeBar(border, _context);
                 _bars[border] = bar;
                 // Border strips go over the docked content and under the revealed content.
                 Insert(IndexOfChild(_revealLayer), bar);
@@ -385,7 +384,7 @@ internal class FlexLayoutView : Panel
             {
                 continue;
             }
-            if (FlexTabSetView.EffectiveSelected(tabSet) is TabNode tab && _context.Host(tab) is PaneHost host)
+            if (DockGroupView.EffectiveSelected(tabSet) is TabNode tab && _context.Host(tab) is PaneHost host)
             {
                 docked.Add(host);
             }
@@ -447,6 +446,7 @@ internal class FlexLayoutView : Panel
                     }
                 }
             };
+            window.StyleSheet = ScopedStyleSheet();
             _popouts[capturedId] = (window, childView);
             window.Show(FindVisualRoot() as Window);
         }
@@ -473,8 +473,41 @@ internal class FlexLayoutView : Panel
         }
     }
 
+    /// <summary>The style sheet in effect at this view: the nearest one up the tree.</summary>
+    private StyleSheet? ScopedStyleSheet()
+    {
+        for (Element? node = this; node is not null; node = node.Parent)
+        {
+            if (node is FrameworkElement element && element.StyleSheet is not null)
+            {
+                return element.StyleSheet;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Hands the floating windows the style sheet the dock is under, since they are outside its tree.</summary>
+    private void SyncPopoutStyleSheets()
+    {
+        if (!_isMain || _popouts.Count == 0)
+        {
+            return;
+        }
+
+        var sheet = ScopedStyleSheet();
+        foreach (var (window, _) in _popouts.Values)
+        {
+            if (!ReferenceEquals(window.StyleSheet, sheet))
+            {
+                window.StyleSheet = sheet;
+            }
+        }
+    }
+
     protected override Size MeasureContent(Size availableSize)
     {
+        // A style sheet change above the dock re-measures it, which is when the floating windows catch up.
+        SyncPopoutStyleSheets();
         var remaining = ReserveBorders(new Rect(0, 0, availableSize.Width, availableSize.Height), arrange: false);
         remaining = MeasureEdgeRegions(remaining);
         _rootView?.Measure(remaining.Size);
@@ -515,7 +548,7 @@ internal class FlexLayoutView : Panel
         // Reserve an edge strip per border (top/bottom span the full width, then left/right between them).
         foreach (var location in BorderOrder)
         {
-            FlexBorderBar? bar = null;
+            DockEdgeBar? bar = null;
             foreach (var candidate in _bars.Values)
             {
                 if (candidate.Location == location)
@@ -759,7 +792,7 @@ internal class FlexLayoutView : Panel
     {
         if (_indicator is null && FindVisualRoot() is Window window)
         {
-            _indicator = new FlexDropTargetIndicator(window.OverlayLayer);
+            _indicator = new DockDropIndicatorHost(window.OverlayLayer);
             window.OverlayLayer.Add(_indicator);
         }
     }
