@@ -152,17 +152,7 @@ public static class ImageDecoders
             return false;
         }
 
-        bool ok = decoder is IByteArrayImageDecoder fast
-            ? fast.TryDecode(encoded, out bitmap)
-            : decoder.TryDecode(encoded, out bitmap);
-        if (!ok)
-        {
-            DiagLog.Write($"ImageDecoders: Decode failed for '{decoder.Id}' (length={encoded.Length}).");
-            return false;
-        }
-
-        orientation = decoder.ReadOrientation(encoded);
-        return true;
+        return EncodedImageDecoding.TryDecode(decoder, encoded, out bitmap, out orientation);
     }
 
     private static IImageDecoder? FindDecoder(ReadOnlySpan<byte> encoded)
@@ -205,14 +195,13 @@ public static class ImageDecoders
     internal static bool TryReadMetadata(ReadOnlySpan<byte> encoded, out ImageMetadata metadata)
     {
         var decoder = FindDecoder(encoded);
-        if (decoder is IImageMetadataDecoder metadataDecoder
-            && metadataDecoder.TryReadMetadata(encoded, out metadata))
+        if (decoder == null)
         {
-            return true;
+            metadata = default;
+            return false;
         }
 
-        metadata = default;
-        return false;
+        return EncodedImageDecoding.TryReadMetadata(decoder, encoded, out metadata);
     }
 
     internal static bool TryDecode(
@@ -232,22 +221,7 @@ public static class ImageDecoders
             return false;
         }
 
-        bool decoded = decoder is ITargetSizeImageDecoder targetDecoder
-            ? targetDecoder.TryDecode(encoded, targetPixelWidth, targetPixelHeight, out bitmap)
-            : decoder is IByteArrayImageDecoder fast
-                ? fast.TryDecode(encoded, out bitmap)
-                : decoder.TryDecode(encoded, out bitmap);
-        if (!decoded)
-        {
-            bitmap = default;
-            return false;
-        }
-
-        if (bitmap.WidthPx > targetPixelWidth || bitmap.HeightPx > targetPixelHeight)
-        {
-            bitmap = Bgra32ImageResampler.FitWithin(bitmap, targetPixelWidth, targetPixelHeight);
-        }
-        orientation = decoder.ReadOrientation(encoded);
-        return true;
+        return EncodedImageDecoding.TryDecode(
+            decoder, encoded, targetPixelWidth, targetPixelHeight, out bitmap, out orientation);
     }
 }
