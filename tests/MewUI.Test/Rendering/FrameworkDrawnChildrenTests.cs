@@ -137,6 +137,26 @@ public sealed class FrameworkDrawnChildrenTests
     }
 
     [TestMethod]
+    public void AChildClip_StaysInWindowCoordinates_UnderAChildTransform()
+    {
+        if (!OperatingSystem.IsWindows()) { Assert.Inconclusive("GDI backend is Windows-only."); return; }
+
+        // The transform moves the second child to 70..130; the clip keeps 60..90 of the window, not of the moved child.
+        var host = new TwoChildHost { Shift = new Vector2(30, 0), ClipsSecondTo = new Rect(60, 40, 30, 20) };
+        Lay(host);
+        using var factory = new GdiGraphicsFactory();
+
+        var pixels = RenderSurface(factory, host.Render);
+        var plan = Plan(host);
+
+        Assert.AreEqual(_second, ReadPixel(pixels, 80, 50), "inside the window clip the moved child shows");
+        Assert.AreEqual(Color.White, ReadPixel(pixels, 100, 50), "past the window clip the moved child is cut away");
+        int clipIndex = Array.FindIndex(plan.Entries.ToArray(), entry => entry.Kind == CompositionEntryKind.ClipRect);
+        Assert.AreEqual(new Rect(60, 40, 30, 20), plan.Entries[clipIndex].Rect);
+        Assert.AreEqual(CompositionEntryKind.Transform, plan.Entries[clipIndex + 1].Kind, "the clip encloses the transform");
+    }
+
+    [TestMethod]
     public void AChildAttachedElsewhere_IsNotDrawnByTheVisitingHost()
     {
         if (!OperatingSystem.IsWindows()) { Assert.Inconclusive("GDI backend is Windows-only."); return; }

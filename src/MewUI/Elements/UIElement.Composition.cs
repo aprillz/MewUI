@@ -284,30 +284,9 @@ public abstract partial class UIElement
             return;
         }
 
-        bool transformed = TryGetChildTransform(out var transform) && !transform.IsIdentity;
-        double alpha = ChildAlpha;
-        bool scoped = transformed || alpha < 1;
-        if (scoped)
-        {
-            context.Save();
-            if (transformed)
-            {
-                context.SetTransform(transform * context.GetTransform());
-                if (!KeepsTextPixelSnapUnderChildTransform(transform))
-                {
-                    context.TextPixelSnap = false;
-                }
-            }
-
-            if (alpha < 1)
-            {
-                CompositionAlpha.Multiply(context, alpha);
-            }
-        }
-
         var renderers = _childRenderers ??= new Stack<ChildRenderer>();
         var renderer = renderers.Count > 0 ? renderers.Pop() : new ChildRenderer();
-        renderer.Begin(this, context);
+        renderer.Begin(this, context, GetChildScope());
         try
         {
             VisitChildrenInPaintOrder(renderer.Visitor);
@@ -316,10 +295,6 @@ public abstract partial class UIElement
         {
             renderer.End();
             renderers.Push(renderer);
-            if (scoped)
-            {
-                context.Restore();
-            }
         }
     }
 
@@ -332,21 +307,9 @@ public abstract partial class UIElement
         builder.Content(0);
         if (this is IVisualTreeHost)
         {
-            bool transformed = TryGetChildTransform(out var transform) && !transform.IsIdentity;
-            if (transformed)
-            {
-                builder.PushTransform(transform, disablesTextPixelSnap: !KeepsTextPixelSnapUnderChildTransform(transform));
-            }
-
-            double alpha = ChildAlpha;
-            if (alpha < 1)
-            {
-                builder.PushAlpha(alpha);
-            }
-
             var planners = _childPlanners ??= new Stack<ChildPlanner>();
             var planner = planners.Count > 0 ? planners.Pop() : new ChildPlanner();
-            planner.Begin(this, builder);
+            planner.Begin(this, builder, GetChildScope());
             try
             {
                 VisitChildrenInPaintOrder(planner.Visitor);
@@ -355,16 +318,6 @@ public abstract partial class UIElement
             {
                 planner.End();
                 planners.Push(planner);
-            }
-
-            if (alpha < 1)
-            {
-                builder.Pop();
-            }
-
-            if (transformed)
-            {
-                builder.Pop();
             }
         }
 
@@ -408,6 +361,18 @@ public abstract partial class UIElement
         }
     }
 
+    private ChildScope GetChildScope()
+    {
+        bool transformed = TryGetChildTransform(out var transform) && !transform.IsIdentity;
+        return new ChildScope(transformed, transform, transformed && !KeepsTextPixelSnapUnderChildTransform(transform), ChildAlpha);
+    }
+
+    /// <summary>The transform and alpha a host draws its children under, inside each child's clip.</summary>
+    private readonly record struct ChildScope(bool Transformed, Matrix3x2 Transform, bool DisablesTextPixelSnap, double Alpha)
+    {
+        internal bool IsPlain => !Transformed && Alpha >= 1;
+    }
+
     /// <summary>
     /// Draws the children a host visits, grouping neighbours that share a clip under one scope. Pooled per
     /// thread, since a child's own drawing visits its children with another instance.
@@ -416,6 +381,8 @@ public abstract partial class UIElement
     {
         private UIElement? _host;
         private IGraphicsContext? _context;
+        private ChildScope _scope;
+        private bool _runOpen;
         private ChildClip? _openClip;
 
         internal ChildRenderer()
@@ -425,16 +392,18 @@ public abstract partial class UIElement
 
         internal Func<Element, bool> Visitor { get; }
 
-        internal void Begin(UIElement host, IGraphicsContext context)
+        internal void Begin(UIElement host, IGraphicsContext context, ChildScope scope)
         {
             _host = host;
             _context = context;
+            _scope = scope;
+            _runOpen = false;
             _openClip = null;
         }
 
         internal void End()
         {
-            CloseClip();
+            CloseRun();
             _host = null;
             _context = null;
         }
@@ -447,45 +416,74 @@ public abstract partial class UIElement
             }
 
             var clip = _host!.GetChildClip(visual);
-            if (clip != _openClip)
+            if (!_runOpen || clip != _openClip)
             {
-                CloseClip();
-                if (clip is ChildClip opened)
-                {
-                    var context = _context!;
-                    context.Save();
-                    if (opened.IsRounded)
-                    {
-                        context.SetClipRoundedRect(opened.Rect, opened.RadiusX, opened.RadiusY);
-                    }
-                    else
-                    {
-                        context.SetClip(opened.Rect);
-                    }
-
-                    _openClip = opened;
-                }
+                CloseRun();
+                OpenRun(clip);
             }
 
             visual.Render(_context!);
             return true;
         }
 
-        private void CloseClip()
+        private void OpenRun(ChildClip? clip)
         {
-            if (_openClip != null)
+            if (clip == null && _scope.IsPlain)
+            {
+                return;
+            }
+
+            var context = _context!;
+            context.Save();
+            // The clip is in window coordinates, so it is set before the transform rather than under it.
+            if (clip is ChildClip opened)
+            {
+                if (opened.IsRounded)
+                {
+                    context.SetClipRoundedRect(opened.Rect, opened.RadiusX, opened.RadiusY);
+                }
+                else
+                {
+                    context.SetClip(opened.Rect);
+                }
+            }
+
+            if (_scope.Transformed)
+            {
+                context.SetTransform(_scope.Transform * context.GetTransform());
+                if (_scope.DisablesTextPixelSnap)
+                {
+                    context.TextPixelSnap = false;
+                }
+            }
+
+            if (_scope.Alpha < 1)
+            {
+                CompositionAlpha.Multiply(context, _scope.Alpha);
+            }
+
+            _runOpen = true;
+            _openClip = clip;
+        }
+
+        private void CloseRun()
+        {
+            if (_runOpen)
             {
                 _context!.Restore();
+                _runOpen = false;
                 _openClip = null;
             }
         }
     }
 
-    /// <summary>Writes the children a host visits into a plan, with the same clip grouping as <see cref="ChildRenderer"/>.</summary>
+    /// <summary>Writes the children a host visits into a plan, with the same scopes as <see cref="ChildRenderer"/>.</summary>
     private sealed class ChildPlanner
     {
         private UIElement? _host;
         private CompositionPlanBuilder? _builder;
+        private ChildScope _scope;
+        private int _openScopes;
         private ChildClip? _openClip;
 
         internal ChildPlanner()
@@ -495,16 +493,18 @@ public abstract partial class UIElement
 
         internal Func<Element, bool> Visitor { get; }
 
-        internal void Begin(UIElement host, CompositionPlanBuilder builder)
+        internal void Begin(UIElement host, CompositionPlanBuilder builder, ChildScope scope)
         {
             _host = host;
             _builder = builder;
+            _scope = scope;
+            _openScopes = 0;
             _openClip = null;
         }
 
         internal void End()
         {
-            CloseClip();
+            CloseRun();
             _host = null;
             _builder = null;
         }
@@ -517,22 +517,10 @@ public abstract partial class UIElement
             }
 
             var clip = _host!.GetChildClip(visual);
-            if (clip != _openClip)
+            if (_openScopes == 0 || clip != _openClip)
             {
-                CloseClip();
-                if (clip is ChildClip opened)
-                {
-                    if (opened.IsRounded)
-                    {
-                        _builder!.PushClipRoundedRect(opened.Rect, opened.RadiusX, opened.RadiusY);
-                    }
-                    else
-                    {
-                        _builder!.PushClipRect(opened.Rect);
-                    }
-
-                    _openClip = opened;
-                }
+                CloseRun();
+                OpenRun(clip);
             }
 
             if (_host.IsChildFrame(visual))
@@ -549,13 +537,46 @@ public abstract partial class UIElement
             return true;
         }
 
-        private void CloseClip()
+        private void OpenRun(ChildClip? clip)
         {
-            if (_openClip != null)
+            var builder = _builder!;
+            if (clip is ChildClip opened)
+            {
+                if (opened.IsRounded)
+                {
+                    builder.PushClipRoundedRect(opened.Rect, opened.RadiusX, opened.RadiusY);
+                }
+                else
+                {
+                    builder.PushClipRect(opened.Rect);
+                }
+
+                _openScopes++;
+            }
+
+            if (_scope.Transformed)
+            {
+                builder.PushTransform(_scope.Transform, _scope.DisablesTextPixelSnap);
+                _openScopes++;
+            }
+
+            if (_scope.Alpha < 1)
+            {
+                builder.PushAlpha(_scope.Alpha);
+                _openScopes++;
+            }
+
+            _openClip = clip;
+        }
+
+        private void CloseRun()
+        {
+            for (; _openScopes > 0; _openScopes--)
             {
                 _builder!.Pop();
-                _openClip = null;
             }
+
+            _openClip = null;
         }
     }
 
