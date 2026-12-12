@@ -18,12 +18,8 @@ namespace Aprillz.MewUI;
 /// </remarks>
 public sealed class ImageSource : IOrientedImageSource, IImageMetadataSource, IDecodedPixelCacheOwner, IDisposable
 {
-    private delegate bool EncodedImageDecoder(byte[] encoded, out Bgra32PixelBuffer bitmap, out ImageOrientation orientation);
-    private delegate string? EncodedFormatDetector(ReadOnlySpan<byte> encoded);
-
     private readonly object _decodeLock = new();
-    private readonly EncodedImageDecoder? _decoder;
-    private readonly EncodedFormatDetector? _formatDetector;
+    private readonly EncodedImageCodec? _codec;
     private readonly SourceMemoryAccounting _memoryAccounting;
     private byte[]? _encoded;
     private string? _cachedFormatId;
@@ -39,22 +35,12 @@ public sealed class ImageSource : IOrientedImageSource, IImageMetadataSource, ID
     private StaticPixelBufferSource? _decodedPixelSource;
     private int _disposed;
 
-    private ImageSource(
-        byte[] encoded,
-        EncodedImageDecoder decoder,
-        EncodedFormatDetector? formatDetector = null,
-        string? knownFormatId = null)
+    private ImageSource(byte[] encoded, EncodedImageCodec codec)
     {
         ArgumentNullException.ThrowIfNull(encoded);
         _encoded = encoded;
         _memoryAccounting = new SourceMemoryAccounting(encoded.LongLength);
-        _decoder = decoder;
-        _formatDetector = formatDetector;
-        if (knownFormatId != null)
-        {
-            _cachedFormatId = knownFormatId;
-            _formatIdComputed = true;
-        }
+        _codec = codec;
     }
 
     private ImageSource(Bgra32PixelBuffer pixels)
@@ -97,7 +83,7 @@ public sealed class ImageSource : IOrientedImageSource, IImageMetadataSource, ID
         {
             if (!_formatIdComputed)
             {
-                _cachedFormatId = _encoded is null ? null : _formatDetector?.Invoke(_encoded);
+                _cachedFormatId = _encoded is null ? null : _codec?.DetectFormatId(_encoded);
                 _formatIdComputed = true;
             }
             return _cachedFormatId;
@@ -125,13 +111,13 @@ public sealed class ImageSource : IOrientedImageSource, IImageMetadataSource, ID
     /// Creates an <see cref="ImageSource"/> from encoded image bytes.
     /// </summary>
     public static ImageSource FromBytes(byte[] data) =>
-        new(data, ImageDecoders.TryDecode, ImageDecoders.DetectFormatId);
+        new(data, RegisteredImageCodec.Instance);
 
     internal static ImageSource FromPngBytes(byte[] data) =>
-        new(data, DecodePng, knownFormatId: "png");
+        new(data, new SingleDecoderImageCodec(new PngDecoder()));
 
     internal static ImageSource FromBmpBytes(byte[] data) =>
-        new(data, DecodeBmp, knownFormatId: "bmp");
+        new(data, new SingleDecoderImageCodec(new BmpDecoder()));
 
     /// <summary>
     /// Loads an <see cref="ImageSource"/> from a file path.
@@ -320,7 +306,7 @@ public sealed class ImageSource : IOrientedImageSource, IImageMetadataSource, ID
             if (!_metadataComputed)
             {
                 _metadataComputed = true;
-                bool succeeded = _encoded != null && ImageDecoders.TryReadMetadata(_encoded, out _metadata);
+                bool succeeded = _encoded != null && _codec != null && _codec.TryReadMetadata(_encoded, out _metadata);
                 RenderResourceMetrics.MetadataProbeCompleted(succeeded);
                 if (succeeded)
                 {
@@ -394,7 +380,7 @@ public sealed class ImageSource : IOrientedImageSource, IImageMetadataSource, ID
                 return true;
             }
 
-            if (_decodedValid && (_encoded is null || _decoder is null))
+            if (_decodedValid && (_encoded is null || _codec is null))
             {
                 // Raw-pixel source - wrap the existing buffer without invoking the decoder.
                 _decodedPixelSource = new StaticPixelBufferSource(
@@ -403,7 +389,7 @@ public sealed class ImageSource : IOrientedImageSource, IImageMetadataSource, ID
                 return true;
             }
 
-            if (_encoded is null || _decoder == null)
+            if (_encoded is null || _codec == null)
             {
                 pixelSource = null!;
                 return false;
@@ -416,8 +402,8 @@ public sealed class ImageSource : IOrientedImageSource, IImageMetadataSource, ID
             using var decodeReservation = ImageDecodeCoordinator.Acquire(estimatedTemporaryBytes);
             bool targetIsIntrinsic = targetPixelWidth >= intrinsicWidth && targetPixelHeight >= intrinsicHeight;
             bool decoded = targetIsIntrinsic
-                ? _decoder(_encoded, out var decodedBitmap, out var decodedOrientation)
-                : ImageDecoders.TryDecode(
+                ? _codec.TryDecode(_encoded, out var decodedBitmap, out var decodedOrientation)
+                : _codec.TryDecode(
                     _encoded,
                     targetPixelWidth,
                     targetPixelHeight,
@@ -477,7 +463,7 @@ public sealed class ImageSource : IOrientedImageSource, IImageMetadataSource, ID
                 // Cache FormatId before releasing encoded bytes so it remains available.
                 if (!_formatIdComputed)
                 {
-                    _cachedFormatId = _formatDetector?.Invoke(_encoded);
+                    _cachedFormatId = _codec?.DetectFormatId(_encoded);
                     _formatIdComputed = true;
                 }
                 _encoded = null;
@@ -525,18 +511,6 @@ public sealed class ImageSource : IOrientedImageSource, IImageMetadataSource, ID
         throw new NotSupportedException(
             $"Unsupported image format. Built-in decoders: BMP/PNG/JPEG. " +
             $"Detected: {FormatId ?? "unknown"}.");
-    }
-
-    private static bool DecodePng(byte[] encoded, out Bgra32PixelBuffer bitmap, out ImageOrientation orientation)
-    {
-        orientation = ImageOrientation.Identity;
-        return new PngDecoder().TryDecode(encoded, out bitmap);
-    }
-
-    private static bool DecodeBmp(byte[] encoded, out Bgra32PixelBuffer bitmap, out ImageOrientation orientation)
-    {
-        orientation = ImageOrientation.Identity;
-        return new BmpDecoder().TryDecode(encoded, out bitmap);
     }
 
     private readonly Dictionary<RenderDeviceIdentity, SharedImageRealization> _realizations = new();
