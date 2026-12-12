@@ -3,7 +3,7 @@
 #:property TargetFramework=net10.0
 #:property PublishAot=true
 #:property TrimMode=full
-#:package Aprillz.MewUI@0.22.1
+#:package Aprillz.MewUI@0.23.0
 
 using System.Net.Http;
 
