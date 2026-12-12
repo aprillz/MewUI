@@ -311,22 +311,8 @@ public sealed class CpuImageFilterExecutor : IImageFilterExecutor
 
     private FilterResult RenderDropShadow(DropShadowFilter ds, IImageFilterContext ctx)
     {
-        // Decompose to: Merge[
-        //   (mode == DrawShadowAndForeground ? Source : nothing),
-        //   Composite(Flood(color), Offset(dx, dy, Blur(σ, source-alpha)), op=In)
-        // ]
-        // Build the equivalent graph and let the standard evaluator handle it.
-        var input = ds.Input ?? SourceFilter.Instance;
-        ImageFilter shadow = new CompositeFilter(
-            foreground: new FloodFilter(ds.Color),
-            background: new OffsetFilter(ds.Dx, ds.Dy, new BlurFilter(ds.Radius, input)),
-            op: CompositeOp.In);
-
-        ImageFilter graph = ds.Mode == DropShadowMode.DrawShadowOnly
-            ? shadow
-            : new MergeFilter(shadow, input);
-
-        return Execute(graph, ctx);
+        // The expansion is virtual: building it here would mark its node types constructed in every filter app.
+        return Execute(ds.ExpandToPrimitives(), ctx);
     }
 
     // ─────────────────────────────────────────────────────────────────────

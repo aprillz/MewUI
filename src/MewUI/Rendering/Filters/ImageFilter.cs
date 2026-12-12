@@ -27,6 +27,14 @@ public abstract class ImageFilter
     /// executor's current source layer" - leaves of the graph that read the rendered content.
     /// </summary>
     public abstract IReadOnlyList<ImageFilter?> Inputs { get; }
+
+    /// <summary>
+    /// Returns the equivalent graph of primitive nodes for a composite node an executor evaluates by expansion.
+    /// </summary>
+    /// <remarks>
+    /// Virtual so the primitive node types an expansion builds stay out of an app that never makes the composite node.
+    /// </remarks>
+    internal virtual ImageFilter ExpandToPrimitives() => this;
 }
 
 /// <summary>
@@ -216,4 +224,23 @@ public sealed class DropShadowFilter(double dx, double dy, double radius, Color 
 
     /// <inheritdoc/>
     public override IReadOnlyList<ImageFilter?> Inputs => new[] { Input };
+
+    /// <summary>Returns <c>Merge(Input, Composite(Flood(Color), Offset(Dx, Dy, Blur(Radius, Input)), In))</c>, without the merge in shadow-only mode.</summary>
+    internal override ImageFilter ExpandToPrimitives()
+    {
+        var input = Input ?? SourceFilter.Instance;
+        ImageFilter shadow = new CompositeFilter(
+            foreground: new FloodFilter(Color),
+            background: new OffsetFilter(Dx, Dy, new BlurFilter(Radius, input)),
+            op: CompositeOp.In);
+
+        if (Mode == DropShadowMode.DrawShadowOnly)
+        {
+            return shadow;
+        }
+        else
+        {
+            return new MergeFilter(shadow, input);
+        }
+    }
 }
