@@ -9,6 +9,8 @@ namespace Aprillz.MewUI;
 /// </summary>
 public sealed class DragStartingEventArgs
 {
+    private IDataObject? _data;
+
     /// <summary>
     /// Gets the position (in element-local DIPs) where the drag candidate began.
     /// </summary>
@@ -23,7 +25,16 @@ public sealed class DragStartingEventArgs
     /// Gets or sets the data payload for the drag; <see langword="null"/> (or <see cref="Cancel"/>) skips
     /// starting a session.
     /// </summary>
-    public IDataObject? Data { get; set; }
+    public IDataObject? Data
+    {
+        get => _data;
+        set
+        {
+            // Only an app that supplies drag data reaches this setter, so only it carries the session code.
+            Input.WindowDragDropRouter.EnableSessions();
+            _data = value;
+        }
+    }
 
     /// <summary>
     /// Gets or sets which effects this source allows. Defaults to <see cref="DragDropEffects.Copy"/>.

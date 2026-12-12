@@ -25,11 +25,17 @@ internal static class WindowDragDropRouter
     private static ExternalDragSession? _externalSession;
     private static int _routingDepth;
 
+    // Set by the first drag payload, so an app that never supplies one leaves the session start and preview out.
+    private static Func<Window, UIElement, DragStartingEventArgs, bool>? _startSession;
+
     /// <summary>
     /// Host a cross-window drag preview in its own OS window instead of the owner surface; a platform
     /// with a single surface sets it false and the preview renders as the per-window overlay.
     /// </summary>
     internal static bool PreferNativePreviewWindow = true;
+
+    /// <summary>Lets a candidate drag become a session; called when a drag payload is first supplied.</summary>
+    internal static void EnableSessions() => _startSession ??= StartSession;
 
     internal static bool IsActive => _activeSession != null;
 
@@ -208,7 +214,8 @@ internal static class WindowDragDropRouter
 
         if (args.Cancel || args.Data == null) return false;
 
-        return StartSession(sourceWindow, source, args);
+        // A non-null payload passed through its setter, which set the delegate.
+        return _startSession!(sourceWindow, source, args);
     }
 
     private static bool StartSession(Window sourceWindow, UIElement source, DragStartingEventArgs args)
