@@ -133,6 +133,7 @@ nud.Template = new DelegateControlTemplate<NumericUpDown>((owner, ctx) =>
 | `NavigationView` | `PART_PANE_HOST`, `PART_CONTENT_HOST` | `PART_PANE_TOGGLE`(`Button`) |
 
 - 스크롤바 파트가 없으면 템플릿을 적용한 `ScrollViewer`는 스크롤은 되지만 막대가 보이지 않습니다. 막대 파트는 뷰어의 범위와 값을 받고 오프셋을 움직입니다.
+- 텍스트 상자는 호스트 안에서 자기 `Padding`만큼 글자를 들여 놓습니다. 호스트 `Border`나 그 바깥 요소에 `Padding`을 바인딩하면 글자가 두 번 들어가므로 바인딩하지 않습니다. `MultiLineTextBox`의 스크롤바는 들여 놓지 않고 호스트 가장자리에 둡니다. 템플릿이 만든 자리표시 파트는 `Margin`에 `Padding`을 바인딩해 글자와 같은 자리에 맞춥니다.
 - 텍스트 상자의 자리표시 파트는 텍스트가 비어 있고 `Placeholder`가 지정된 동안만 보입니다. 파트가 있으면 텍스트 상자는 자리표시를 직접 그리지 않습니다.
 - 달력의 머리글 버튼 파트는 달력의 제목 `TextBlock`을 내용으로 받고, 이전과 다음 파트는 표시 월을 옮깁니다.
 - `NavigationView`는 세 파트가 `Grid` 같은 한 패널의 왼쪽 위에 겹쳐 놓이기를 기대합니다. 컨트롤이 창 폭, 열림 상태, 겹침 슬라이드에 따라 창 호스트의 `Width`, `Margin`과 내용 호스트의 `Margin`을 씁니다. 창 구분선은 템플릿이 그립니다.

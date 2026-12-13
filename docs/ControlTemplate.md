@@ -137,6 +137,7 @@ Controls that lay out their own working elements (rows, text, scroll bars, cells
 | `NavigationView` | `PART_PANE_HOST`, `PART_CONTENT_HOST` | `PART_PANE_TOGGLE` (`Button`) |
 
 - Without the scroll bar parts, a templated `ScrollViewer` still scrolls but shows no bars. A bar part gets the viewer's range and value and drives the offset.
+- A text box insets its text by its own `Padding` inside the host. Do not bind `Padding` on the host `Border` or on an element around it, or the text is inset twice. The scroll bars of a `MultiLineTextBox` are not inset and stay at the edge of the host. A placeholder part made by the template binds `Padding` to its `Margin` to line up with the text.
 - The placeholder part of a text box is shown only while the text is empty and `Placeholder` is set; with the part, the text box no longer draws the placeholder itself.
 - The calendar's header button part receives the calendar's title `TextBlock` as its content; the previous and next parts move the displayed month.
 - `NavigationView` expects the three parts overlapped at the top-left of one panel, such as a `Grid`. The control sets the pane host's `Width` and `Margin` and the content host's `Margin` from the window width, the open state and the overlay slide. The pane separator is drawn by the template.
