@@ -30,6 +30,10 @@ internal static partial class CustomLook
             setters: [Background(Panel), BorderBrush(InkMuted), Corners(PANEL_RADIUS - 2)],
             triggers: [WhenDisabled(BorderBrush(DisabledInk))]));
 
+        // The mark that shows where a dragged tool bar group would land.
+        sheet.Define<ToolBarDropIndicator>(Look<ToolBarDropIndicator>(
+            setters: [Background(Accent), Corners(1)]));
+
         // Tool bar entries carry framework style names, which win over the Button and ToggleButton rules.
         sheet.Define(ToolBar.ButtonStyleName, static () => Look<Button>(
             setters: [.. ToolBarFaceSetters(), TemplateOf<Button>(BuildFace)],
