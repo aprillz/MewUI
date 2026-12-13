@@ -40,7 +40,8 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
 
     /// <summary>
     /// The host part of a template: a <see cref="Border"/> the control puts its text into. The text is drawn and edited
-    /// by the control itself, so a template without this part cannot show it.
+    /// by the control itself, so a template without this part cannot show it. The control insets the text by its own
+    /// <see cref="Control.Padding"/> inside the host, so a template does not bind that padding on the host.
     /// </summary>
     public const string PART_CONTENT_HOST = "PART_ContentHost";
 
