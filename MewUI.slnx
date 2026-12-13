@@ -21,6 +21,7 @@
     <Project Path="samples/MewUI.Svg.Sample/MewUI.Svg.Sample.csproj" />
     <Project Path="samples/MewUI.TaskManager.Sample/MewUI.TaskManager.Sample.csproj" />
     <Project Path="samples/MewUI.Video.Sample/MewUI.Video.Sample.csproj" />
+    <Project Path="samples/MewUI.Weather.Sample/MewUI.Weather.Sample.csproj" />
     <Project Path="samples/MewUI.WebView2.Win32.Sample/MewUI.WebView2.Win32.Sample.csproj" />
     <Project Path="samples/MewUI.WinFormsHost.Win32.Sample/MewUI.WinFormsHost.Win32.Sample.csproj" />
     <Project Path="samples/MewUI.Windowless.Sample/MewUI.Windowless.Sample.csproj" />
