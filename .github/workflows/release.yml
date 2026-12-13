@@ -27,9 +27,15 @@ jobs:
             8.0.x
             10.0.x
 
-      # The template gate in pack_mewui.cmd builds a browser app, which compiles a native shim.
+      # The template gate in pack_mewui.cmd builds a net10.0 browser app, which compiles a native shim.
+      # A newer SDK on the runner installs only its own toolchain with wasm-tools, so net10.0 needs wasm-tools-net10 too.
       - name: Install wasm-tools workload
-        run: dotnet workload install wasm-tools
+        shell: pwsh
+        run: |
+          $workloads = @("wasm-tools")
+          $sdkMajor = [int]((dotnet --version).Split(".")[0])
+          if ($sdkMajor -gt 10) { $workloads += "wasm-tools-net10" }
+          dotnet workload install @workloads
 
       - name: Compute version
         id: version
