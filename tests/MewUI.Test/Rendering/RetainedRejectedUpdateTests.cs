@@ -30,7 +30,7 @@ public sealed class RetainedRejectedUpdateTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var faulty = new VisitsItsChildTwice { Width = 120, Height = 60, Fill = Color.FromArgb(255, 40, 90, 200) };
         var window = HeadlessWindow.Create(WIDTH, HEIGHT);

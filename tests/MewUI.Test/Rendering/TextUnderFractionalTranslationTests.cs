@@ -34,7 +34,7 @@ public sealed class TextUnderFractionalTranslationTests
 
         IGraphicsFactory factory = backend == "Gdi" ? new GdiGraphicsFactory() : new Direct2DGraphicsFactory();
         using var disposable = factory as IDisposable;
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         // 60 device pixels is 40 layout units; 61 and 62 are 40 2/3 and 41 1/3. The text lands on device row 10 every time.
         byte[] whole = Draw(factory, translationPixels: 60);

@@ -28,7 +28,7 @@ public sealed class RetainedWindowMoveTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var traveller = new Button { Content = new TextBlock { Text = "Traveller" }, Width = 110, Height = 30 };
         var firstStack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 8 };

@@ -24,6 +24,7 @@ public sealed class RetainedDrawnInsideOwnerTests
     public void PointerOverATabHeader_ShowsOnTheSurface()
     {
         using var factory = Start();
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var tabs = new TabControl().TabItems(
             new TabItem().Header("First").Content(new TextBlock { Text = "one" }),
             new TabItem().Header("Second").Content(new TextBlock { Text = "two" }),
@@ -44,6 +45,7 @@ public sealed class RetainedDrawnInsideOwnerTests
     public void PointerOverASegment_ShowsOnTheSurface()
     {
         using var factory = Start();
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var segments = new SegmentedControl().Items("Day", "Week", "Month").SelectedIndex(0);
         segments.HorizontalAlignment = HorizontalAlignment.Left;
         segments.VerticalAlignment = VerticalAlignment.Top;
@@ -66,6 +68,7 @@ public sealed class RetainedDrawnInsideOwnerTests
     public void AutoHideScrollBarFade_ShowsOnTheSurface()
     {
         using var factory = Start();
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var rows = new StackPanel { Orientation = Orientation.Vertical };
         for (int index = 0; index < 60; index++)
         {
@@ -97,6 +100,7 @@ public sealed class RetainedDrawnInsideOwnerTests
     public void ChangeInsideAnInSurfaceDialog_ShowsOnTheSurface()
     {
         using var factory = Start();
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var owner = Show(new TextBlock { Text = "owner content" });
         var inner = new Button { Content = new TextBlock { Text = "Inside" }, Width = 100, Height = 28 };
         var dialogContent = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(16) };
@@ -128,6 +132,7 @@ public sealed class RetainedDrawnInsideOwnerTests
     public void TabHeaderColourTransition_ShowsOnTheSurfaceAtEveryStep()
     {
         using var factory = Start();
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var tabs = new TabControl().TabItems(
             new TabItem().Header("First").Content(new TextBlock { Text = "one" }),
             new TabItem().Header("Second").Content(new TextBlock { Text = "two" }),
@@ -164,6 +169,7 @@ public sealed class RetainedDrawnInsideOwnerTests
     public void SegmentColourTransition_ShowsOnTheSurfaceAtEveryStep()
     {
         using var factory = Start();
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var segments = new SegmentedControl().Items("Day", "Week", "Month").SelectedIndex(0);
         segments.HorizontalAlignment = HorizontalAlignment.Left;
         segments.VerticalAlignment = VerticalAlignment.Top;
@@ -223,9 +229,7 @@ public sealed class RetainedDrawnInsideOwnerTests
             Assert.Inconclusive("GDI backend is Windows-only.");
         }
 
-        var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
-        return factory;
+        return new GdiGraphicsFactory();
     }
 
     private static Window Show(UIElement content)

@@ -154,7 +154,7 @@ public sealed class RetainedDirtyRegionExactnessTests
         int repeat,
         int channelTolerance)
     {
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var lower = Place(new Shape { Fill = Color.FromArgb(255, 40, 120, 220) }, 20, 20);
         var upper = Place(new Shape { Fill = Color.FromArgb(140, 220, 60, 60), Round = true }, 70, 50);

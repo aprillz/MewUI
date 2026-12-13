@@ -82,7 +82,7 @@ public sealed class RetainedTextScrollTests
 
     private static void AssertTextScrollMatchesImmediateFrame(IGraphicsFactory factory)
     {
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var (window, scroll) = CreateTextScene();
         using var surface = factory.CreateSurface(RenderSurfaceDescriptor.CachedImage(WIDTH, HEIGHT, 1));
 

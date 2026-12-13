@@ -137,7 +137,7 @@ public sealed class RetainedNestedScrollTests
 
     private static void AssertOuterScrollAfterInnerScrollMatchesImmediateFrame(IGraphicsFactory factory)
     {
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var (window, outer, inner) = CreateNestedScene();
         using var surface = factory.CreateSurface(RenderSurfaceDescriptor.CachedImage(WIDTH, HEIGHT, 1));
 
@@ -196,7 +196,7 @@ public sealed class RetainedNestedScrollTests
 
     private static void AssertAlternatingNestedScrollMatchesImmediateFrame(IGraphicsFactory factory)
     {
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var (window, outer, inner) = CreateNestedScene();
         using var surface = factory.CreateSurface(RenderSurfaceDescriptor.CachedImage(WIDTH, HEIGHT, 1));
 
@@ -245,7 +245,7 @@ public sealed class RetainedNestedScrollTests
 
     private static void AssertRoundTripScrollMatchesImmediateFrame(IGraphicsFactory factory)
     {
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var (window, outer, inner) = CreateNestedScene();
         using var surface = factory.CreateSurface(RenderSurfaceDescriptor.CachedImage(WIDTH, HEIGHT, 1));
 
@@ -294,7 +294,7 @@ public sealed class RetainedNestedScrollTests
 
     private static void AssertRepeatedOuterScrollMatchesImmediateFrame(IGraphicsFactory factory)
     {
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var (window, outer, _) = CreateNestedScene();
         using var surface = factory.CreateSurface(RenderSurfaceDescriptor.CachedImage(WIDTH, HEIGHT, 1));
 
@@ -325,7 +325,7 @@ public sealed class RetainedNestedScrollTests
 
     private static void AssertOuterScrollWithContentChangeMatchesImmediateFrame(IGraphicsFactory factory)
     {
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var (window, outer, inner) = CreateNestedScene();
         var animated = (Leaf)((StackPanel)inner.Content!).Children[0];
         using var surface = factory.CreateSurface(RenderSurfaceDescriptor.CachedImage(WIDTH, HEIGHT, 1));

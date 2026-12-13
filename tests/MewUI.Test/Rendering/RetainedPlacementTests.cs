@@ -117,7 +117,7 @@ public sealed class RetainedPlacementTests
 
     private static void RunTextScroll(IGraphicsFactory factory, uint dpi)
     {
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var panel = new StackPanel { Orientation = Orientation.Vertical };
         for (int itemIndex = 0; itemIndex < 12; itemIndex++)
@@ -166,7 +166,7 @@ public sealed class RetainedPlacementTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var leaves = BuildLeaves(5);
         var stack = new StackPanel { Orientation = Orientation.Vertical };
@@ -202,7 +202,7 @@ public sealed class RetainedPlacementTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var left = new StackPanel { Orientation = Orientation.Vertical };
         left.Children(BuildLeaves(3));
@@ -241,7 +241,7 @@ public sealed class RetainedPlacementTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var stack = new StackPanel { Orientation = Orientation.Vertical };
         stack.Children(BuildLeaves(12));

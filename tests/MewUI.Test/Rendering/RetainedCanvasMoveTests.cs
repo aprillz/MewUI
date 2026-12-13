@@ -28,7 +28,7 @@ public sealed class RetainedCanvasMoveTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var shapes = new Rectangle[SHAPES];
         var canvas = new Canvas();

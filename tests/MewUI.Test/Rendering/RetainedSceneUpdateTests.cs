@@ -3,6 +3,7 @@ using Aprillz.MewUI.Controls;
 using Aprillz.MewUI.Rendering;
 using Aprillz.MewUI.Rendering.Gdi;
 using Aprillz.MewUI.Rendering.Retained;
+using MewUI.Test.Infrastructure;
 
 namespace MewUI.Test.Rendering;
 
@@ -51,7 +52,7 @@ public sealed class RetainedSceneUpdateTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var box = new FillBox();
         var root = BuildRoot(box);
@@ -94,7 +95,7 @@ public sealed class RetainedSceneUpdateTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var box = new FillBox();
         var root = BuildRoot(box);
@@ -123,7 +124,7 @@ public sealed class RetainedSceneUpdateTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var box = new FillBox();
         var root = BuildRoot(box);
@@ -163,7 +164,7 @@ public sealed class RetainedSceneUpdateTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var box = new FillBox();
         var firstHost = new Border { Width = 60, Height = 40, Child = box };
@@ -199,7 +200,7 @@ public sealed class RetainedSceneUpdateTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var box = new FillBox();
         var host = new Border { Width = 60, Height = 40, Child = box };

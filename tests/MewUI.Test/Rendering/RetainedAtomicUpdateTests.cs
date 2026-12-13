@@ -3,6 +3,7 @@ using Aprillz.MewUI.Controls;
 using Aprillz.MewUI.Rendering;
 using Aprillz.MewUI.Rendering.Gdi;
 using Aprillz.MewUI.Rendering.Retained;
+using MewUI.Test.Infrastructure;
 
 namespace MewUI.Test.Rendering;
 
@@ -48,7 +49,7 @@ public sealed class RetainedAtomicUpdateTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var moved = new Leaf { Height = 24, Fill = Color.FromArgb(255, 30, 120, 200) };
         var stays = new Leaf { Height = 24, Fill = Color.FromArgb(255, 200, 120, 30) };
@@ -91,7 +92,7 @@ public sealed class RetainedAtomicUpdateTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var changing = new Leaf { Height = 24, Fill = Color.FromArgb(255, 30, 120, 200) };
         var breaking = new Leaf { Height = 24, Fill = Color.FromArgb(255, 200, 120, 30) };
@@ -152,7 +153,7 @@ public sealed class RetainedAtomicUpdateTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var target = new Leaf { Height = 24, Fill = Color.FromArgb(255, 30, 120, 200) };
         var invalidator = new Invalidator { Height = 24, Target = target, NextFill = Color.FromArgb(255, 220, 40, 40) };
@@ -182,7 +183,7 @@ public sealed class RetainedAtomicUpdateTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var wanderer = new Leaf { Height = 24, Fill = Color.FromArgb(255, 30, 120, 200) };
         var first = new StackPanel { Orientation = Orientation.Vertical };

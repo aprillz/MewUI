@@ -30,7 +30,7 @@ public sealed class RetainedGridViewTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var rows = Enumerable.Range(0, 30).Select(index => new Row($"row {index}", index % 3)).ToArray();
         var grid = new GridView()

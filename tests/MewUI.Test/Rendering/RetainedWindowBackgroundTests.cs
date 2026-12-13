@@ -33,7 +33,7 @@ public sealed class RetainedWindowBackgroundTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var content = new Border
         {

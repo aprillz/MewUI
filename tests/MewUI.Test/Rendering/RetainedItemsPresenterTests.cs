@@ -3,6 +3,7 @@ using Aprillz.MewUI.Controls;
 using Aprillz.MewUI.Rendering;
 using Aprillz.MewUI.Rendering.Gdi;
 using Aprillz.MewUI.Rendering.Retained;
+using MewUI.Test.Infrastructure;
 
 namespace MewUI.Test.Rendering;
 
@@ -33,7 +34,7 @@ public sealed class RetainedItemsPresenterTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var root = BuildListBoxTree();
         Layout(root);
@@ -58,7 +59,7 @@ public sealed class RetainedItemsPresenterTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var root = BuildPresenterTree(out _, out _, out _);
         Layout(root);
@@ -83,7 +84,7 @@ public sealed class RetainedItemsPresenterTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var root = BuildPresenterTree(out var fixedHost, out _, out var variableHost);
         Layout(root);
@@ -113,7 +114,7 @@ public sealed class RetainedItemsPresenterTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var root = BuildPresenterTree(out _, out _, out _);
         Layout(root);
@@ -148,7 +149,7 @@ public sealed class RetainedItemsPresenterTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var root = BuildPresenterTree(out _, out var fixedPresenter, out _);
         Layout(root);

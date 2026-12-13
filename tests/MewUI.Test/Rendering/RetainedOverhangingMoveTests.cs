@@ -31,7 +31,7 @@ public sealed class RetainedOverhangingMoveTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var items = Enumerable.Range(0, 15).Select(index => "Item " + index).ToList();
         items[LONG_ITEM_INDEX] = "Abcdefghij klmnopqrst uvwxyz 0123456789 ABCDEFGHIJ KLMNOPQRST UVWXYZ the end";

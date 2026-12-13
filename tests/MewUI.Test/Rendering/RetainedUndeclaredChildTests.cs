@@ -72,7 +72,7 @@ public sealed class RetainedUndeclaredChildTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var window = HeadlessWindow.Create(WIDTH, HEIGHT);
         window.Content = content;

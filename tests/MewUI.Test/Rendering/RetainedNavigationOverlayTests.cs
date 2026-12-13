@@ -32,7 +32,7 @@ public sealed class RetainedNavigationOverlayTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var navigation = new NavigationView { PaneWidth = 220, PaneDisplayMode = PaneDisplayMode.Overlay, IsPaneOpen = false };
         navigation.Items(new[] { "Buttons", "Toggles", "Text Input", "Range" }, title => title, content: title =>

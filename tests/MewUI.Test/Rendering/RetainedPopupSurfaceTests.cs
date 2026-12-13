@@ -119,7 +119,7 @@ public sealed class RetainedPopupSurfaceTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var items = new StackPanel { Orientation = Orientation.Vertical };
         var tiles = new Tile[4];

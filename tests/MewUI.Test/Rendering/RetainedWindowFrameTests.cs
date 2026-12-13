@@ -38,7 +38,7 @@ public sealed class RetainedWindowFrameTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         {
             var top = new FillBox { Fill = Color.FromArgb(255, 30, 120, 200) };
@@ -85,7 +85,7 @@ public sealed class RetainedWindowFrameTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var window = BuildWindow(
             new FillBox { Fill = Color.FromArgb(255, 30, 120, 200) },
@@ -121,7 +121,7 @@ public sealed class RetainedWindowFrameTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var top = new FillBox { Fill = Color.FromArgb(255, 30, 120, 200) };
         var bottom = new FillBox { Fill = Color.FromArgb(255, 200, 120, 30) };
@@ -156,7 +156,7 @@ public sealed class RetainedWindowFrameTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         // Small, so its change stays under the share of the surface past which a frame is drawn whole.
         var overlay = new FillBox
@@ -198,7 +198,7 @@ public sealed class RetainedWindowFrameTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         {
             var window = BuildWindow(

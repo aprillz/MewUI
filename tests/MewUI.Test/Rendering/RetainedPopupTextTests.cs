@@ -41,7 +41,7 @@ public sealed class RetainedPopupTextTests
 
         IGraphicsFactory factory = backend == "Gdi" ? new Aprillz.MewUI.Rendering.Gdi.GdiGraphicsFactory() : new Direct2DGraphicsFactory();
         using var disposable = factory as IDisposable;
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         _scale = scale;
         var opaque = Render(factory, transparentWindow: false, out var opaqueList);

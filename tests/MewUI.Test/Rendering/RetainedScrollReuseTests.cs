@@ -3,6 +3,7 @@ using Aprillz.MewUI.Controls;
 using Aprillz.MewUI.Rendering;
 using Aprillz.MewUI.Rendering.Gdi;
 using Aprillz.MewUI.Rendering.Retained;
+using MewUI.Test.Infrastructure;
 
 namespace MewUI.Test.Rendering;
 
@@ -63,7 +64,7 @@ public sealed class RetainedScrollReuseTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var content = new StackPanel { Orientation = Orientation.Vertical };
         for (int index = 0; index < LEAF_COUNT; index++)
@@ -99,7 +100,7 @@ public sealed class RetainedScrollReuseTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var leaves = new Leaf[LEAF_COUNT];
         var content = new StackPanel { Orientation = Orientation.Vertical };
@@ -158,7 +159,7 @@ public sealed class RetainedScrollReuseTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var leaves = new Leaf[LEAF_COUNT];
         var content = new StackPanel { Orientation = Orientation.Vertical };

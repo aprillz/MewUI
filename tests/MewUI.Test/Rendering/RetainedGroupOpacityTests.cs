@@ -41,7 +41,7 @@ public sealed class RetainedGroupOpacityTests
             _ => new MewVGWin32GraphicsFactory(),
         };
         using var disposable = factory as IDisposable;
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         using var renderScope = factory is MewVGWin32GraphicsFactory ? factory.AcquireBackgroundRenderScope() : null;
 
         var lower = new Border { Width = 90, Height = 70, Background = Color.FromArgb(255, 30, 120, 220), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(20, 20, 0, 0) };
@@ -88,7 +88,7 @@ public sealed class RetainedGroupOpacityTests
             _ => new MewVGWin32GraphicsFactory(),
         };
         using var disposable = factory as IDisposable;
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         using var renderScope = factory is MewVGWin32GraphicsFactory ? factory.AcquireBackgroundRenderScope() : null;
 
         var lower = new Border { Width = 90, Height = 70, Background = Color.FromArgb(255, 30, 120, 220), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(20, 20, 0, 0) };
@@ -124,7 +124,7 @@ public sealed class RetainedGroupOpacityTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 4 };
         for (int index = 0; index < 20; index++)
@@ -192,7 +192,7 @@ public sealed class RetainedGroupOpacityTests
             _ => new MewVGWin32GraphicsFactory(),
         };
         using var disposable = factory as IDisposable;
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         using var renderScope = factory is MewVGWin32GraphicsFactory ? factory.AcquireBackgroundRenderScope() : null;
 
         var faded = new Border { Width = 90, Height = 70, Background = Color.FromArgb(255, 30, 120, 220), Opacity = 0.5 };
@@ -237,7 +237,7 @@ public sealed class RetainedGroupOpacityTests
 
         IGraphicsFactory factory = backend == "Gdi" ? new GdiGraphicsFactory() : new MewVGWin32GraphicsFactory();
         using var disposable = factory as IDisposable;
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         using var renderScope = factory is MewVGWin32GraphicsFactory ? factory.AcquireBackgroundRenderScope() : null;
 
         var lower = new Border { Width = 60, Height = 40, Background = Color.FromArgb(255, 30, 120, 220), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
@@ -296,7 +296,7 @@ public sealed class RetainedGroupOpacityTests
 
         IGraphicsFactory factory = backend == "Gdi" ? new GdiGraphicsFactory() : new MewVGWin32GraphicsFactory();
         using var disposable = factory as IDisposable;
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         using var renderScope = factory is MewVGWin32GraphicsFactory ? factory.AcquireBackgroundRenderScope() : null;
 
         var lower = new Border { Width = 60, Height = 40, Background = Color.FromArgb(255, 30, 120, 220), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };

@@ -52,7 +52,7 @@ public sealed class RetainedShapeCostTests
 
         var factory = new MewVGWin32GraphicsFactory();
         using var disposable = factory as IDisposable;
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         using var renderScope = factory.AcquireBackgroundRenderScope();
 
         var shapes = new Shapes(kind, count);
@@ -116,7 +116,7 @@ public sealed class RetainedShapeCostTests
 
         var factory = new MewVGWin32GraphicsFactory();
         using var disposable = factory as IDisposable;
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         using var renderScope = factory.AcquireBackgroundRenderScope();
 
         int columns = Math.Max(1, (int)Math.Round(Math.Sqrt(cells * (double)WIDTH / HEIGHT)));
@@ -223,7 +223,7 @@ public sealed class RetainedShapeCostTests
 
         var factory = new MewVGWin32GraphicsFactory();
         using var disposable = factory as IDisposable;
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         using var renderScope = factory.AcquireBackgroundRenderScope();
 
         var random = new Random(5);

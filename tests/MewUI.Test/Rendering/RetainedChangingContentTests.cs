@@ -30,7 +30,7 @@ public sealed class RetainedChangingContentTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var mover = new Mover();
         var still = new Border { Width = 60, Height = 30, Background = Color.FromArgb(255, 40, 120, 200), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom };
@@ -85,7 +85,7 @@ public sealed class RetainedChangingContentTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var mover = new Mover { Overhang = 14, Width = 80, Height = 40, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var window = HeadlessWindow.Create(WIDTH, HEIGHT);

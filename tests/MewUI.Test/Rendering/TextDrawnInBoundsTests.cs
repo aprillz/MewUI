@@ -3,6 +3,7 @@ using Aprillz.MewUI.Rendering;
 using Aprillz.MewUI.Rendering.Direct2D;
 using Aprillz.MewUI.Rendering.Gdi;
 using Aprillz.MewUI.Text;
+using MewUI.Test.Infrastructure;
 
 namespace MewUI.Test.Rendering;
 
@@ -34,7 +35,7 @@ public sealed class TextDrawnInBoundsTests
 
         IGraphicsFactory factory = backend == "Gdi" ? new GdiGraphicsFactory() : new Direct2DGraphicsFactory();
         using var disposable = factory as IDisposable;
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var style = new TextRunStyle("Segoe UI", 12);
         uint dpi = (uint)Math.Round(96 * scale);

@@ -49,7 +49,7 @@ public sealed class RetainedReusedPathTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var window = HeadlessWindow.Create(WIDTH, HEIGHT);
         window.Content = new TwoArrows();

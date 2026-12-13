@@ -33,7 +33,7 @@ public sealed class MultiLineTextBoxLayerTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var (window, box, surface) = Show(factory);
         using (surface)
         {
@@ -61,7 +61,7 @@ public sealed class MultiLineTextBoxLayerTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var (window, box, surface) = Show(factory);
         using (surface)
         {

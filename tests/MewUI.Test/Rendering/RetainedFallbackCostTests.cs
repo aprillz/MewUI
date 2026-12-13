@@ -41,7 +41,7 @@ public sealed class RetainedFallbackCostTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         // One visual covers the window, so its change is past the share at which the frame is painted whole.
         var backdrop = new Counted { Fill = Color.FromArgb(255, 240, 240, 240) };

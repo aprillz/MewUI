@@ -86,7 +86,7 @@ public sealed class RetainedScrollCostTests
             _ => new MewVGWin32GraphicsFactory(),
         };
         using var disposable = factory as IDisposable;
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         using var renderScope = factory is MewVGWin32GraphicsFactory ? factory.AcquireBackgroundRenderScope() : null;
 
         foreach (var build in new Func<Scenario>[] { BuildPlain, BuildVariable, BuildFixed })

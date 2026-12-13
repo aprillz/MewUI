@@ -13,6 +13,7 @@ using Aprillz.MewUI.Rendering.Gdi;
 using Aprillz.MewUI.Rendering.Retained;
 
 using MewVGWin32GraphicsFactory = MewVGWin32::Aprillz.MewUI.Rendering.MewVG.MewVGWin32GraphicsFactory;
+using MewUI.Test.Infrastructure;
 
 namespace MewUI.Test.Rendering;
 
@@ -92,7 +93,7 @@ public sealed class RetainedDirtyRegionCostTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var cells = new List<CostCell>();
         var root = BuildScene(cells);
@@ -166,7 +167,7 @@ public sealed class RetainedDirtyRegionCostTests
     private static PixelDifference RunRepeatedPartialUpdates(int inflatePixels)
     {
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var cells = new List<CostCell>();
         var root = BuildScene(cells);
@@ -280,7 +281,7 @@ public sealed class RetainedDirtyRegionCostTests
         var factory = create();
         using var disposable = factory as IDisposable;
         using var backgroundScope = factory is MewVGWin32GraphicsFactory mewVG ? mewVG.AcquireBackgroundRenderScope() : null;
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var cells = new List<CostCell>();
         var root = BuildScene(cells);

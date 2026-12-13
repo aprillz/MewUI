@@ -35,7 +35,7 @@ public sealed class RetainedTextOptionsTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var lines = new ColoredLines();
         var (window, surface) = Show(factory, lines);
@@ -63,7 +63,7 @@ public sealed class RetainedTextOptionsTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var lines = new ColoredLines();
         var (window, surface) = Show(factory, lines);
