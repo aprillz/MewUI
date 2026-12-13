@@ -16,6 +16,10 @@ internal static unsafe class OpenGLGaussianBlur
     /// 1024 elements so a 257-entry weights array stays well within spec.</summary>
     private const int MaxRadius = 256;
 
+    // A float array element takes a whole uniform vector on GLSL ES, where 257 of them exceed what mobile GPUs
+    // allow; four weights to a vector keep the kernel within it.
+    private const int PACKED_WEIGHT_VECTORS = (MaxRadius + 4) / 4;
+
     private static readonly object _lock = new();
     private static bool _initialized;
     private static bool _available;
@@ -74,13 +78,13 @@ out vec4 fragColor;
 uniform sampler2D u_tex;
 uniform vec2 u_dir;             // (1/srcW, 0) horizontal, (0, 1/srcH) vertical
 uniform int u_radius;           // [0..{MaxRadius}]
-uniform float u_weights[{MaxRadius + 1}];   // u_weights[i] = G(i), symmetric
+uniform vec4 u_weights[{PACKED_WEIGHT_VECTORS}];   // G(i) at u_weights[i / 4][i % 4], symmetric
 void main() {{
-    vec4 sum = texture(u_tex, v_uv) * u_weights[0];
+    vec4 sum = texture(u_tex, v_uv) * u_weights[0][0];
     for (int i = 1; i <= {MaxRadius}; i++) {{
         if (i > u_radius) break;
         vec2 off = u_dir * float(i);
-        sum += (texture(u_tex, v_uv + off) + texture(u_tex, v_uv - off)) * u_weights[i];
+        sum += (texture(u_tex, v_uv + off) + texture(u_tex, v_uv - off)) * u_weights[i / 4][i % 4];
     }}
     fragColor = sum;
 }}";
@@ -558,7 +562,10 @@ void main() {{
 
         OpenGLExt.Uniform2f(_uDir, dirX, dirY);
         OpenGLExt.Uniform1i(_uRadius, radius);
-        OpenGLExt.Uniform1fv(_uWeights, weights);
+        Span<float> packed = stackalloc float[(weights.Length + 3) & ~3];
+        packed.Clear();
+        weights.CopyTo(packed);
+        OpenGLExt.Uniform4fv(_uWeights, packed);
 
         OpenGLExt.DrawArrays(OpenGLExt.GL_TRIANGLE_STRIP, 0, 4);
     }

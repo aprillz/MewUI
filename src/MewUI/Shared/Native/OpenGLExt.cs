@@ -154,6 +154,7 @@ internal static unsafe partial class OpenGLExt
                    _glUniform1i != null &&
                    _glUniform2f != null &&
                    _glUniform1fv != null &&
+                   _glUniform4fv != null &&
                    _glGenBuffers != null &&
                    _glBindBuffer != null &&
                    _glBufferData != null &&
@@ -288,6 +289,10 @@ internal static unsafe partial class OpenGLExt
     public static void ShaderSource(uint shader, string source)
     {
         if (_glShaderSource == null) return;
+        if (OperatingSystem.IsBrowser())
+        {
+            source = ToEsShaderSource(source);
+        }
         var bytes = System.Text.Encoding.ASCII.GetBytes(source);
         fixed (byte* p = bytes)
         {
@@ -296,6 +301,20 @@ internal static unsafe partial class OpenGLExt
             _glShaderSource(shader, 1, &str, &len);
         }
     }
+
+    /// <summary>Rewrites a GLSL 1.40 source for a GLSL ES 3.00 context; other sources pass through unchanged.</summary>
+    private static string ToEsShaderSource(string source)
+    {
+        const string DESKTOP_HEADER = "#version 140";
+        if (!source.StartsWith(DESKTOP_HEADER, StringComparison.Ordinal))
+        {
+            return source;
+        }
+
+        // GLSL ES has no default float precision in the fragment stage, and the passes need full precision for coordinates.
+        return "#version 300 es\nprecision highp float;\nprecision highp int;" + source.Substring(DESKTOP_HEADER.Length);
+    }
+
     public static void CompileShader(uint shader) { if (_glCompileShader != null) _glCompileShader(shader); }
     public static int GetShaderiv(uint shader, uint pname)
     {
