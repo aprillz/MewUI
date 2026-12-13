@@ -1,5 +1,6 @@
 using Aprillz.MewUI;
 using Aprillz.MewUI.Controls;
+using Aprillz.MewUI.Rendering;
 using MewUI.Test.Infrastructure;
 
 namespace MewUI.Test.Controls;
@@ -977,6 +978,40 @@ public sealed class ToolBarTests
         window.PerformLayout();
 
         Assert.AreEqual("1\n3\n4,2\n5", Layout(bar), "the group landed on the band the mark stood on");
+    }
+
+    [TestMethod]
+    public void TheMarkIsDrawnInTheColorItsStyleGives()
+    {
+        if (SkipOnNonWindows()) return;
+
+        var mark = Color.FromRgb(0x12, 0xA0, 0x5C);
+        var (window, bar) = HostFiveBands();
+        var sheet = new StyleSheet();
+        sheet.Define<ToolBarDropIndicator>(new Style(typeof(ToolBarDropIndicator))
+        {
+            Setters = [Setter.Create(Control.BackgroundProperty, mark)],
+        });
+        window.StyleSheet = sheet;
+        window.PerformLayout();
+        var target = bar.VisualsInternal[3].Bounds;
+        var drop = new Point(target.Right - 2, target.Y + (target.Height / 2));
+
+        var grip = bar.VisualsInternal[1].Groups[0].Grip.CenterOf();
+        window.SendMouseDown(grip);
+        window.SendMouseMove(new Point(grip.X + 12, grip.Y));
+        window.SendMouseMove(drop);
+        window.PerformLayout();
+
+        Assert.IsTrue(bar.TryGetDropLine(out var line));
+        using var surface = Application.DefaultGraphicsFactory.CreateSurface(RenderSurfaceDescriptor.Offscreen(800, 600, 1.0, hasAlpha: false));
+        window.RenderFrameToSurface(surface);
+        ReadOnlySpan<byte> pixels = ((ICpuPixelSurface)surface).GetReadOnlyPixelSpan();
+        int offset = (((int)(line.Y + (line.Height / 2)) * 800) + (int)line.X) * 4;
+
+        Assert.AreEqual(mark, Color.FromRgb(pixels[offset + 2], pixels[offset + 1], pixels[offset]));
+
+        window.SendMouseUp(drop);
     }
 
     [TestMethod]

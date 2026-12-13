@@ -51,6 +51,10 @@ public sealed partial class ToolBar
 
     private GroupVisual? _pressedGroup;
 
+    private ToolBarDropIndicator? _dropIndicator;
+
+    private ToolBarDropIndicator DropIndicator => _dropIndicator ??= new ToolBarDropIndicator(this);
+
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
@@ -91,6 +95,8 @@ public sealed partial class ToolBar
             }
 
             InvalidateVisual();
+
+            _dropIndicator?.InvalidateVisual();
         }
     }
 
@@ -123,6 +129,8 @@ public sealed partial class ToolBar
             }
 
             InvalidateVisual();
+
+            _dropIndicator?.InvalidateVisual();
         }
     }
 
@@ -212,6 +220,7 @@ public sealed partial class ToolBar
         if (target.Band == sourceBand && index == sourceIndex)
         {
             InvalidateVisual();
+            _dropIndicator?.InvalidateVisual();
             return;
         }
 
@@ -285,13 +294,5 @@ public sealed partial class ToolBar
             Math.Clamp(x - (thickness / 2), content.X, content.Right - thickness), dpiScale);
         line = new Rect(x, visual.Bounds.Y + GROUP_MARGIN, thickness, Math.Max(0, visual.Bounds.Height - (GROUP_MARGIN * 2)));
         return true;
-    }
-
-    private void RenderDropIndicator(IGraphicsContext context)
-    {
-        if (TryGetDropLine(out var line))
-        {
-            context.FillRectangle(line, Theme.Palette.Accent);
-        }
     }
 }

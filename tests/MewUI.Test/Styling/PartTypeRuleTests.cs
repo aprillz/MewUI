@@ -153,6 +153,16 @@ public sealed class PartTypeRuleTests
     }
 
     [TestMethod]
+    public void ARuleReachesTheToolBarDropIndicator()
+    {
+        var bar = new ToolBar().Band(new ToolBarGroup().Item(new Command("test.partType.drop")));
+        var window = Show<ToolBarDropIndicator>(new DockPanel().Children(bar));
+
+        AssertMarked<ToolBarDropIndicator>(bar, 1);
+        window.Close();
+    }
+
+    [TestMethod]
     public void ARuleReachesCalendarCells()
     {
         var calendar = new Calendar { DisplayDate = new DateTime(2026, 3, 1) };
