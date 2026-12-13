@@ -31,6 +31,9 @@ internal sealed class RenderSceneStatistics
     /// <summary>Backdrops a replay could not read or filter, drawn with their fallback brush or left out.</summary>
     internal int BackdropFallbackCount { get; set; }
 
+    /// <summary>Backdrops a replay drew from what they kept, without reading or filtering.</summary>
+    internal int BackdropReuseCount { get; set; }
+
     /// <summary>Pixels the backdrops of a replay read from their target.</summary>
     internal long BackdropInputPixelCount { get; set; }
 
@@ -51,6 +54,7 @@ internal sealed class RenderSceneStatistics
         GroupLayerReuseCount = 0;
         BackdropPassCount = 0;
         BackdropFallbackCount = 0;
+        BackdropReuseCount = 0;
         BackdropInputPixelCount = 0;
         FrameMoveCount = 0;
         CarriedNodeCount = 0;
@@ -109,11 +113,23 @@ internal sealed class RenderScene : IDisposable
 
     internal bool HasDirtyRegion => IsFullyDirty || DirtyBounds.Width > 0;
 
-    /// <summary>Records that an area of the surface no longer matches the scene.</summary>
-    internal void AddDirtyRect(Rect bounds)
+    // Each area as it was added, with the visual whose drawing it is; a backdrop takes what that visual draws over it as no change behind it.
+    private readonly List<Rect> _addedDirtyAreas = [];
+    private readonly List<UIElement?> _addedDirtyOwners = [];
+
+    /// <summary>
+    /// Records that an area of the surface no longer matches the scene. <paramref name="drawnUnder"/> is the visual
+    /// whose content or children draw it, so that only it and what is under it draw the area; null when that is not known.
+    /// </summary>
+    internal void AddDirtyRect(Rect bounds, UIElement? drawnUnder = null)
     {
         _dirtyBounds.Add(bounds);
         _dirtyRegion.Add(bounds);
+        if (bounds.Width > 0 && bounds.Height > 0)
+        {
+            _addedDirtyAreas.Add(bounds);
+            _addedDirtyOwners.Add(drawnUnder);
+        }
     }
 
     internal void MarkFullyDirty() => IsFullyDirty = true;
@@ -149,6 +165,11 @@ internal sealed class RenderScene : IDisposable
             }
         }
 
+        for (int index = 0; index < _backdropsInPaintOrder.Count; index++)
+        {
+            _backdropsInPaintOrder[index].BackdropOutputReusable = false;
+        }
+
         if (_backdropsInPaintOrder.Count == 0 || IsFullyDirty || DirtyBounds.Width <= 0 || DirtyBounds.Height <= 0)
         {
             return 0;
@@ -177,6 +198,12 @@ internal sealed class RenderScene : IDisposable
             }
         }
 
+        for (int index = 0; index < _backdropsInPaintOrder.Count; index++)
+        {
+            var node = _backdropsInPaintOrder[index];
+            node.BackdropOutputReusable = KeepsInput(node) && !ChangesBehind(index);
+        }
+
         int added = 0;
         for (int index = 0; index < _backdropsInPaintOrder.Count; index++)
         {
@@ -197,9 +224,7 @@ internal sealed class RenderScene : IDisposable
         var node = _backdropsInPaintOrder[order];
         var box = node.ShiftedBackdropBounds;
         var outputs = _backdropOutputs[order];
-        var cache = node.BackdropCache;
-        if (!node.BackdropRetained || cache == null || cache.NeedsWholeInput || cache.Bounds != box ||
-            ReachOf(node.State) is not double reach)
+        if (!KeepsInput(node) || ReachOf(node.State) is not double reach)
         {
             if (Covers(outputs, box) || !AnyChangeTouches(box, order))
             {
@@ -210,7 +235,15 @@ internal sealed class RenderScene : IDisposable
             return true;
         }
 
-        bool grew = GrowKept(outputs, _changesBeforeBackdrops, box, reach);
+        bool grew = false;
+        for (int index = 0; index < _addedDirtyAreas.Count; index++)
+        {
+            if (!DrawsOver(_addedDirtyOwners[index], node))
+            {
+                grew |= GrowKept(outputs, _addedDirtyAreas[index], box, reach);
+            }
+        }
+
         for (int earlier = 0; earlier < order; earlier++)
         {
             grew |= GrowKept(outputs, _backdropOutputs[earlier], box, reach);
@@ -225,21 +258,80 @@ internal sealed class RenderScene : IDisposable
         bool grew = false;
         for (int index = 0; index < changes.Count; index++)
         {
-            var changed = changes[index].Intersect(box);
-            if (changed.Width <= 0 || changed.Height <= 0)
-            {
-                continue;
-            }
-
-            var reached = changed.Inflate(reach, reach).Intersect(box);
-            if (!Covers(outputs, reached))
-            {
-                outputs.Add(reached);
-                grew = true;
-            }
+            grew |= GrowKept(outputs, changes[index], box, reach);
         }
 
         return grew;
+    }
+
+    private static bool GrowKept(List<Rect> outputs, Rect change, Rect box, double reach)
+    {
+        var changed = change.Intersect(box);
+        if (changed.Width <= 0 || changed.Height <= 0)
+        {
+            return false;
+        }
+
+        var reached = changed.Inflate(reach, reach).Intersect(box);
+        if (Covers(outputs, reached))
+        {
+            return false;
+        }
+
+        outputs.Add(reached);
+        return true;
+    }
+
+    /// <summary>Whether the backdrop of <paramref name="node"/> keeps what it read, so a frame reads only what changed behind it.</summary>
+    private static bool KeepsInput(VisualNode node)
+    {
+        var cache = node.BackdropCache;
+        return node.BackdropRetained && cache != null && !cache.NeedsWholeInput && cache.Bounds == node.ShiftedBackdropBounds;
+    }
+
+    /// <summary>
+    /// Whether an area drawn under <paramref name="owner"/> is drawn over the backdrop of <paramref name="node"/>: the
+    /// visual's own content and its children are drawn after its backdrop, so their changes leave what it filters alone.
+    /// </summary>
+    private bool DrawsOver(UIElement? owner, VisualNode node)
+    {
+        for (var current = owner; current != null; current = FindNode(current)?.ParentElement)
+        {
+            if (ReferenceEquals(current, node.Element))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether anything behind the backdrop at <paramref name="order"/> changed this frame, inside its box.</summary>
+    private bool ChangesBehind(int order)
+    {
+        var node = _backdropsInPaintOrder[order];
+        var box = node.ShiftedBackdropBounds;
+        for (int index = 0; index < _addedDirtyAreas.Count; index++)
+        {
+            if (_addedDirtyAreas[index].IntersectsWith(box) && !DrawsOver(_addedDirtyOwners[index], node))
+            {
+                return true;
+            }
+        }
+
+        for (int earlier = 0; earlier < order; earlier++)
+        {
+            var outputs = _backdropOutputs[earlier];
+            for (int index = 0; index < outputs.Count; index++)
+            {
+                if (outputs[index].IntersectsWith(box))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Whether anything the frame repaints, other than what the backdrop at <paramref name="order"/> adds itself, reaches <paramref name="box"/>.</summary>
@@ -348,6 +440,8 @@ internal sealed class RenderScene : IDisposable
     {
         _dirtyBounds = default;
         _dirtyRegion.Clear();
+        _addedDirtyAreas.Clear();
+        _addedDirtyOwners.Clear();
         IsFullyDirty = false;
     }
 
@@ -406,6 +500,10 @@ internal sealed class RenderScene : IDisposable
 
         _frameWorkStarted = false;
         GroupLayers.EndFrame();
+        for (int index = 0; index < _backdropsInPaintOrder.Count; index++)
+        {
+            _backdropsInPaintOrder[index].BackdropOutputReusable = false;
+        }
     }
 
     /// <summary>Takes a node an update created once that update lands.</summary>

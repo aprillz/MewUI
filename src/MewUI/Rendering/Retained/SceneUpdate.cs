@@ -342,7 +342,7 @@ internal sealed class SceneUpdate
                 (planChanged && !PlanChange.TryFindRemoved(composition.Node.Plan, composition.Plan, _removedEntries)))
             {
                 // What the visual looked like still occupies the surface, so both extents are stale.
-                _scene.AddDirtyRect(composition.Node.ShiftedSurfaceSubtreeBounds);
+                _scene.AddDirtyRect(composition.Node.ShiftedSurfaceSubtreeBounds, composition.Node.ParentElement);
             }
             else if (planChanged)
             {
@@ -354,14 +354,14 @@ internal sealed class SceneUpdate
                     if (removedEntry.Kind == CompositionEntryKind.Child)
                     {
                         var removedNode = _scene.FindNode(removedEntry.Child!);
-                        _scene.AddDirtyRect(removedNode?.ShiftedSurfaceSubtreeBounds ?? composition.Node.ShiftedSurfaceSubtreeBounds);
+                        _scene.AddDirtyRect(removedNode?.ShiftedSurfaceSubtreeBounds ?? composition.Node.ShiftedSurfaceSubtreeBounds, composition.Node.Element);
                     }
                     else
                     {
                         var removedData = composition.Node.GetSlot(removedEntry.SlotIndex);
                         _scene.AddDirtyRect(removedData == null
                             ? composition.Node.ShiftedSurfaceBounds
-                            : VisualNode.Shifted(removedData.SurfaceExtent, composition.Node.SurfaceShift));
+                            : VisualNode.Shifted(removedData.SurfaceExtent, composition.Node.SurfaceShift), composition.Node.Element);
                     }
                 }
             }
@@ -402,23 +402,23 @@ internal sealed class SceneUpdate
             if (wasDrawnLive || isDrawnLive)
             {
                 // A slot without a recording is drawn live across the visual, before or after this pass.
-                _scene.AddDirtyRect(slot.Node.ShiftedSurfaceBounds);
-                _scene.AddDirtyRect(slot.Extent);
-                _scene.AddDirtyRect(previousExtent);
+                _scene.AddDirtyRect(slot.Node.ShiftedSurfaceBounds, slot.Node.Element);
+                _scene.AddDirtyRect(slot.Extent, slot.Node.Element);
+                _scene.AddDirtyRect(previousExtent, slot.Node.Element);
             }
             else if (previous != null && slot.Data != null && slot.Change is Rect change)
             {
                 // Only some of the drawing calls differ, and the rest already stands on the surface.
                 // The margin around them never reaches past what the two recordings answer for as a whole.
-                _scene.AddDirtyRect(change.Intersect(previousExtent.Union(slot.Extent)));
+                _scene.AddDirtyRect(change.Intersect(previousExtent.Union(slot.Extent)), slot.Node.Element);
                 slot.Data.SurfaceExtent = previousExtent;
                 slot.Data.SurfaceReach = VisualNode.Shifted(previous.SurfaceReach, slotShift);
             }
             else
             {
                 // A slot the plan did not have before reached nowhere, which an empty extent says.
-                _scene.AddDirtyRect(previousExtent);
-                _scene.AddDirtyRect(slot.Extent);
+                _scene.AddDirtyRect(previousExtent, slot.Node.Element);
+                _scene.AddDirtyRect(slot.Extent, slot.Node.Element);
             }
 
             slot.Node.SetSlot(slot.SlotIndex, slot.Data);
@@ -442,8 +442,8 @@ internal sealed class SceneUpdate
                 var previousExtent = VisualNode.Shifted(data.SurfaceExtent, extentShift);
                 if (previousExtent != extent.Extent || VisualNode.Shifted(data.SurfaceReach, extentShift) != extent.Reach)
                 {
-                    _scene.AddDirtyRect(previousExtent);
-                    _scene.AddDirtyRect(extent.Extent);
+                    _scene.AddDirtyRect(previousExtent, extent.Node.Element);
+                    _scene.AddDirtyRect(extent.Extent, extent.Node.Element);
                 }
 
                 data.SurfaceExtent = extent.Extent;
@@ -458,8 +458,8 @@ internal sealed class SceneUpdate
             // recording to do that, so its box does.
             if (bounds.Node.NonRecordableReason != null && bounds.Node.ShiftedSurfaceBounds != bounds.SurfaceBounds)
             {
-                _scene.AddDirtyRect(bounds.Node.ShiftedSurfaceBounds);
-                _scene.AddDirtyRect(bounds.SurfaceBounds);
+                _scene.AddDirtyRect(bounds.Node.ShiftedSurfaceBounds, bounds.Node.Element);
+                _scene.AddDirtyRect(bounds.SurfaceBounds, bounds.Node.Element);
             }
 
             // A backdrop fills its box whatever the visual draws, so no recording answers for where it was and is.

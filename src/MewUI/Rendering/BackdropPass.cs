@@ -28,6 +28,53 @@ internal sealed class BackdropInputCache : IDisposable
     /// <summary>True until the whole box has been read from the target once.</summary>
     internal bool NeedsWholeInput { get; set; } = true;
 
+    /// <summary>
+    /// The target pixels of the box as the backdrop left them, before the visual drew over them; null until the
+    /// backdrop is drawn somewhere a frame can take them back from.
+    /// </summary>
+    internal IRenderSurface? Output { get; private set; }
+
+    /// <summary>A view of <see cref="Output"/> to draw it with.</summary>
+    internal IImage? OutputImage { get; private set; }
+
+    /// <summary>True once <see cref="Output"/> holds the whole box for the filter and corners it was drawn with.</summary>
+    internal bool HasWholeOutput { get; set; }
+
+    /// <summary>The filter <see cref="Output"/> was drawn through.</summary>
+    internal ImageFilter? OutputFilter { get; set; }
+
+    /// <summary>The corners <see cref="Output"/> was drawn inside.</summary>
+    internal CornerRadius OutputCorners { get; set; }
+
+    /// <summary>Makes <see cref="Output"/> ready to take the backdrop as drawn, beside the surface it reads.</summary>
+    internal bool EnsureOutput()
+    {
+        if (Output != null)
+        {
+            return true;
+        }
+
+        if (_factory == null || Pixels.IsEmpty)
+        {
+            return false;
+        }
+
+        Output = _factory.CreateSurface(RenderSurfaceDescriptor.Offscreen(Pixels.Width, Pixels.Height, _scale, _hasAlpha));
+        OutputImage = _factory.CreateImageView(RenderSurfaceResource.ResolveBackendSurface(Output));
+        HasWholeOutput = false;
+        return true;
+    }
+
+    private void ReleaseOutput()
+    {
+        OutputImage?.Dispose();
+        OutputImage = null;
+        Output?.Dispose();
+        Output = null;
+        HasWholeOutput = false;
+        OutputFilter = null;
+    }
+
     /// <summary>Makes the surface stand for <paramref name="pixels"/>, starting over when it stood for something else.</summary>
     internal void Ensure(IGraphicsFactory factory, PixelBox pixels, double scale, bool hasAlpha)
     {
@@ -37,6 +84,7 @@ internal sealed class BackdropInputCache : IDisposable
         }
 
         Surface?.Dispose();
+        ReleaseOutput();
         Surface = factory.CreateSurface(RenderSurfaceDescriptor.Offscreen(pixels.Width, pixels.Height, scale, hasAlpha));
         _factory = factory;
         Pixels = pixels;
@@ -49,6 +97,7 @@ internal sealed class BackdropInputCache : IDisposable
     {
         Surface?.Dispose();
         Surface = null;
+        ReleaseOutput();
         NeedsWholeInput = true;
     }
 }
@@ -151,6 +200,11 @@ internal static class BackdropPass
             return Fallback(prepared, node, statistics);
         }
 
+        if (node != null && TryReuseOutput(context, snapshot, contextBase, filter, prepared, surfaceBox, node, dirtyRect, statistics, out var reused))
+        {
+            return reused;
+        }
+
         // The filter runs inside the read as well: a backend may run it on the context that is reading.
         var readScope = context as ITargetReadScopeContext;
         readScope?.BeginTargetRead();
@@ -194,6 +248,8 @@ internal static class BackdropPass
         bool keepsInput = node != null && node.BackdropRetained && root.IsIdentity && IsNear(surfaceBox, node.ShiftedBackdropBounds);
         IRenderSurface? input;
         IRenderSurface? ownedInput = null;
+        BackdropInputCache? keptOutput = null;
+        var drawnPixels = default(PixelBox);
         if (node != null)
         {
             var cache = node.BackdropCache ??= new BackdropInputCache();
@@ -220,6 +276,11 @@ internal static class BackdropPass
             cache.Bounds = surfaceBox;
             cache.NeedsWholeInput = !keepsInput;
             input = cache.Surface;
+            if (keepsInput && !read.IsEmpty && KeepsOutput(context, node, hasAlpha))
+            {
+                keptOutput = cache;
+                drawnPixels = read;
+            }
         }
         else
         {
@@ -317,7 +378,99 @@ internal static class BackdropPass
             ImagePlacement = placement,
             // A target placed inside the surface (a group) is erased in its own pixels, which these are not.
             Erased = hasAlpha && root.IsIdentity ? erased : default,
+            KeepsOutputIn = keptOutput,
+            DrawnPixels = drawnPixels,
         };
+    }
+
+    /// <summary>
+    /// Whether the backdrop of <paramref name="node"/> may keep what it draws: it must be drawn at full strength
+    /// straight onto the target it reads, so that what it left there can be put back as it was.
+    /// </summary>
+    private static bool KeepsOutput(IGraphicsContext context, VisualNode node, bool hasAlpha)
+        => node.State.Opacity >= 1 && context.GlobalAlpha >= 1 && (!hasAlpha || context is ITransparentDirtyRectContext);
+
+    /// <summary>
+    /// Draws the backdrop of <paramref name="node"/> from what it kept when nothing behind it changed this frame: no
+    /// read and no filter, only the pixels it left on the target last time, put back where the frame repaints.
+    /// </summary>
+    private static bool TryReuseOutput(
+        IGraphicsContext context,
+        ITargetSnapshotContext snapshot,
+        GraphicsContextBase contextBase,
+        ImageFilter filter,
+        Prepared prepared,
+        Rect surfaceBox,
+        VisualNode node,
+        Rect? dirtyRect,
+        RenderSceneStatistics? statistics,
+        out Prepared reused)
+    {
+        reused = default;
+        var cache = node.BackdropCache;
+        if (!node.BackdropOutputReusable || !node.BackdropRetained || cache == null || !cache.HasWholeOutput || cache.OutputImage == null ||
+            !ReferenceEquals(cache.OutputFilter, filter) || cache.OutputCorners != prepared.State.BackdropCornerRadius ||
+            cache.Bounds != surfaceBox || !contextBase.RootTransform.IsIdentity || !IsNear(surfaceBox, node.ShiftedBackdropBounds) ||
+            !snapshot.TryGetSnapshotTarget(out int targetWidth, out int targetHeight, out bool hasAlpha) || !KeepsOutput(context, node, hasAlpha))
+        {
+            return false;
+        }
+
+        double scale = context.DpiScale;
+        var pixels = ToPixels(surfaceBox, Matrix3x2.Identity, scale, targetWidth, targetHeight);
+        if (pixels != cache.Pixels)
+        {
+            return false;
+        }
+
+        if (statistics != null)
+        {
+            statistics.BackdropReuseCount++;
+        }
+
+        var drawn = new Rect(pixels.Left / scale, pixels.Top / scale, pixels.Width / scale, pixels.Height / scale);
+        reused = prepared with
+        {
+            Image = cache.OutputImage,
+            ImageSource = new Rect(0, 0, pixels.Width, pixels.Height),
+            ImagePlacement = drawn,
+            // The erase ignores the clip, so it stays inside what the frame repaints.
+            Erased = hasAlpha ? (dirtyRect is Rect repainted ? drawn.Intersect(repainted) : drawn) : default,
+            IsKeptOutput = true,
+        };
+        return true;
+    }
+
+    /// <summary>Takes what the backdrop just drew from the target into its kept output.</summary>
+    private static void KeepOutput(IGraphicsContext context, in Prepared prepared)
+    {
+        var cache = prepared.KeepsOutputIn!;
+        if (context is not ITargetSnapshotContext snapshot || !cache.EnsureOutput())
+        {
+            return;
+        }
+
+        var drawn = prepared.DrawnPixels;
+        var readScope = context as ITargetReadScopeContext;
+        readScope?.BeginTargetRead();
+        bool copied;
+        try
+        {
+            copied = snapshot.TryCopyTargetPixels(
+                drawn.Left, drawn.Top, drawn.Width, drawn.Height, cache.Output!, drawn.Left - cache.Pixels.Left, drawn.Top - cache.Pixels.Top);
+        }
+        finally
+        {
+            readScope?.EndTargetRead();
+        }
+
+        var filter = prepared.State.BackdropFilter;
+        var corners = prepared.State.BackdropCornerRadius;
+        bool sameLook = ReferenceEquals(cache.OutputFilter, filter) && cache.OutputCorners == corners;
+        // A part taken alone holds only where the rest was taken for the same look before it.
+        cache.HasWholeOutput = copied && (drawn == cache.Pixels || (cache.HasWholeOutput && sameLook));
+        cache.OutputFilter = filter;
+        cache.OutputCorners = corners;
     }
 
     /// <summary>
@@ -352,6 +505,12 @@ internal static class BackdropPass
             }
         }
 
+        if (prepared.IsKeptOutput)
+        {
+            DrawKeptOutput(context, prepared, erase);
+            return;
+        }
+
         context.Save();
         try
         {
@@ -371,6 +530,36 @@ internal static class BackdropPass
             }
 
             context.DrawImage(prepared.Image, prepared.ImagePlacement, prepared.ImageSource);
+        }
+        finally
+        {
+            context.Restore();
+        }
+
+        if (prepared.KeepsOutputIn != null && erase)
+        {
+            KeepOutput(context, prepared);
+        }
+    }
+
+    /// <summary>
+    /// Puts back the pixels the backdrop left on the target. They already carry its corners and what stood outside
+    /// them, so they replace the box whole, clipped to nothing but the box and the frame's own clip.
+    /// </summary>
+    private static void DrawKeptOutput(IGraphicsContext context, in Prepared prepared, bool erase)
+    {
+        context.Save();
+        try
+        {
+            context.SetTransform(Matrix3x2.Identity);
+            context.IntersectClip(prepared.ImagePlacement);
+            if (erase && !prepared.Erased.IsEmpty && context is ITransparentDirtyRectContext eraser)
+            {
+                // Drawn over what the frame put back under it, the pixels would blend with it a second time.
+                eraser.ClearRectangleToTransparent(prepared.Erased);
+            }
+
+            context.DrawImage(prepared.Image!, prepared.ImagePlacement, prepared.ImageSource);
         }
         finally
         {
@@ -531,6 +720,15 @@ internal static class BackdropPass
 
         /// <summary>Whether the box is cleared for the window's material; the fallback brush fills it where it cannot be.</summary>
         internal bool IsHole { get; init; }
+
+        /// <summary>Whether <see cref="Image"/> is the kept output, the pixels the backdrop left on the target before.</summary>
+        internal bool IsKeptOutput { get; init; }
+
+        /// <summary>The cache to take what is drawn into once it is drawn; null when the backdrop keeps no output.</summary>
+        internal BackdropInputCache? KeepsOutputIn { get; init; }
+
+        /// <summary>The target pixels this frame draws the backdrop into, taken into <see cref="KeepsOutputIn"/>.</summary>
+        internal PixelBox DrawnPixels { get; init; }
 
         internal bool HasDrawing => Image != null || IsFallback || IsHole;
     }

@@ -71,6 +71,58 @@ public sealed class RetainedBackdropTests
     }
 
     [TestMethod]
+    public void AChangeOverTheBackdrop_DrawsWhatItKeptWithoutFilteringAgain()
+    {
+        if (!TryCreate(out var scene))
+        {
+            return;
+        }
+
+        using (scene)
+        {
+            scene.ChangeOverGlass();
+            scene.Window.RetainedStatistics!.Reset();
+            scene.Frame();
+
+            Assert.IsNotNull(scene.Window.LastRetainedDirtyRect, "the frame was drawn whole");
+            Assert.AreEqual(0, scene.Window.RetainedStatistics!.BackdropPassCount, "backdrops read and filtered again");
+            Assert.AreEqual(1, scene.Window.RetainedStatistics!.BackdropReuseCount, "backdrops drawn from what they kept");
+            double repainted = scene.Window.LastRetainedDirtyRects.Sum(area => area.Width * area.Height);
+            Assert.IsLessThanOrEqualTo(scene.OverGlass.Bounds.Width * scene.OverGlass.Bounds.Height, repainted,
+                "the repaint grew past what changed over the glass");
+            scene.AssertMatchesReference("after a change over the glass");
+        }
+    }
+
+    [TestMethod]
+    public void ChangesOverAndUnderTheBackdropInOneFrame_KeepWhatTheNextFrameReuses()
+    {
+        if (!TryCreate(out var scene))
+        {
+            return;
+        }
+
+        using (scene)
+        {
+            scene.ChangeOverGlass();
+            scene.Change(TILE_UNDER_GLASS);
+            scene.Window.RetainedStatistics!.Reset();
+            scene.Frame();
+
+            // Once for each area the frame repaints of the glass.
+            Assert.IsGreaterThanOrEqualTo(1, scene.Window.RetainedStatistics!.BackdropPassCount, "backdrops read and filtered again");
+            scene.AssertMatchesReference("after changes over and under the glass");
+
+            scene.ChangeOverGlass();
+            scene.Window.RetainedStatistics!.Reset();
+            scene.Frame();
+
+            Assert.AreEqual(1, scene.Window.RetainedStatistics!.BackdropReuseCount, "backdrops drawn from what they kept");
+            scene.AssertMatchesReference("after a change over the glass that followed");
+        }
+    }
+
+    [TestMethod]
     public void AChangeBesideTheBox_LeavesTheBackdropAlone()
     {
         if (!TryCreate(out var scene))
@@ -205,12 +257,21 @@ public sealed class RetainedBackdropTests
                 grid.Children(_tiles[index]);
             }
 
+            OverGlass = new Tile
+            {
+                Fill = Color.FromArgb(255, 30, 160, 90),
+                // In a corner of the glass, clear of the middle the fallback test reads.
+                Margin = new Thickness(8),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+            };
             Glass = new Border
             {
                 Margin = _glassMargin,
                 Background = Color.FromArgb(GLASS_WHITE_ALPHA, 255, 255, 255),
                 BackdropFilter = filter,
                 BackdropFallbackBrush = fallback,
+                Child = OverGlass,
             };
 
             var glassHost = new Grid { Opacity = glassParentOpacity };
@@ -233,10 +294,20 @@ public sealed class RetainedBackdropTests
 
         internal Border Glass { get; }
 
+        /// <summary>A tile drawn over the glass's backdrop, as part of the glass.</summary>
+        internal Control OverGlass { get; }
+
         internal void Change(int tileIndex)
         {
             var tile = _tiles[tileIndex];
             tile.Fill = Color.FromArgb(255, (byte)(255 - tile.Fill.R), tile.Fill.B, tile.Fill.G);
+            tile.InvalidateVisual();
+        }
+
+        internal void ChangeOverGlass()
+        {
+            var tile = (Tile)OverGlass;
+            tile.Fill = Color.FromArgb(255, tile.Fill.B, tile.Fill.R, tile.Fill.G);
             tile.InvalidateVisual();
         }
 

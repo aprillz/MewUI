@@ -87,6 +87,9 @@ internal sealed class VisualNode : IDisposable
     /// <summary>Whether this frame draws the backdrop from <see cref="BackdropCache"/>; decided when the dirty region is closed.</summary>
     internal bool BackdropRetained { get; set; }
 
+    /// <summary>Whether nothing behind the backdrop changed this frame, so what it drew last time still holds.</summary>
+    internal bool BackdropOutputReusable { get; set; }
+
     /// <summary>Whether a visual under this one has a backdrop, as of the last time the dirty region was closed.</summary>
     internal bool HasBackdropBelow { get; set; }
 
