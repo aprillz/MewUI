@@ -31,7 +31,15 @@ public sealed class RetainedBackdropWindowTests
     public Task AChangeUnderABlurInsideAGraph_MatchesTheReferenceFrame()
         => RunAsync(hasAlpha: false, glassParentOpacity: 1, expectsFilter: true, new OffsetFilter(6, 4, new BlurFilter(8, 8)));
 
-    private static Task RunAsync(bool hasAlpha, double glassParentOpacity, bool expectsFilter, ImageFilter? filter = null) => CaptureScene.RunAsync(async scene =>
+    [TestMethod]
+    public Task AChangeOverTheGlass_DrawsWhatItKeptAndMatchesTheReferenceFrame() => RunAsync(hasAlpha: false, glassParentOpacity: 1, expectsFilter: true, changeOverGlass: true);
+
+    [TestMethod]
+    public Task AChangeOverTheGlass_DrawsWhatItKeptAndMatchesTheReferenceFrameOnAnAlphaTarget()
+        => RunAsync(hasAlpha: true, glassParentOpacity: 1, expectsFilter: true, changeOverGlass: true);
+
+    private static Task RunAsync(bool hasAlpha, double glassParentOpacity, bool expectsFilter, ImageFilter? filter = null, bool changeOverGlass = false)
+        => CaptureScene.RunAsync(async scene =>
     {
         var tiles = new Border[COLUMNS * ROWS];
         var grid = new UniformGrid { Columns = COLUMNS, Rows = ROWS };
@@ -49,6 +57,16 @@ public sealed class RetainedBackdropWindowTests
             Background = Color.FromArgb(70, 255, 255, 255),
             BackdropFilter = filter ?? new BlurFilter(8, 8),
         };
+        var overGlass = new Border
+        {
+            Width = 40,
+            Height = 30,
+            Margin = new Thickness(10),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            Background = Color.FromRgb(30, 160, 90),
+        };
+        glass.Child = overGlass;
         var glassHost = new Grid { Opacity = glassParentOpacity };
         glassHost.Children(glass);
         var root = new Grid { Width = 320, Height = 240 };
@@ -70,15 +88,27 @@ public sealed class RetainedBackdropWindowTests
         window.RenderFrameToSurface(retained);
         window.RenderFrameToSurface(retained);
 
-        // Under the glass, away from its edges.
-        var changed = tiles[3 * COLUMNS + 3];
-        changed.Background = Color.FromRgb(250, 230, 20);
+        if (changeOverGlass)
+        {
+            overGlass.Background = Color.FromRgb(200, 40, 160);
+        }
+        else
+        {
+            // Under the glass, away from its edges.
+            tiles[3 * COLUMNS + 3].Background = Color.FromRgb(250, 230, 20);
+        }
+
         window.PerformLayout();
         window.RetainedStatistics!.Reset();
         window.RenderFrameToSurface(retained);
         var statistics = window.RetainedStatistics!;
         Assert.IsNotNull(window.LastRetainedDirtyRect, $"{label}: the frame was drawn whole");
-        if (expectsFilter)
+        if (changeOverGlass)
+        {
+            Assert.AreEqual(0, statistics.BackdropPassCount, $"{label}: backdrops read and filtered again");
+            Assert.AreEqual(1, statistics.BackdropReuseCount, $"{label}: backdrops drawn from what they kept");
+        }
+        else if (expectsFilter)
         {
             Assert.AreEqual(0, statistics.BackdropFallbackCount, $"{label}: the backdrop fell back");
             Assert.IsGreaterThanOrEqualTo(1, statistics.BackdropPassCount, $"{label}: backdrops drawn");
