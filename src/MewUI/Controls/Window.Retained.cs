@@ -158,9 +158,13 @@ public partial class Window
     /// frame on its way to the screen, never into the surface that keeps the frame. Only a build with the
     /// developer tools shows it.
     /// </summary>
-    internal bool DirtyRegionOverlayEnabled =>
-        DevToolsGate.IsSupported &&
-        (_dirtyRegionOverlayEnabled || (_hostedPortalRoot != null && Owner?.DirtyRegionOverlayEnabled == true));
+    internal bool DirtyRegionOverlayEnabled => DevToolsGate.IsSupported && IsDirtyRegionOverlayRequested();
+
+    private bool IsDirtyRegionOverlayRequested()
+    {
+        // Kept out of the gated getter: trimming that folds the gate emits invalid IL for a getter that calls itself.
+        return _dirtyRegionOverlayEnabled || (_hostedPortalRoot != null && Owner?.IsDirtyRegionOverlayRequested() == true);
+    }
 
     private void RegisterRetainedDiagnostics()
     {
