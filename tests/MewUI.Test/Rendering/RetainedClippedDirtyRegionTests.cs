@@ -53,6 +53,7 @@ public sealed class RetainedClippedDirtyRegionTests
         }
 
         using (factory)
+        using (new DefaultGraphicsFactoryScope(factory))
         {
             var picture = new ZoomedPicture { Width = 100, Height = 80, HorizontalAlignment = HorizontalAlignment.Left };
             var stack = new StackPanel { Orientation = Orientation.Vertical };
@@ -92,6 +93,7 @@ public sealed class RetainedClippedDirtyRegionTests
         }
 
         using (factory)
+        using (new DefaultGraphicsFactoryScope(factory))
         {
             var rows = new StackPanel { Orientation = Orientation.Vertical };
             for (int index = 0; index < 60; index++)
@@ -171,6 +173,7 @@ public sealed class RetainedClippedDirtyRegionTests
         }
 
         using (factory)
+        using (new DefaultGraphicsFactoryScope(factory))
         {
             ScrollViewer preview = null!;
             var body = new Grid()
@@ -258,7 +261,6 @@ public sealed class RetainedClippedDirtyRegionTests
         }
 
         factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
         return true;
     }
 

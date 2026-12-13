@@ -42,12 +42,13 @@ public sealed class RetainedSurfaceLayerTests
     [TestMethod]
     public void SwappingTheOrderOfTwoOverlays_RedrawsThemInTheNewOrder()
     {
-        if (!TryCreate(out var factory, out var window, out var surface))
+        if (!TryCreate(out var factoryScope, out var factory, out var window, out var surface))
         {
             return;
         }
 
         using (factory)
+        using (factoryScope)
         using (surface)
         {
             var lower = Overlay(Color.FromArgb(255, 200, 40, 40), 40, 40);
@@ -68,12 +69,13 @@ public sealed class RetainedSurfaceLayerTests
     [TestMethod]
     public void MovingAnOverlayWithAShadow_LeavesNoInkBehind()
     {
-        if (!TryCreate(out var factory, out var window, out var surface))
+        if (!TryCreate(out var factoryScope, out var factory, out var window, out var surface))
         {
             return;
         }
 
         using (factory)
+        using (factoryScope)
         using (surface)
         {
             var tile = Overlay(Color.FromArgb(255, 40, 160, 90), 30, 30);
@@ -94,12 +96,13 @@ public sealed class RetainedSurfaceLayerTests
     [TestMethod]
     public void PopupOpenedMovedAndClosed_LeavesNoTraceOfWhereItWas()
     {
-        if (!TryCreate(out var factory, out var window, out var surface))
+        if (!TryCreate(out var factoryScope, out var factory, out var window, out var surface))
         {
             return;
         }
 
         using (factory)
+        using (factoryScope)
         using (surface)
         {
             Frames(window, surface, 2);
@@ -123,12 +126,13 @@ public sealed class RetainedSurfaceLayerTests
     [TestMethod]
     public void BodyChangeUnderAnOverlay_KeepsTheOverlayOnTop()
     {
-        if (!TryCreate(out var factory, out var window, out var surface))
+        if (!TryCreate(out var factoryScope, out var factory, out var window, out var surface))
         {
             return;
         }
 
         using (factory)
+        using (factoryScope)
         using (surface)
         {
             var overlay = Overlay(Color.FromArgb(200, 40, 40, 200), 30, 20);
@@ -148,12 +152,13 @@ public sealed class RetainedSurfaceLayerTests
     [TestMethod]
     public void AddingLayers_MakesNoSurfaceOfTheirOwn()
     {
-        if (!TryCreate(out var factory, out var window, out var surface))
+        if (!TryCreate(out var factoryScope, out var factory, out var window, out var surface))
         {
             return;
         }
 
         using (factory)
+        using (factoryScope)
         using (surface)
         {
             Frames(window, surface, 2);
@@ -176,12 +181,13 @@ public sealed class RetainedSurfaceLayerTests
     [TestMethod]
     public void ABodyVisualWithAShadow_LeavesNoInkWhereItWas()
     {
-        if (!TryCreate(out var factory, out var window, out var surface))
+        if (!TryCreate(out var factoryScope, out var factory, out var window, out var surface))
         {
             return;
         }
 
         using (factory)
+        using (factoryScope)
         using (surface)
         {
             // The shadow lies outside the bounds of the tile, over its neighbour and the window background.
@@ -224,8 +230,9 @@ public sealed class RetainedSurfaceLayerTests
         Margin = new Thickness(left, top, 0, 0),
     };
 
-    private static bool TryCreate(out GdiGraphicsFactory factory, out Window window, out IRenderSurface surface)
+    private static bool TryCreate(out DefaultGraphicsFactoryScope factoryScope, out GdiGraphicsFactory factory, out Window window, out IRenderSurface surface)
     {
+        factoryScope = null!;
         factory = null!;
         window = null!;
         surface = null!;
@@ -236,7 +243,7 @@ public sealed class RetainedSurfaceLayerTests
         }
 
         factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var stack = new StackPanel { Orientation = Orientation.Vertical };
         stack.Children(

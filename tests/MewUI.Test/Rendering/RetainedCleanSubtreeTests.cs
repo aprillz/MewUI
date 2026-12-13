@@ -30,7 +30,7 @@ public sealed class RetainedCleanSubtreeTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var groups = new StackPanel { Orientation = Orientation.Vertical };
         var buttons = new List<Button>();

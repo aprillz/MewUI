@@ -35,7 +35,7 @@ public sealed class RetainedPeriodicChangeTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         long now = Stopwatch.GetTimestamp();
         var box = new MultiLineTextBox
         {

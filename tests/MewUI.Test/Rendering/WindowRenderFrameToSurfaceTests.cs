@@ -28,8 +28,8 @@ public sealed class WindowRenderFrameToSurfaceTests
             return;
         }
 
-        var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factory = new GdiGraphicsFactory();
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         using var surface = factory.CreateSurface(RenderSurfaceDescriptor.CachedImage(WIDTH, HEIGHT, 1.0));
 
         var contentColor = Color.FromArgb(255, 190, 40, 40);

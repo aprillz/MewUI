@@ -29,7 +29,7 @@ public sealed class RetainedSlotDirtyRegionTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var navigation = new NavigationView { PaneWidth = 150, PaneDisplayMode = PaneDisplayMode.Overlay, IsPaneOpen = false };
         navigation.Items(new[] { "One", "Two", "Three" }, title => title, content: title =>

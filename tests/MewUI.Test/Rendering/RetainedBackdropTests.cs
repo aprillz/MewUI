@@ -239,13 +239,14 @@ public sealed class RetainedBackdropTests
     private sealed class GlassScene : IDisposable
     {
         private readonly GdiGraphicsFactory _factory;
+        private readonly DefaultGraphicsFactoryScope _factoryScope;
         private readonly IRenderSurface _surface;
         private readonly Tile[] _tiles;
 
         internal GlassScene(double glassParentOpacity, ImageFilter filter, Brush? fallback)
         {
             _factory = new GdiGraphicsFactory();
-            Application.DefaultGraphicsFactory = _factory;
+            _factoryScope = new DefaultGraphicsFactoryScope(_factory);
 
             var grid = new UniformGrid { Columns = COLUMNS, Rows = ROWS };
             _tiles = new Tile[COLUMNS * ROWS];
@@ -353,6 +354,7 @@ public sealed class RetainedBackdropTests
         public void Dispose()
         {
             _surface.Dispose();
+            _factoryScope.Dispose();
             _factory.Dispose();
         }
     }

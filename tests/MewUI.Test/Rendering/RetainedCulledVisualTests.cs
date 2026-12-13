@@ -37,7 +37,7 @@ public sealed class RetainedCulledVisualTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var blinker = new Blinker { Height = 20 };
         var rows = new StackPanel { Orientation = Orientation.Vertical };

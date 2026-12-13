@@ -49,7 +49,7 @@ public sealed class RetainedAnimationSweepTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var control = Create(name);
         control.HorizontalAlignment = HorizontalAlignment.Left;
@@ -119,7 +119,7 @@ public sealed class RetainedAnimationSweepTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         string[] names = group switch
         {

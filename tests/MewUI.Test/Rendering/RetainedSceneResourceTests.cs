@@ -4,6 +4,7 @@ using Aprillz.MewUI.Rendering;
 using Aprillz.MewUI.Rendering.Gdi;
 using Aprillz.MewUI.Rendering.Retained;
 using Aprillz.MewUI.Resources;
+using MewUI.Test.Infrastructure;
 
 namespace MewUI.Test.Rendering;
 
@@ -45,7 +46,7 @@ public sealed class RetainedSceneResourceTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var source = factory.CreateSurface(RenderSurfaceDescriptor.Offscreen(40, 30, 1.0, hasAlpha: false));
         using (var sourceContext = factory.CreateContext(source))
@@ -106,7 +107,7 @@ public sealed class RetainedSceneResourceTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var first = NewPicture(factory, Color.FromArgb(255, 20, 140, 220));
         var firstView = factory.CreateImageView(first);
@@ -163,7 +164,7 @@ public sealed class RetainedSceneResourceTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         // A raw pixel-buffer view is drawable but hands out no lease, which is what the scene has to
         // notice instead of recording a handle it cannot keep alive.

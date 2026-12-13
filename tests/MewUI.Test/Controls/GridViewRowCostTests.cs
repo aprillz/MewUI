@@ -32,8 +32,6 @@ public sealed class GridViewRowCostTests
             return;
         }
 
-        Application.DefaultGraphicsFactory = new Aprillz.MewUI.Rendering.Gdi.GdiGraphicsFactory();
-
         // Warm the styles, the templates and the JIT before anything is timed.
         for (int warm = 0; warm < 5; warm++)
         {

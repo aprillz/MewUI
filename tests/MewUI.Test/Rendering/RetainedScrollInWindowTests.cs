@@ -41,7 +41,7 @@ public sealed class RetainedScrollInWindowTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var cards = new Card[CARD_COUNT];
         var content = new StackPanel { Orientation = Orientation.Vertical };
@@ -95,7 +95,7 @@ public sealed class RetainedScrollInWindowTests
         // hides: a long list is scrolled by replaying the few containers in view, not all of them.
         const int LONG_LIST = 60;
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var cards = new Card[LONG_LIST];
         var content = new StackPanel { Orientation = Orientation.Vertical };
         for (int index = 0; index < cards.Length; index++)

@@ -23,6 +23,7 @@ public sealed class RetainedHostControlTests
     public void ToolBar_MatchesTheReference_AndAHoverStaysLocal()
     {
         using var factory = Start();
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var bands = new[]
         {
             new ToolBarBand(new ToolBarGroup(Item("open"), Item("save"), Item("print")), new ToolBarGroup(Item("cut"), Item("copy"))),
@@ -63,6 +64,7 @@ public sealed class RetainedHostControlTests
     public void TransitionHostAtRest_MatchesTheReference_AndAChangeInsideStaysLocal()
     {
         using var factory = Start();
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var first = new Button { Content = new TextBlock { Text = "First" }, Width = 100, Height = 28 };
         var second = new Button { Content = new TextBlock { Text = "Second" }, Width = 100, Height = 28 };
         var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 40 };
@@ -92,6 +94,7 @@ public sealed class RetainedHostControlTests
     public void Calendar_MatchesTheReferenceThroughItsStates()
     {
         using var factory = Start();
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var calendar = new Calendar
         {
             DisplayDate = new DateTime(2026, 3, 15),
@@ -163,9 +166,7 @@ public sealed class RetainedHostControlTests
             Assert.Inconclusive("GDI backend is Windows-only.");
         }
 
-        var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
-        return factory;
+        return new GdiGraphicsFactory();
     }
 
     private static IRenderSurface Surface(GdiGraphicsFactory factory)

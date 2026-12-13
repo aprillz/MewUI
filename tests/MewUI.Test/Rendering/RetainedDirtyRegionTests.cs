@@ -37,12 +37,13 @@ public sealed class RetainedDirtyRegionTests
     [TestMethod]
     public void ChangesAtOppositeCorners_AreRepaintedAsSeparateAreas()
     {
-        if (!TryCreate(out var factory, out var window, out var surface, out var tiles))
+        if (!TryCreate(out var factoryScope, out var factory, out var window, out var surface, out var tiles))
         {
             return;
         }
 
         using (factory)
+        using (factoryScope)
         using (surface)
         {
             var topLeft = tiles[0];
@@ -73,12 +74,13 @@ public sealed class RetainedDirtyRegionTests
     [TestMethod]
     public void ChangesOverMostOfTheSurface_AreDrawnAsAWholeFrame()
     {
-        if (!TryCreate(out var factory, out var window, out var surface, out var tiles))
+        if (!TryCreate(out var factoryScope, out var factory, out var window, out var surface, out var tiles))
         {
             return;
         }
 
         using (factory)
+        using (factoryScope)
         using (surface)
         {
             foreach (var tile in tiles)
@@ -94,8 +96,9 @@ public sealed class RetainedDirtyRegionTests
         }
     }
 
-    private static bool TryCreate(out GdiGraphicsFactory factory, out Window window, out IRenderSurface surface, out Tile[] tiles)
+    private static bool TryCreate(out DefaultGraphicsFactoryScope factoryScope, out GdiGraphicsFactory factory, out Window window, out IRenderSurface surface, out Tile[] tiles)
     {
+        factoryScope = null!;
         factory = null!;
         window = null!;
         surface = null!;
@@ -107,7 +110,7 @@ public sealed class RetainedDirtyRegionTests
         }
 
         factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         // A grid of tiles that covers the surface edge to edge.
         const int COLUMNS = 10;

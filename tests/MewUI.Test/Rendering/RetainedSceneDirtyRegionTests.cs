@@ -3,6 +3,7 @@ using Aprillz.MewUI.Controls;
 using Aprillz.MewUI.Rendering;
 using Aprillz.MewUI.Rendering.Gdi;
 using Aprillz.MewUI.Rendering.Retained;
+using MewUI.Test.Infrastructure;
 
 namespace MewUI.Test.Rendering;
 
@@ -37,7 +38,7 @@ public sealed class RetainedSceneDirtyRegionTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var top = new FillBox { Fill = Color.FromArgb(255, 30, 120, 200) };
         var bottom = new FillBox { Fill = Color.FromArgb(255, 200, 120, 30) };
@@ -107,7 +108,7 @@ public sealed class RetainedSceneDirtyRegionTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var top = new FillBox { Fill = Color.FromArgb(255, 30, 120, 200) };
         var bottom = new FillBox { Fill = Color.FromArgb(255, 200, 120, 30) };
@@ -166,7 +167,7 @@ public sealed class RetainedSceneDirtyRegionTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var root = BuildRoot(
             new FillBox { Fill = Color.FromArgb(255, 30, 120, 200) },
@@ -223,7 +224,7 @@ public sealed class RetainedSceneDirtyRegionTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var root = BuildRoot(new FillBox(), new FillBox());
         Layout(root);
@@ -250,7 +251,7 @@ public sealed class RetainedSceneDirtyRegionTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var root = BuildRoot(new FillBox(), new FillBox());
         Layout(root);

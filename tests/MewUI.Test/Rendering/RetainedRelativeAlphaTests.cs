@@ -28,7 +28,7 @@ public sealed class RetainedRelativeAlphaTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var fill = new DimmedFill();
         var host = new FadingHost(fill) { Alpha = 0 };
         var window = HeadlessWindow.Create(WIDTH, HEIGHT);
@@ -58,7 +58,7 @@ public sealed class RetainedRelativeAlphaTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var fill = new OpaqueFill();
         var host = new FadingHost(fill) { Alpha = 0.5 };
         var window = HeadlessWindow.Create(WIDTH, HEIGHT);

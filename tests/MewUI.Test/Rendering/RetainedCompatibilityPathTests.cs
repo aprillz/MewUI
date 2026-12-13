@@ -65,7 +65,7 @@ public sealed class RetainedCompatibilityPathTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         using var imageSource = factory.CreateSurface(RenderSurfaceDescriptor.Offscreen(20, 20, 1.0, hasAlpha: false));
         using var rawView = factory.CreateImageView((IPixelBufferSource)imageSource);
@@ -114,7 +114,7 @@ public sealed class RetainedCompatibilityPathTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var first = new Tile { Height = 30, Fill = Color.FromArgb(255, 30, 120, 200) };
         var second = new Tile { Height = 30, Fill = Color.FromArgb(255, 200, 120, 30) };
@@ -149,7 +149,7 @@ public sealed class RetainedCompatibilityPathTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var stack = new StackPanel { Orientation = Orientation.Vertical };
         stack.Children(

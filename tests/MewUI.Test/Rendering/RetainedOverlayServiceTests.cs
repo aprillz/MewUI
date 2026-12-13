@@ -30,7 +30,7 @@ public sealed class RetainedOverlayServiceTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var window = HeadlessWindow.Create(WIDTH, HEIGHT);
         window.Content = new Button { Content = new TextBlock { Text = "Behind" }, Width = 120, Height = 30 };
@@ -87,7 +87,7 @@ public sealed class RetainedOverlayServiceTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var window = HeadlessWindow.Create(WIDTH, HEIGHT);
         window.Content = new Button { Content = new TextBlock { Text = "Behind" }, Width = 120, Height = 30 };

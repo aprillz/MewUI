@@ -51,7 +51,7 @@ public sealed class RetainedTextAlignmentTests
 
     private static void Run(IGraphicsFactory factory, uint dpi)
     {
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         double scale = dpi / 96.0;
 
         var centred = new TextBlock { Text = "Centred caption", TextAlignment = TextAlignment.Center };

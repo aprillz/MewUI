@@ -59,7 +59,7 @@ public sealed class RetainedFrameScrollTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var (window, scroll, cards) = CreateList();
         using var surface = factory.CreateSurface(RenderSurfaceDescriptor.Offscreen(WIDTH, HEIGHT, 1.0, hasAlpha: false));
         Frame(window, surface);
@@ -96,7 +96,7 @@ public sealed class RetainedFrameScrollTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var (window, scroll, cards) = CreateList();
         using var surface = factory.CreateSurface(RenderSurfaceDescriptor.Offscreen(WIDTH, HEIGHT, 1.0, hasAlpha: false));
         Frame(window, surface);
@@ -141,7 +141,7 @@ public sealed class RetainedFrameScrollTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var (window, scroll, _) = CreateList();
         window.UseLayoutRounding = false;
         using var surface = factory.CreateSurface(RenderSurfaceDescriptor.Offscreen(WIDTH, HEIGHT, 1.0, hasAlpha: false));
@@ -167,7 +167,7 @@ public sealed class RetainedFrameScrollTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var innerCards = new Card[12];
         var innerContent = new StackPanel { Orientation = Orientation.Vertical };

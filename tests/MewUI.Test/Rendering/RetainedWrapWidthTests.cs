@@ -27,7 +27,7 @@ public sealed class RetainedWrapWidthTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var text = new CountingText { Text = "aaaa bbbb cccc dddd eeee ffff gggg hhhh", TextWrapping = TextWrapping.Wrap };
         var host = new FixedSlotHost { MeasureWidth = 200 };

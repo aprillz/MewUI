@@ -176,7 +176,6 @@ public sealed class GridViewRowBackgroundTests
             return false;
         }
 
-        Application.DefaultGraphicsFactory = new Aprillz.MewUI.Rendering.Gdi.GdiGraphicsFactory();
         grid = new GridView { Width = 240, Height = 200, ZebraStriping = zebraStriping };
         grid.ItemsSource = ItemsView.Create(Enumerable.Range(0, ITEM_COUNT).Select(index => "Item " + index).ToArray());
         grid.SetColumns(TextColumn(width: 120));

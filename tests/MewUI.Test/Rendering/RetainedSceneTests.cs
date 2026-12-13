@@ -4,6 +4,7 @@ using Aprillz.MewUI.Controls;
 using Aprillz.MewUI.Rendering;
 using Aprillz.MewUI.Rendering.Gdi;
 using Aprillz.MewUI.Rendering.Retained;
+using MewUI.Test.Infrastructure;
 
 namespace MewUI.Test.Rendering;
 
@@ -154,7 +155,7 @@ public sealed class RetainedSceneTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         using var imageSource = factory.CreateSurface(
             RenderSurfaceDescriptor.Offscreen(24, 18, 1.0, hasAlpha: false));
@@ -198,7 +199,7 @@ public sealed class RetainedSceneTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var root = BuildTree();
         Layout(root);
@@ -228,7 +229,7 @@ public sealed class RetainedSceneTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var root = BuildTree();
         Layout(root);
@@ -265,7 +266,7 @@ public sealed class RetainedSceneTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var root = BuildTree();
         Layout(root);

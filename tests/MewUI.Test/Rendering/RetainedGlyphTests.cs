@@ -30,7 +30,7 @@ public sealed class RetainedGlyphTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var combo = new ComboBox().Items(new[] { "Alpha", "Beta", "Gamma" }).SelectedIndex(0);
         combo.Width = 160;
@@ -134,7 +134,7 @@ public sealed class RetainedGlyphTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var rows = new[] { new Row("Ann", 0), new Row("Bob", 1), new Row("Cy", 2) };
         var grid = new GridView()

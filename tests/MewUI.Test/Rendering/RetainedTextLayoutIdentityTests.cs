@@ -30,7 +30,7 @@ public sealed class RetainedTextLayoutIdentityTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var lines = new FreshLayoutLines();
         var window = HeadlessWindow.Create(WIDTH, HEIGHT);
         window.Content = lines;
@@ -61,7 +61,7 @@ public sealed class RetainedTextLayoutIdentityTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
         var text = new CountingTextBlock { Text = "12.5%", TextAlignment = alignment, TextWrapping = wrapping, Width = 90 };
         var window = HeadlessWindow.Create(WIDTH, HEIGHT);
         window.Content = new StackPanel().Children(text);

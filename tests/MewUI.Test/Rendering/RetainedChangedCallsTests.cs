@@ -30,7 +30,7 @@ public sealed class RetainedChangedCallsTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var rows = new SelfDrawnRows { HotRow = 2 };
         var window = HeadlessWindow.Create(WIDTH, HEIGHT);
@@ -73,7 +73,7 @@ public sealed class RetainedChangedCallsTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var rows = new SelfDrawnRows { HotRow = 2, ClipHeight = ROW_HEIGHT * 8 };
         var window = HeadlessWindow.Create(WIDTH, HEIGHT);

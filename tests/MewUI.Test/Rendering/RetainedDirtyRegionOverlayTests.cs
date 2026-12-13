@@ -28,7 +28,7 @@ public sealed class RetainedDirtyRegionOverlayTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         string withoutOverlay = Run(factory, overlay: false);
         string withOverlay = Run(factory, overlay: true);
@@ -45,7 +45,7 @@ public sealed class RetainedDirtyRegionOverlayTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         // A popup window presented from a bitmap of its own is handed a surface that keeps its frame.
         var button = new Button { Content = new TextBlock { Text = "Item" }, Width = 120, Height = 28 };

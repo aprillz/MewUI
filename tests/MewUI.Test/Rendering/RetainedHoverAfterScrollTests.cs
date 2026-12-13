@@ -34,7 +34,7 @@ public sealed class RetainedHoverAfterScrollTests
         }
 
         using var factory = new GdiGraphicsFactory();
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var window = HeadlessWindow.Create(SURFACE_WIDTH, SURFACE_HEIGHT);
         var list = new ListBox { ItemsLayout = new RowsLayout { ItemHeight = ITEM_HEIGHT } };

@@ -33,7 +33,7 @@ public sealed class RetainedMutableImageTests
             ? new GdiGraphicsFactory()
             : new Aprillz.MewUI.Rendering.Direct2D.Direct2DGraphicsFactory();
         using var disposable = factory as IDisposable;
-        Application.DefaultGraphicsFactory = factory;
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
 
         var bitmap = new WriteableBitmap(48, 32, clear: true, hasAlpha: false);
         bitmap.Clear(Color.FromArgb(255, 30, 140, 220));
