@@ -155,8 +155,8 @@ public abstract class PopupOwnerBase : Control
 
         // Avoid infinite height to keep scrollable content stable.
         var chrome = PopupHostChrome;
-        popup.Measure(new Size(Math.Max(0, width - chrome.Width), Math.Max(0, maxHeight - chrome.Height)));
-        double desiredHeight = Math.Min(Math.Max(0, popup.DesiredSize.Height + chrome.Height), maxHeight);
+        var measured = MeasurePopupInHost(popup, new Size(Math.Max(0, width - chrome.Width), Math.Max(0, maxHeight - chrome.Height)));
+        double desiredHeight = Math.Min(Math.Max(0, measured.Height), maxHeight);
 
         // Open downward when the dropdown fits below the header (standard behavior), flipping up only
         // when it does not fit below - preferring the side with more raw space would open upward for a
@@ -165,6 +165,25 @@ public abstract class PopupOwnerBase : Control
         var (y, height) = PopupPlacement.ResolveVerticalPreferBelowIfFits(bounds.Y, belowY, region, desiredHeight);
 
         return new Rect(x, y, width, height);
+    }
+
+    /// <summary>
+    /// Measures <paramref name="popup"/> inside the template's popup host with <paramref name="contentConstraint"/>
+    /// left for the content, and returns the size the popup takes with the host's border and padding.
+    /// </summary>
+    private protected Size MeasurePopupInHost(UIElement popup, Size contentConstraint)
+    {
+        if (_popupContentHost == null || !ReferenceEquals(_popupContentHost.Child, popup))
+        {
+            popup.Measure(contentConstraint);
+            return popup.DesiredSize;
+        }
+
+        // The host is what the popup lays out, so measuring it here leaves the popup's own layout an unchanged
+        // constraint instead of measuring the content a second time at the placed size.
+        var chrome = PopupHostChrome;
+        _popupContentHost.Measure(new Size(contentConstraint.Width + chrome.Width, contentConstraint.Height + chrome.Height));
+        return _popupContentHost.DesiredSize;
     }
 
     /// <summary>The border and padding the template's popup host puts around the popup content; empty without a host.</summary>

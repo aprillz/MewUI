@@ -157,9 +157,23 @@ internal sealed class PopupChrome : FrameworkElement, IVisualTreeHost
     protected override Size MeasureContent(Size availableSize)
     {
         var inner = availableSize.Deflate(ShadowPadding);
-        _child.Measure(inner);
+        var constraint = inner;
+        if (_child.TryGetCurrentMeasureConstraint(out var placedConstraint) && FitsWithin(_child.DesiredSize, inner))
+        {
+            // Placement has just measured the content to size the popup; a second measure at the placed size,
+            // a different constraint, would lay the whole content out again every time anything in it changes.
+            constraint = placedConstraint;
+        }
+
+        _child.Measure(constraint);
         return _child.DesiredSize.Inflate(ShadowPadding);
     }
+
+    // Placement snaps the popup to device pixels, which may take a fraction off the size the content asked for.
+    private const double PLACEMENT_SNAP_TOLERANCE = 0.5;
+
+    private static bool FitsWithin(Size desired, Size available)
+        => desired.Width <= available.Width + PLACEMENT_SNAP_TOLERANCE && desired.Height <= available.Height + PLACEMENT_SNAP_TOLERANCE;
 
     protected override void ArrangeContent(Rect bounds)
     {

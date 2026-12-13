@@ -196,10 +196,9 @@ public sealed partial class DatePicker : DropDownBase
         var region = window.GetPopupPlacementRegion(bounds, this);
 
         // Calendar measures itself - use its desired size
-        popup.Measure(new Size(region.Width, region.Height));
-        var chrome = PopupHostChrome;
-        double popupW = Math.Max(popup.DesiredSize.Width + chrome.Width, bounds.Width);
-        double popupH = popup.DesiredSize.Height + chrome.Height;
+        var measured = MeasurePopupInHost(popup, new Size(region.Width, region.Height));
+        double popupW = Math.Max(measured.Width, bounds.Width);
+        double popupH = measured.Height;
 
         double x = PopupPlacement.ClampHorizontal(bounds.X, popupW, region, floorToLeftEdge: false);
 
