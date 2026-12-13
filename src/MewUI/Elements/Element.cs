@@ -446,6 +446,13 @@ public abstract partial class Element : MewObject
     /// </summary>
     public bool IsArrangeDirty { get; private set; } = true;
 
+    /// <summary>Gets the constraint the element was last measured with, when that measure still holds.</summary>
+    internal bool TryGetCurrentMeasureConstraint(out Size constraint)
+    {
+        constraint = _lastMeasureConstraint;
+        return !IsMeasureDirty && _hasMeasureConstraint;
+    }
+
     /// <summary>
     /// Measures the element and determines its desired size; a clean element measured again with the same constraint is skipped.
     /// </summary>

@@ -126,10 +126,9 @@ public sealed class ColorPicker : DropDownBase
 
         // Measure with unconstrained width so the popup reports its natural width
         // (otherwise inner panels with Stretch/Grid columns expand to the region width).
-        popup.Measure(new Size(double.PositiveInfinity, region.Height));
-        var chrome = PopupHostChrome;
-        double popupW = Math.Min(popup.DesiredSize.Width + chrome.Width, region.Width);
-        double popupH = popup.DesiredSize.Height + chrome.Height;
+        var measured = MeasurePopupInHost(popup, new Size(double.PositiveInfinity, region.Height));
+        double popupW = Math.Min(measured.Width, region.Width);
+        double popupH = measured.Height;
 
         double x = PopupPlacement.ClampHorizontal(bounds.X, popupW, region, floorToLeftEdge: false);
 
