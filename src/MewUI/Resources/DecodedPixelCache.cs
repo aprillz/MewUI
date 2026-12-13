@@ -82,6 +82,13 @@ internal sealed class DecodedPixelCache
         }
     }
 
+    private Entry[] SnapshotOldestFirstNoLock()
+    {
+        var snapshot = _entries.ToArray();
+        Array.Sort(snapshot, static (left, right) => left.LastUseSequence.CompareTo(right.LastUseSequence));
+        return snapshot;
+    }
+
     public void Maintain()
     {
         while (true)
@@ -94,7 +101,7 @@ internal sealed class DecodedPixelCache
                 {
                     return;
                 }
-                candidates = _entries.OrderBy(static entry => entry.LastUseSequence).ToArray();
+                candidates = SnapshotOldestFirstNoLock();
             }
 
             bool evicted = false;
@@ -148,7 +155,7 @@ internal sealed class DecodedPixelCache
         lock (_gate)
         {
             CleanupDeadNoLock();
-            candidates = _entries.OrderBy(static entry => entry.LastUseSequence).ToArray();
+            candidates = SnapshotOldestFirstNoLock();
         }
 
         foreach (var candidate in candidates)

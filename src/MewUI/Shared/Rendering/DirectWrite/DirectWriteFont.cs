@@ -26,7 +26,13 @@ internal sealed unsafe partial class DirectWriteFont : FontBase, IGlyphOutlineFo
         init
         {
             field = value;
-            ListedFallbackKey = string.Join(',', value.Select(family => family.Family));
+            var families = new string[value.Length];
+            for (int i = 0; i < families.Length; i++)
+            {
+                families[i] = value[i].Family;
+            }
+
+            ListedFallbackKey = string.Join(',', families);
         }
     } = [];
 

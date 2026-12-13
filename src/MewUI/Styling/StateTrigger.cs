@@ -115,7 +115,7 @@ public sealed class StateTrigger
 
     internal PropertyCondition[] SnapshotConditions()
     {
-        var snapshot = _conditions.ToArray();
+        var snapshot = ArrayCopy.From(_conditions);
         _conditions = snapshot;
         return snapshot;
     }
@@ -127,14 +127,14 @@ public sealed class StateTrigger
             throw new InvalidOperationException("StateTrigger.Setters cannot be null.");
         }
 
-        var snapshot = _setters.ToArray();
+        var snapshot = ArrayCopy.From(_setters);
         _setters = snapshot;
         return snapshot;
     }
 
     internal Transition[] SnapshotTransitions()
     {
-        var snapshot = _transitions.ToArray();
+        var snapshot = ArrayCopy.From(_transitions);
         _transitions = snapshot;
         return snapshot;
     }

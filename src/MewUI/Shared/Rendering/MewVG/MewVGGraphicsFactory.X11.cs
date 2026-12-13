@@ -217,13 +217,31 @@ public sealed partial class MewVGX11GraphicsFactory : IPersistentFrameGraphicsFa
         }
 
         string[] candidates = FontFamilyList.Split(family);
-        var installed = candidates
-            .Select(candidate => (Family: candidate, Path: LinuxFontResolver.ResolveInstalledFontPath(candidate, weight, italic)))
-            .Where(candidate => candidate.Path != null)
-            .ToArray();
-        if (installed.Length > 0)
+        string? primaryFamily = null;
+        string? primaryPath = null;
+        var listed = new List<string>(candidates.Length);
+        for (int i = 0; i < candidates.Length; i++)
         {
-            return (installed[0].Family, installed[0].Path, [.. installed[1..].Select(candidate => candidate.Family)]);
+            string? installedPath = LinuxFontResolver.ResolveInstalledFontPath(candidates[i], weight, italic);
+            if (installedPath == null)
+            {
+                continue;
+            }
+
+            if (primaryFamily == null)
+            {
+                primaryFamily = candidates[i];
+                primaryPath = installedPath;
+            }
+            else
+            {
+                listed.Add(candidates[i]);
+            }
+        }
+
+        if (primaryFamily != null)
+        {
+            return (primaryFamily, primaryPath, listed.ToArray());
         }
 
         string first = candidates.Length > 0 ? candidates[0] : family;

@@ -538,8 +538,8 @@ internal sealed class TextLayoutRequestSnapshot
 
         string text = request.Text.ToString();
         uint dpi = request.Dpi == 0 ? 96 : request.Dpi;
-        var runs = request.Runs?.ToArray() ?? [];
-        var inlines = request.Inlines?.ToArray() ?? [];
+        var runs = request.Runs is null ? [] : ArrayCopy.From(request.Runs);
+        var inlines = request.Inlines is null ? [] : ArrayCopy.From(request.Inlines);
         HashSet<int>? textElementBoundaries = null;
         if (runs.Length > 0 || inlines.Length > 0)
         {
@@ -575,7 +575,7 @@ internal sealed class TextLayoutRequestSnapshot
 
         var paragraph = request.Paragraph with
         {
-            TabStops = request.Paragraph.TabStops?.ToArray() ?? [],
+            TabStops = request.Paragraph.TabStops is null ? [] : ArrayCopy.From(request.Paragraph.TabStops),
             Culture = request.Paragraph.Culture ?? CultureInfo.CurrentUICulture
         };
         if (paragraph.LineHeight is <= 0 ||

@@ -34,7 +34,7 @@ public abstract class GradientBrush : Brush
         GradientUnits gradientUnits,
         Matrix3x2? gradientTransform)
     {
-        _stops = stops is null ? [] : [.. stops];
+        _stops = stops is null ? [] : ArrayCopy.From(stops);
         SpreadMethod = spreadMethod;
         GradientUnits = gradientUnits;
         GradientTransform = gradientTransform;

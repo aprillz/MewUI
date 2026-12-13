@@ -248,7 +248,11 @@ public abstract partial class FrameworkElement
         }
         else
         {
-            next = defaultIds.Union(styleIds).ToArray();
+            var merged = new int[defaultIds.Length + styleIds.Length];
+            int count = AppendDistinct(merged, 0, defaultIds);
+            count = AppendDistinct(merged, count, styleIds);
+            Array.Resize(ref merged, count);
+            next = merged;
         }
 
         if (next.Length > 0)
@@ -263,6 +267,19 @@ public abstract partial class FrameworkElement
         }
 
         state.ObservedConditionIds = next;
+    }
+
+    private static int AppendDistinct(int[] target, int count, int[] ids)
+    {
+        for (int i = 0; i < ids.Length; i++)
+        {
+            if (Array.IndexOf(target, ids[i], 0, count) < 0)
+            {
+                target[count++] = ids[i];
+            }
+        }
+
+        return count;
     }
 
     internal int ObservedConditionPropertyCount => _styleState?.ObservedConditionIds.Length ?? 0;

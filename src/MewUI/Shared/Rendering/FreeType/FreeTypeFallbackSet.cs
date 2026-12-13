@@ -28,17 +28,22 @@ internal sealed class FreeTypeFallbackSet
         Version = version;
 
         var chainPaths = new List<string>();
-        foreach (string family in listed.Concat(FontFallback.GetChainSnapshot()))
+        AddInstalledPaths(chainPaths, listed, key);
+        AddInstalledPaths(chainPaths, FontFallback.GetChainSnapshot(), key);
+        _chainPaths = [.. chainPaths];
+    }
+
+    private static void AddInstalledPaths(List<string> chainPaths, string[] families, SetKey key)
+    {
+        for (int i = 0; i < families.Length; i++)
         {
             // A missing family would bring fontconfig's stand-in, which the sorted list below already has.
-            var path = LinuxFontResolver.ResolveInstalledFontPath(family, key.Weight, key.Italic);
+            var path = LinuxFontResolver.ResolveInstalledFontPath(families[i], key.Weight, key.Italic);
             if (path != null && path != key.PrimaryPath && !chainPaths.Contains(path))
             {
                 chainPaths.Add(path);
             }
         }
-
-        _chainPaths = [.. chainPaths];
     }
 
     /// <summary>The fallback chain and registered fonts this set was built against.</summary>

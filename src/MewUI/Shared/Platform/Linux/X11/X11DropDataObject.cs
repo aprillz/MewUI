@@ -32,9 +32,13 @@ internal sealed class X11DropDataObject : PlatformDataObject
             AddFormat(StandardDataFormats.Uris);
         }
 
-        if (_textFormats.Any(_offered.ContainsKey))
+        for (int i = 0; i < _textFormats.Length; i++)
         {
-            AddFormat(StandardDataFormats.Text);
+            if (_offered.ContainsKey(_textFormats[i]))
+            {
+                AddFormat(StandardDataFormats.Text);
+                break;
+            }
         }
 
         foreach (var (name, _) in offered)

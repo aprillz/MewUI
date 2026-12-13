@@ -818,7 +818,7 @@ public partial class Window
 
         if (_rootOverTheFrameLastChange.Count > _rootsOverTheFrame.Count)
         {
-            foreach (var known in _rootOverTheFrameLastChange.Keys.ToArray())
+            foreach (var known in ArrayCopy.Keys(_rootOverTheFrameLastChange))
             {
                 if (!_rootsOverTheFrame.Contains(known))
                 {

@@ -247,7 +247,9 @@ public sealed class RenderResourceCache : IRenderResourceCache, IDisposable
                 ? int.MaxValue
                 : NORMAL_MAINTENANCE_EVICTION_LIMIT;
             int evicted = 0;
-            foreach (var entry in _entries.Values.OrderBy(static entry => entry.LastUseSequence).ToArray())
+            var oldestFirst = ArrayCopy.Values(_entries);
+            Array.Sort(oldestFirst, static (left, right) => left.LastUseSequence.CompareTo(right.LastUseSequence));
+            foreach (var entry in oldestFirst)
             {
                 if (evicted >= limit || (reason == RenderCacheTrimReason.CapacityExceeded && IsPersistentWithinBudgetNoLock()))
                 {
@@ -286,7 +288,7 @@ public sealed class RenderResourceCache : IRenderResourceCache, IDisposable
             remaining -= SweepIdleScratchNoLock(remaining);
             if (mode is RenderCacheMaintenanceMode.DeviceLost or RenderCacheMaintenanceMode.Shutdown)
             {
-                foreach (var entry in _entries.Values.ToArray())
+                foreach (var entry in ArrayCopy.Values(_entries))
                 {
                     _entries.Remove(entry.Key);
                     RetireEntry_NoLock(entry);
@@ -355,7 +357,7 @@ public sealed class RenderResourceCache : IRenderResourceCache, IDisposable
     {
         lock (_gate)
         {
-            return _entries.Keys.ToArray();
+            return ArrayCopy.Keys(_entries);
         }
     }
 

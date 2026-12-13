@@ -204,12 +204,16 @@ internal static class WeakEventManager
         {
             lock (_lock)
             {
-                if (registration.TryGetTargetObject(out var target)
-                    && _registrations.Any(
-                        current => ReferenceEquals(current.EventKey, registration.EventKey)
-                            && current.HasTarget(target)))
+                if (registration.TryGetTargetObject(out var target))
                 {
-                    return false;
+                    for (int i = 0; i < _registrations.Count; i++)
+                    {
+                        var current = _registrations[i];
+                        if (ReferenceEquals(current.EventKey, registration.EventKey) && current.HasTarget(target))
+                        {
+                            return false;
+                        }
+                    }
                 }
 
                 _registrations.Add(registration);

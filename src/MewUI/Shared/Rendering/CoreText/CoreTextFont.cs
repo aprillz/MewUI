@@ -82,7 +82,16 @@ internal sealed unsafe partial class CoreTextFont : FontBase, IGlyphOutlineFont
     {
         (family, string[] listed) = SelectFamilyCandidates(family);
         family = ResolveRegisteredFamily(family);
-        listed = [.. listed.Select(ResolveRegisteredFamily)];
+        if (listed.Length > 0)
+        {
+            var resolvedListed = new string[listed.Length];
+            for (int index = 0; index < listed.Length; index++)
+            {
+                resolvedListed[index] = ResolveRegisteredFamily(listed[index]);
+            }
+
+            listed = resolvedListed;
+        }
 
         // MewUI font size is in DIPs (1/96 inch). When rasterizing via CoreGraphics into a pixel bitmap,
         // treat CTFont "size" as pixel size so retina/backing scale produces the expected physical size.
@@ -152,13 +161,23 @@ internal sealed unsafe partial class CoreTextFont : FontBase, IGlyphOutlineFont
         }
 
         string[] candidates = FontFamilyList.Split(family);
-        var installed = candidates.Where(candidate => FontRegistry.Resolve(candidate) != null || IsInstalled(candidate)).ToArray();
-        if (installed.Length == 0)
+        var installed = new List<string>(candidates.Length);
+        for (int index = 0; index < candidates.Length; index++)
+        {
+            if (FontRegistry.Resolve(candidates[index]) != null || IsInstalled(candidates[index]))
+            {
+                installed.Add(candidates[index]);
+            }
+        }
+
+        if (installed.Count == 0)
         {
             return (candidates.Length > 0 ? candidates[0] : family, []);
         }
 
-        return (installed[0], installed[1..]);
+        string primary = installed[0];
+        installed.RemoveAt(0);
+        return (primary, installed.ToArray());
     }
 
     /// <summary>The family CoreText knows <paramref name="family"/> by, registering its files first when it was registered with MewUI.</summary>
@@ -201,7 +220,24 @@ internal sealed unsafe partial class CoreTextFont : FontBase, IGlyphOutlineFont
                 descriptors[index] = CreateFamilyDescriptor(families[index]);
             }
 
-            var made = descriptors.Where(candidate => candidate != 0).ToArray();
+            int madeCount = 0;
+            for (int index = 0; index < descriptors.Length; index++)
+            {
+                if (descriptors[index] != 0)
+                {
+                    madeCount++;
+                }
+            }
+
+            var made = new nint[madeCount];
+            for (int index = 0, next = 0; index < descriptors.Length; index++)
+            {
+                if (descriptors[index] != 0)
+                {
+                    made[next++] = descriptors[index];
+                }
+            }
+
             if (made.Length == 0)
             {
                 return font;

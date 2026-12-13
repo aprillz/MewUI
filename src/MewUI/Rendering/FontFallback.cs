@@ -110,7 +110,7 @@ public static class FontFallback
         ArgumentNullException.ThrowIfNull(fontFamilies);
         lock (_lock)
         {
-            _chain = fontFamilies.ToArray();
+            _chain = new List<string>(fontFamilies).ToArray();
             Interlocked.Increment(ref _version);
         }
     }
