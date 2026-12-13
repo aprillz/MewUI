@@ -21,13 +21,13 @@
 <rect x="82" y="45" width="18" height="12" fill="#287db2"/><text x="108" y="56" font-size="14">Original</text><rect x="180" y="45" width="18" height="12" fill="#ff7f0e"/><text x="206" y="56" font-size="14">Compressed</text>
 <text x="427.5" y="62" text-anchor="middle" font-size="20">Hello World</text>
 <rect x="101.5" y="382.554321289063" width="40" height="152.445678710938" fill="#287db2"/><text x="121.5" y="375.554321289063" text-anchor="middle" font-size="12">3.934</text>
-<rect x="141.5" y="468.419649600983" width="40" height="66.5803503990173" fill="#ff7f0e"/><text x="161.5" y="461.419649600983" text-anchor="middle" font-size="12">1.718</text>
+<rect x="141.5" y="468.42001914978" width="40" height="66.5799808502197" fill="#ff7f0e"/><text x="161.5" y="461.42001914978" text-anchor="middle" font-size="12">1.718</text>
 <text x="141.5" y="563" text-anchor="middle" font-size="15" font-weight="600"><tspan x="141.5">Windows x64</tspan><tspan x="141.5" dy="20">GDI</tspan></text>
 <rect x="244.5" y="380.37841796875" width="40" height="154.62158203125" fill="#287db2"/><text x="264.5" y="373.37841796875" text-anchor="middle" font-size="12">3.990</text>
-<rect x="284.5" y="468.069132566452" width="40" height="66.930867433548" fill="#ff7f0e"/><text x="304.5" y="461.069132566452" text-anchor="middle" font-size="12">1.727</text>
+<rect x="284.5" y="468.069169521332" width="40" height="66.9308304786682" fill="#ff7f0e"/><text x="304.5" y="461.069169521332" text-anchor="middle" font-size="12">1.727</text>
 <text x="284.5" y="563" text-anchor="middle" font-size="15" font-weight="600"><tspan x="284.5">Windows x64</tspan><tspan x="284.5" dy="20">Direct2D</tspan></text>
 <rect x="387.5" y="362.384643554688" width="40" height="172.615356445313" fill="#287db2"/><text x="407.5" y="355.384643554688" text-anchor="middle" font-size="12">4.455</text>
-<rect x="427.5" y="459.53421831131" width="40" height="75.4657816886902" fill="#ff7f0e"/><text x="447.5" y="452.53421831131" text-anchor="middle" font-size="12">1.948</text>
+<rect x="427.5" y="459.533922672272" width="40" height="75.4660773277283" fill="#ff7f0e"/><text x="447.5" y="452.533922672272" text-anchor="middle" font-size="12">1.948</text>
 <text x="427.5" y="563" text-anchor="middle" font-size="15" font-weight="600"><tspan x="427.5">Windows x64</tspan><tspan x="427.5" dy="20">MewVG</tspan></text>
 <rect x="530.5" y="388.160820007324" width="40" height="146.839179992676" fill="#287db2"/><text x="550.5" y="381.160820007324" text-anchor="middle" font-size="12">3.789</text>
 <rect x="570.5" y="469.077335596085" width="40" height="65.9226644039154" fill="#ff7f0e"/><text x="590.5" y="462.077335596085" text-anchor="middle" font-size="12">1.701</text>
@@ -38,18 +38,18 @@
 <text x="1212.5" y="62" text-anchor="middle" font-size="20">Gallery</text>
 <line x1="820" y1="40" x2="820" y2="535" stroke="#287db2"/>
 <rect x="886.5" y="152.305908203125" width="40" height="382.694091796875" fill="#287db2"/><text x="906.5" y="145.305908203125" text-anchor="middle" font-size="12">9.876</text>
-<rect x="926.5" y="373.067042827606" width="40" height="161.932957172394" fill="#ff7f0e"/><text x="946.5" y="366.067042827606" text-anchor="middle" font-size="12">4.179</text>
+<rect x="926.5" y="373.067412376404" width="40" height="161.932587623596" fill="#ff7f0e"/><text x="946.5" y="366.067412376404" text-anchor="middle" font-size="12">4.179</text>
 <text x="926.5" y="563" text-anchor="middle" font-size="15" font-weight="600"><tspan x="926.5">Windows x64</tspan><tspan x="926.5" dy="20">GDI</tspan></text>
 <rect x="1029.5" y="147.689208984375" width="40" height="387.310791015625" fill="#287db2"/><text x="1049.5" y="140.689208984375" text-anchor="middle" font-size="12">9.995</text>
-<rect x="1069.5" y="371.620628833771" width="40" height="163.379371166229" fill="#ff7f0e"/><text x="1089.5" y="364.620628833771" text-anchor="middle" font-size="12">4.216</text>
+<rect x="1069.5" y="371.62070274353" width="40" height="163.37929725647" fill="#ff7f0e"/><text x="1089.5" y="364.62070274353" text-anchor="middle" font-size="12">4.216</text>
 <text x="1069.5" y="563" text-anchor="middle" font-size="15" font-weight="600"><tspan x="1069.5">Windows x64</tspan><tspan x="1069.5" dy="20">Direct2D</tspan></text>
 <rect x="1172.5" y="129.960327148438" width="40" height="405.039672851563" fill="#287db2"/><text x="1192.5" y="122.960327148438" text-anchor="middle" font-size="12">10.453</text>
-<rect x="1212.5" y="363.602159023285" width="40" height="171.397840976715" fill="#ff7f0e"/><text x="1232.5" y="356.602159023285" text-anchor="middle" font-size="12">4.423</text>
+<rect x="1212.5" y="363.602491617203" width="40" height="171.397508382797" fill="#ff7f0e"/><text x="1232.5" y="356.602491617203" text-anchor="middle" font-size="12">4.423</text>
 <text x="1212.5" y="563" text-anchor="middle" font-size="15" font-weight="600"><tspan x="1212.5">Windows x64</tspan><tspan x="1212.5" dy="20">MewVG</tspan></text>
 <rect x="1315.5" y="183.90528678894" width="40" height="351.09471321106" fill="#287db2"/><text x="1335.5" y="176.90528678894" text-anchor="middle" font-size="12">9.061</text>
 <rect x="1355.5" y="377.67705321312" width="40" height="157.32294678688" fill="#ff7f0e"/><text x="1375.5" y="370.67705321312" text-anchor="middle" font-size="12">4.060</text>
 <text x="1355.5" y="563" text-anchor="middle" font-size="15" font-weight="600"><tspan x="1355.5">macOS arm64</tspan><tspan x="1355.5" dy="20">MewVG</tspan></text>
-<rect x="1458.5" y="71.9908332824707" width="40" height="463.009166717529" fill="#287db2"/><text x="1478.5" y="64.9908332824707" text-anchor="middle" font-size="12">11.949</text>
-<rect x="1498.5" y="321.531947851181" width="40" height="213.468052148819" fill="#ff7f0e"/><text x="1518.5" y="314.531947851181" text-anchor="middle" font-size="12">5.509</text>
+<rect x="1458.5" y="97.7238464355469" width="40" height="437.276153564453" fill="#287db2"/><text x="1478.5" y="90.7238464355469" text-anchor="middle" font-size="12">11.285</text>
+<rect x="1498.5" y="332.320148944855" width="40" height="202.679851055145" fill="#ff7f0e"/><text x="1518.5" y="325.320148944855" text-anchor="middle" font-size="12">5.230</text>
 <text x="1498.5" y="563" text-anchor="middle" font-size="15" font-weight="600"><tspan x="1498.5">Linux x64</tspan><tspan x="1498.5" dy="20">X11 + MewVG</tspan></text>
 </g></svg>

@@ -57,8 +57,8 @@
 <rect x="20" y="468" width="960" height="40" fill="#fafafa" stroke="#ddd"/>
 <text x="36" y="495" text-anchor="start" font-size="17">Gallery</text>
 <text x="201" y="495" text-anchor="start" font-size="17">Linux x64 / X11 + MewVG</text>
-<text x="779" y="495" text-anchor="end" font-size="17">11.949 MB</text>
-<text x="964" y="495" text-anchor="end" font-size="17">5.509 MB</text>
+<text x="779" y="495" text-anchor="end" font-size="17">11.285 MB</text>
+<text x="964" y="495" text-anchor="end" font-size="17">5.230 MB</text>
 <line x1="185" y1="62" x2="185" y2="508" stroke="#ddd"/>
 <line x1="605" y1="62" x2="605" y2="508" stroke="#ddd"/>
 <line x1="795" y1="62" x2="795" y2="508" stroke="#ddd"/>
