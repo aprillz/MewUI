@@ -1,84 +1,84 @@
 {
     "schemaVersion":  2,
     "mewUIVersion":  "0.23.0",
-    "generatedAtUtc":  "2026-12-13T07:07:35.1447599Z",
+    "generatedAtUtc":  "2026-12-13T13:34:07.8943700Z",
     "platforms":  [
                       {
                           "runtimeIdentifier":  "win-x64",
-                          "measuredAtUtc":  "2026-12-13T07:06:28.2786736Z",
-                          "sourceManifest":  "9866adb3b28107aef97eb7a96dbec31bc7c19279cf73905b3d8501eb77d873e0"
+                          "measuredAtUtc":  "2026-12-13T13:29:29.5974720Z",
+                          "sourceManifest":  "432d8fbd6da488106fd8c502339b69cbb1b81c6eaca3790481621ca464aff386"
                       },
                       {
                           "runtimeIdentifier":  "linux-x64",
-                          "measuredAtUtc":  "2026-12-13T07:05:54.3810648Z",
-                          "sourceManifest":  "9866adb3b28107aef97eb7a96dbec31bc7c19279cf73905b3d8501eb77d873e0"
+                          "measuredAtUtc":  "2026-12-13T13:33:58.1881929Z",
+                          "sourceManifest":  "432d8fbd6da488106fd8c502339b69cbb1b81c6eaca3790481621ca464aff386"
                       },
                       {
                           "runtimeIdentifier":  "osx-arm64",
-                          "measuredAtUtc":  "2026-12-13T07:07:22.3894340Z",
-                          "sourceManifest":  "9866adb3b28107aef97eb7a96dbec31bc7c19279cf73905b3d8501eb77d873e0"
+                          "measuredAtUtc":  "2026-12-13T13:30:23.6139370Z",
+                          "sourceManifest":  "432d8fbd6da488106fd8c502339b69cbb1b81c6eaca3790481621ca464aff386"
                       }
                   ],
     "entries":  [
                     {
                         "sample":  "Hello World",
                         "platformBackend":  "Windows x64 / GDI",
-                        "executableBytes":  3966464,
-                        "compressedBytes":  1747035
+                        "executableBytes":  3967488,
+                        "compressedBytes":  1747939
                     },
                     {
                         "sample":  "Hello World",
                         "platformBackend":  "Windows x64 / Direct2D",
-                        "executableBytes":  4024320,
-                        "compressedBytes":  1757975
+                        "executableBytes":  4024832,
+                        "compressedBytes":  1758459
                     },
                     {
                         "sample":  "Hello World",
                         "platformBackend":  "Windows x64 / MewVG",
-                        "executableBytes":  4518400,
-                        "compressedBytes":  1989648
+                        "executableBytes":  4519424,
+                        "compressedBytes":  1990315
                     },
                     {
                         "sample":  "Hello World",
                         "platformBackend":  "macOS arm64 / MewVG",
-                        "executableBytes":  3890480,
-                        "compressedBytes":  1743037
+                        "executableBytes":  3890496,
+                        "compressedBytes":  1743797
                     },
                     {
                         "sample":  "Hello World",
                         "platformBackend":  "Linux x64 / X11 + MewVG",
-                        "executableBytes":  5438168,
-                        "compressedBytes":  2565274
+                        "executableBytes":  5438184,
+                        "compressedBytes":  2565641
                     },
                     {
                         "sample":  "Gallery",
                         "platformBackend":  "Windows x64 / GDI",
-                        "executableBytes":  10220032,
-                        "compressedBytes":  4339534
+                        "executableBytes":  10229760,
+                        "compressedBytes":  4344935
                     },
                     {
                         "sample":  "Gallery",
                         "platformBackend":  "Windows x64 / Direct2D",
-                        "executableBytes":  10344448,
-                        "compressedBytes":  4377397
+                        "executableBytes":  10354176,
+                        "compressedBytes":  4383529
                     },
                     {
                         "sample":  "Gallery",
                         "platformBackend":  "Windows x64 / MewVG",
-                        "executableBytes":  10824192,
-                        "compressedBytes":  4591154
+                        "executableBytes":  10834944,
+                        "compressedBytes":  4595862
                     },
                     {
                         "sample":  "Gallery",
                         "platformBackend":  "macOS arm64 / MewVG",
-                        "executableBytes":  9417672,
-                        "compressedBytes":  4218245
+                        "executableBytes":  9417704,
+                        "compressedBytes":  4223106
                     },
                     {
                         "sample":  "Gallery",
                         "platformBackend":  "Linux x64 / X11 + MewVG",
-                        "executableBytes":  11658448,
-                        "compressedBytes":  5417247
+                        "executableBytes":  11666416,
+                        "compressedBytes":  5419465
                     }
                 ]
 }

@@ -12,8 +12,8 @@
 <rect x="20" y="108" width="960" height="40" fill="#fff" stroke="#ddd"/>
 <text x="36" y="135" text-anchor="start" font-size="17">Hello World</text>
 <text x="201" y="135" text-anchor="start" font-size="17">Windows x64 / GDI</text>
-<text x="779" y="135" text-anchor="end" font-size="17">3.783 MB</text>
-<text x="964" y="135" text-anchor="end" font-size="17">1.666 MB</text>
+<text x="779" y="135" text-anchor="end" font-size="17">3.784 MB</text>
+<text x="964" y="135" text-anchor="end" font-size="17">1.667 MB</text>
 <rect x="20" y="148" width="960" height="40" fill="#fafafa" stroke="#ddd"/>
 <text x="36" y="175" text-anchor="start" font-size="17">Hello World</text>
 <text x="201" y="175" text-anchor="start" font-size="17">Windows x64 / Direct2D</text>
@@ -22,43 +22,43 @@
 <rect x="20" y="188" width="960" height="40" fill="#fff" stroke="#ddd"/>
 <text x="36" y="215" text-anchor="start" font-size="17">Hello World</text>
 <text x="201" y="215" text-anchor="start" font-size="17">Windows x64 / MewVG</text>
-<text x="779" y="215" text-anchor="end" font-size="17">4.309 MB</text>
-<text x="964" y="215" text-anchor="end" font-size="17">1.897 MB</text>
+<text x="779" y="215" text-anchor="end" font-size="17">4.310 MB</text>
+<text x="964" y="215" text-anchor="end" font-size="17">1.898 MB</text>
 <rect x="20" y="228" width="960" height="40" fill="#fafafa" stroke="#ddd"/>
 <text x="36" y="255" text-anchor="start" font-size="17">Hello World</text>
 <text x="201" y="255" text-anchor="start" font-size="17">macOS arm64 / MewVG</text>
 <text x="779" y="255" text-anchor="end" font-size="17">3.710 MB</text>
-<text x="964" y="255" text-anchor="end" font-size="17">1.662 MB</text>
+<text x="964" y="255" text-anchor="end" font-size="17">1.663 MB</text>
 <rect x="20" y="268" width="960" height="40" fill="#fff" stroke="#ddd"/>
 <text x="36" y="295" text-anchor="start" font-size="17">Hello World</text>
 <text x="201" y="295" text-anchor="start" font-size="17">Linux x64 / X11 + MewVG</text>
 <text x="779" y="295" text-anchor="end" font-size="17">5.186 MB</text>
-<text x="964" y="295" text-anchor="end" font-size="17">2.446 MB</text>
+<text x="964" y="295" text-anchor="end" font-size="17">2.447 MB</text>
 <rect x="20" y="308" width="960" height="40" fill="#fafafa" stroke="#ddd"/>
 <text x="36" y="335" text-anchor="start" font-size="17">Gallery</text>
 <text x="201" y="335" text-anchor="start" font-size="17">Windows x64 / GDI</text>
-<text x="779" y="335" text-anchor="end" font-size="17">9.747 MB</text>
-<text x="964" y="335" text-anchor="end" font-size="17">4.139 MB</text>
+<text x="779" y="335" text-anchor="end" font-size="17">9.756 MB</text>
+<text x="964" y="335" text-anchor="end" font-size="17">4.144 MB</text>
 <rect x="20" y="348" width="960" height="40" fill="#fff" stroke="#ddd"/>
 <text x="36" y="375" text-anchor="start" font-size="17">Gallery</text>
 <text x="201" y="375" text-anchor="start" font-size="17">Windows x64 / Direct2D</text>
-<text x="779" y="375" text-anchor="end" font-size="17">9.865 MB</text>
-<text x="964" y="375" text-anchor="end" font-size="17">4.175 MB</text>
+<text x="779" y="375" text-anchor="end" font-size="17">9.875 MB</text>
+<text x="964" y="375" text-anchor="end" font-size="17">4.180 MB</text>
 <rect x="20" y="388" width="960" height="40" fill="#fafafa" stroke="#ddd"/>
 <text x="36" y="415" text-anchor="start" font-size="17">Gallery</text>
 <text x="201" y="415" text-anchor="start" font-size="17">Windows x64 / MewVG</text>
-<text x="779" y="415" text-anchor="end" font-size="17">10.323 MB</text>
-<text x="964" y="415" text-anchor="end" font-size="17">4.378 MB</text>
+<text x="779" y="415" text-anchor="end" font-size="17">10.333 MB</text>
+<text x="964" y="415" text-anchor="end" font-size="17">4.383 MB</text>
 <rect x="20" y="428" width="960" height="40" fill="#fff" stroke="#ddd"/>
 <text x="36" y="455" text-anchor="start" font-size="17">Gallery</text>
 <text x="201" y="455" text-anchor="start" font-size="17">macOS arm64 / MewVG</text>
 <text x="779" y="455" text-anchor="end" font-size="17">8.981 MB</text>
-<text x="964" y="455" text-anchor="end" font-size="17">4.023 MB</text>
+<text x="964" y="455" text-anchor="end" font-size="17">4.027 MB</text>
 <rect x="20" y="468" width="960" height="40" fill="#fafafa" stroke="#ddd"/>
 <text x="36" y="495" text-anchor="start" font-size="17">Gallery</text>
 <text x="201" y="495" text-anchor="start" font-size="17">Linux x64 / X11 + MewVG</text>
-<text x="779" y="495" text-anchor="end" font-size="17">11.118 MB</text>
-<text x="964" y="495" text-anchor="end" font-size="17">5.166 MB</text>
+<text x="779" y="495" text-anchor="end" font-size="17">11.126 MB</text>
+<text x="964" y="495" text-anchor="end" font-size="17">5.168 MB</text>
 <line x1="185" y1="62" x2="185" y2="508" stroke="#ddd"/>
 <line x1="605" y1="62" x2="605" y2="508" stroke="#ddd"/>
 <line x1="795" y1="62" x2="795" y2="508" stroke="#ddd"/>
