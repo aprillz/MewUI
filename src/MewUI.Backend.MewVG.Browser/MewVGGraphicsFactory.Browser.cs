@@ -69,6 +69,9 @@ public sealed partial class MewVGWin32GraphicsFactory : IPersistentFrameGraphics
     partial void TryGetImageDisposeHandler(ref Action<MewVGImage>? handler)
         => handler ??= _offscreenProvider.QueueImageDisposal;
 
+    partial void TryCreateImageFilterExecutor(ref Filters.IImageFilterExecutor? executor)
+        => executor ??= new OpenGLImageFilterExecutor();
+
     partial void TryCreateContextForTarget(IRenderTarget target, ref bool handled, ref IGraphicsContext? context)
     {
         if (handled || target is not OpenGLPixelRenderSurface pixelSurface) return;
