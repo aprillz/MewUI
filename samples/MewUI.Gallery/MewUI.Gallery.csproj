@@ -33,8 +33,10 @@
     <DefineConstants Condition="'$(MewUIBackend)' == 'MewVG'">$(DefineConstants);MEWUI_GALLERY_BACKEND_MEWVG</DefineConstants>
   </PropertyGroup>
 
+  <!-- Linux publishes one platform per executable: X11 by default, -p:MewUIPlatform=Framebuffer for the framebuffer build. -->
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'linux-x64' Or '$(RuntimeIdentifier)' == 'linux-arm64'">
     <DefineConstants>$(DefineConstants);MEWUI_GALLERY_LINUX</DefineConstants>
+    <DefineConstants Condition="'$(MewUIPlatform)' == 'Framebuffer'">$(DefineConstants);MEWUI_GALLERY_FRAMEBUFFER</DefineConstants>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'osx-x64' Or '$(RuntimeIdentifier)' == 'osx-arm64'">
@@ -66,10 +68,14 @@
   </ItemGroup>
 
   <ItemGroup Condition="'$(RuntimeIdentifier)' == 'linux-x64' Or '$(RuntimeIdentifier)' == 'linux-arm64'">
-    <ProjectReference Include="..\..\src\MewUI.Platform.X11\MewUI.Platform.X11.csproj" />
-    <ProjectReference Include="..\..\src\MewUI.Platform.Framebuffer\MewUI.Platform.Framebuffer.csproj" />
-    <ProjectReference Include="..\..\src\MewUI.Backend.MewVG.X11\MewUI.Backend.MewVG.X11.csproj" />
-    <ProjectReference Include="..\..\src\MewUI.Backend.MewVG.Framebuffer\MewUI.Backend.MewVG.Framebuffer.csproj" />
+    <ProjectReference Include="..\..\src\MewUI.Platform.X11\MewUI.Platform.X11.csproj"
+                      Condition="'$(MewUIPlatform)' != 'Framebuffer'" />
+    <ProjectReference Include="..\..\src\MewUI.Backend.MewVG.X11\MewUI.Backend.MewVG.X11.csproj"
+                      Condition="'$(MewUIPlatform)' != 'Framebuffer'" />
+    <ProjectReference Include="..\..\src\MewUI.Platform.Framebuffer\MewUI.Platform.Framebuffer.csproj"
+                      Condition="'$(MewUIPlatform)' == 'Framebuffer'" />
+    <ProjectReference Include="..\..\src\MewUI.Backend.MewVG.Framebuffer\MewUI.Backend.MewVG.Framebuffer.csproj"
+                      Condition="'$(MewUIPlatform)' == 'Framebuffer'" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(RuntimeIdentifier)' == 'osx-x64' Or '$(RuntimeIdentifier)' == 'osx-arm64'">

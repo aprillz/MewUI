@@ -535,7 +535,7 @@ partial class GalleryView
                     break;
 #endif
 
-#if MEWUI_GALLERY_LINUX || (!MEWUI_GALLERY_BROWSER && !MEWUI_GALLERY_WIN && !MEWUI_GALLERY_OSX)
+#if (MEWUI_GALLERY_LINUX && !MEWUI_GALLERY_FRAMEBUFFER) || (!MEWUI_GALLERY_BROWSER && !MEWUI_GALLERY_WIN && !MEWUI_GALLERY_OSX && !MEWUI_GALLERY_LINUX)
                 case X11NativeMessageEventArgs x11:
                     hookLog.Value = $"X11 #{messageCount}: type={x11.EventType}";
                     break;
@@ -549,6 +549,10 @@ partial class GalleryView
 #if MEWUI_GALLERY_BROWSER
                 default:
                     hookLog.Value = $"Browser #{messageCount}: native message";
+                    break;
+#elif MEWUI_GALLERY_FRAMEBUFFER
+                default:
+                    hookLog.Value = $"Framebuffer #{messageCount}: native message";
                     break;
 #endif
             }

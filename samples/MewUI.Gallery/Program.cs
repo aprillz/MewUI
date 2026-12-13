@@ -400,22 +400,37 @@ static void Startup()
 }
 
 #if MEWUI_GALLERY_ALL || MEWUI_GALLERY_LINUX
-// --framebuffer draws straight to the screen with no display server (DRM/KMS, else fbdev); --fbdev forces fbdev.
 static void RegisterLinux(string[] args)
 {
-    bool fbdev = args.Any(a => a is "--fbdev");
-    if (fbdev || args.Any(a => a is "--framebuffer"))
-    {
-        FramebufferPlatform.Register(new FramebufferPlatformOptions
-        {
-            Output = fbdev ? FramebufferOutputKind.Fbdev : FramebufferOutputKind.Auto,
-            ShowCursor = !args.Any(a => a is "--no-cursor"),
-        });
-        MewVGFramebufferBackend.Register();
-        return;
-    }
-
+    // A RID publish carries one platform (-p:MewUIPlatform=Framebuffer for the framebuffer); only the RID-less build picks at run time.
+#if MEWUI_GALLERY_FRAMEBUFFER
+    RegisterFramebuffer(args);
+#elif MEWUI_GALLERY_LINUX
     X11Platform.Register();
     MewVGX11Backend.Register();
+#else
+    if (args.Any(a => a is "--framebuffer" or "--fbdev"))
+    {
+        RegisterFramebuffer(args);
+    }
+    else
+    {
+        X11Platform.Register();
+        MewVGX11Backend.Register();
+    }
+#endif
+}
+#endif
+
+#if MEWUI_GALLERY_ALL || MEWUI_GALLERY_FRAMEBUFFER
+static void RegisterFramebuffer(string[] args)
+{
+    // Draws straight to the screen with no display server (DRM/KMS, else fbdev); --fbdev forces fbdev.
+    FramebufferPlatform.Register(new FramebufferPlatformOptions
+    {
+        Output = args.Any(a => a is "--fbdev") ? FramebufferOutputKind.Fbdev : FramebufferOutputKind.Auto,
+        ShowCursor = !args.Any(a => a is "--no-cursor"),
+    });
+    MewVGFramebufferBackend.Register();
 }
 #endif
