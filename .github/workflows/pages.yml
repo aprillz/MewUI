@@ -24,8 +24,14 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
+      # A newer SDK on the runner installs only its own toolchain with wasm-tools, so the net10.0 Gallery needs wasm-tools-net10 too.
       - name: Install wasm-tools workload
-        run: dotnet workload install wasm-tools
+        shell: pwsh
+        run: |
+          $workloads = @("wasm-tools")
+          $sdkMajor = [int]((dotnet --version).Split(".")[0])
+          if ($sdkMajor -gt 10) { $workloads += "wasm-tools-net10" }
+          dotnet workload install @workloads
 
       - name: Publish browser Gallery
         run: >
