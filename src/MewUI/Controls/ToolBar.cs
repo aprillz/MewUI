@@ -213,6 +213,11 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
             visual.Detach(this);
         }
 
+        if (_dropIndicator != null && ReferenceEquals(_dropIndicator.Parent, PartsParent))
+        {
+            _dropIndicator.Parent = null;
+        }
+
         _visuals.Clear();
         _visualsValid = false;
     }
@@ -228,8 +233,6 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
 
         protected override void ArrangeContent(Rect bounds) => _owner.ArrangeBands(bounds);
 
-        protected override void OnRenderOverlay(IGraphicsContext context) => _owner.RenderDropIndicator(context);
-
         protected override UIElement? OnHitTest(Point point)
             => IsVisible && IsHitTestVisible && IsEffectivelyEnabled ? _owner.HitTestBands(point) ?? base.OnHitTest(point) : null;
 
@@ -244,6 +247,8 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
         }
 
         DetachVisuals();
+
+        DropIndicator.Parent = PartsParent;
 
         foreach (var band in _bands)
         {
@@ -536,6 +541,9 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
             visual.Arrange(new Rect(content.X, y, content.Width, bandHeight), GROUP_MARGIN, GROUP_PADDING, ENTRY_SPACING);
             y += bandHeight;
         }
+
+        DropIndicator.Measure(new Size(bounds.Width, bounds.Height));
+        DropIndicator.Arrange(bounds);
     }
 
     #endregion
@@ -550,14 +558,6 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
 
         DrawBackgroundAndBorder(context, GetSnappedBorderBounds(Bounds), Background, BorderBrush,
             BorderThickness, CornerRadius);
-    }
-
-    protected override void OnRenderOverlay(IGraphicsContext context)
-    {
-        if (!IsTemplateApplied)
-        {
-            RenderDropIndicator(context);
-        }
     }
 
     protected override UIElement? OnHitTest(Point point)
@@ -608,6 +608,7 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
             }
         }
 
-        return true;
+        // Last, so the mark is drawn over the groups.
+        return visitor(DropIndicator);
     }
 }

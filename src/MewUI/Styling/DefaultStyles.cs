@@ -1130,6 +1130,12 @@ public static class DefaultStyles
             Triggers = [CreateMaterialTintTrigger(t => t.Palette.ContainerBackground)],
         };
 
+    internal static Style CreateToolBarDropIndicatorStyle() =>
+        new(typeof(ToolBarDropIndicator))
+        {
+            Setters = [Setter.Create(Control.BackgroundProperty, t => t.Palette.Accent)],
+        };
+
     internal static Style CreateToolBarButtonStyle()
     {
         EnsureRegistered<Control>(CreateControlBaseStyle);

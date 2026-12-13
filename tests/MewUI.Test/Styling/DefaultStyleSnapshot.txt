@@ -661,6 +661,19 @@ Aprillz.MewUI.Controls.ToolBar [Enabled, Focused, Checked, FocusVisible] Backgro
 Aprillz.MewUI.Controls.ToolBar [Enabled, Selected] Background=Color(A=255, R=252, G=253, B=255); BorderThickness=0; Padding=Thickness(4, 2, 4, 2)
 Aprillz.MewUI.Controls.ToolBar [Enabled, Active] Background=Color(A=255, R=252, G=253, B=255); BorderThickness=0; Padding=Thickness(4, 2, 4, 2)
 Aprillz.MewUI.Controls.ToolBar [Enabled, Invalid] Background=Color(A=255, R=252, G=253, B=255); BorderThickness=0; Padding=Thickness(4, 2, 4, 2)
+Aprillz.MewUI.Controls.ToolBarDropIndicator [None] Background=Color(A=255, R=51, G=122, B=255)
+Aprillz.MewUI.Controls.ToolBarDropIndicator [Enabled] Background=Color(A=255, R=51, G=122, B=255)
+Aprillz.MewUI.Controls.ToolBarDropIndicator [Enabled, Hot] Background=Color(A=255, R=51, G=122, B=255)
+Aprillz.MewUI.Controls.ToolBarDropIndicator [Enabled, Focused] Background=Color(A=255, R=51, G=122, B=255)
+Aprillz.MewUI.Controls.ToolBarDropIndicator [Enabled, Focused, FocusVisible] Background=Color(A=255, R=51, G=122, B=255)
+Aprillz.MewUI.Controls.ToolBarDropIndicator [Enabled, Pressed] Background=Color(A=255, R=51, G=122, B=255)
+Aprillz.MewUI.Controls.ToolBarDropIndicator [Enabled, Hot, Pressed] Background=Color(A=255, R=51, G=122, B=255)
+Aprillz.MewUI.Controls.ToolBarDropIndicator [Enabled, Checked] Background=Color(A=255, R=51, G=122, B=255)
+Aprillz.MewUI.Controls.ToolBarDropIndicator [Enabled, Focused, Checked] Background=Color(A=255, R=51, G=122, B=255)
+Aprillz.MewUI.Controls.ToolBarDropIndicator [Enabled, Focused, Checked, FocusVisible] Background=Color(A=255, R=51, G=122, B=255)
+Aprillz.MewUI.Controls.ToolBarDropIndicator [Enabled, Selected] Background=Color(A=255, R=51, G=122, B=255)
+Aprillz.MewUI.Controls.ToolBarDropIndicator [Enabled, Active] Background=Color(A=255, R=51, G=122, B=255)
+Aprillz.MewUI.Controls.ToolBarDropIndicator [Enabled, Invalid] Background=Color(A=255, R=51, G=122, B=255)
 Aprillz.MewUI.Controls.ToolBarGroupPlate [None] Background=Color(A=255, R=244, G=245, B=247); BorderBrush=Color(A=255, R=195, G=198, B=205); BorderThickness=0; CornerRadius=4
 Aprillz.MewUI.Controls.ToolBarGroupPlate [Enabled] Background=Color(A=255, R=244, G=245, B=247); BorderBrush=Color(A=255, R=195, G=198, B=205); BorderThickness=0; CornerRadius=4
 Aprillz.MewUI.Controls.ToolBarGroupPlate [Enabled, Hot] Background=Color(A=255, R=244, G=245, B=247); BorderBrush=Color(A=255, R=195, G=198, B=205); BorderThickness=0; CornerRadius=4
