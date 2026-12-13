@@ -1,54 +1,55 @@
 <?xml version="1.0" encoding="utf-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="640" viewBox="0 0 1600 640" role="img" aria-labelledby="title description">
-<title id="title">MewUI v0.22.0 publish size comparison</title>
+<title id="title">MewUI v0.23.0 publish size comparison</title>
 <desc id="description">Original and compressed NativeAOT executable sizes for Hello World and Gallery across supported platforms and rendering backends.</desc>
 <rect width="100%" height="100%" fill="#fff"/><g font-family="Segoe UI,Arial,sans-serif" fill="#202020">
-<text x="800" y="30" text-anchor="middle" font-size="22">MewUI v0.22.0 Publish Size Comparison</text>
+<text x="800" y="30" text-anchor="middle" font-size="22">MewUI v0.23.0 Publish Size Comparison</text>
 <line x1="70" y1="535" x2="1570" y2="535" stroke="#ddd"/><text x="58" y="540" text-anchor="end" font-size="14">0</text>
-<line x1="70" y1="492.727272727273" x2="1570" y2="492.727272727273" stroke="#ddd"/><text x="58" y="497.727272727273" text-anchor="end" font-size="14">1</text>
-<line x1="70" y1="450.454545454545" x2="1570" y2="450.454545454545" stroke="#ddd"/><text x="58" y="455.454545454545" text-anchor="end" font-size="14">2</text>
-<line x1="70" y1="408.181818181818" x2="1570" y2="408.181818181818" stroke="#ddd"/><text x="58" y="413.181818181818" text-anchor="end" font-size="14">3</text>
-<line x1="70" y1="365.909090909091" x2="1570" y2="365.909090909091" stroke="#ddd"/><text x="58" y="370.909090909091" text-anchor="end" font-size="14">4</text>
-<line x1="70" y1="323.636363636364" x2="1570" y2="323.636363636364" stroke="#ddd"/><text x="58" y="328.636363636364" text-anchor="end" font-size="14">5</text>
-<line x1="70" y1="281.363636363636" x2="1570" y2="281.363636363636" stroke="#ddd"/><text x="58" y="286.363636363636" text-anchor="end" font-size="14">6</text>
-<line x1="70" y1="239.090909090909" x2="1570" y2="239.090909090909" stroke="#ddd"/><text x="58" y="244.090909090909" text-anchor="end" font-size="14">7</text>
-<line x1="70" y1="196.818181818182" x2="1570" y2="196.818181818182" stroke="#ddd"/><text x="58" y="201.818181818182" text-anchor="end" font-size="14">8</text>
-<line x1="70" y1="154.545454545455" x2="1570" y2="154.545454545455" stroke="#ddd"/><text x="58" y="159.545454545455" text-anchor="end" font-size="14">9</text>
-<line x1="70" y1="112.272727272727" x2="1570" y2="112.272727272727" stroke="#ddd"/><text x="58" y="117.272727272727" text-anchor="end" font-size="14">10</text>
-<line x1="70" y1="70" x2="1570" y2="70" stroke="#ddd"/><text x="58" y="75" text-anchor="end" font-size="14">11</text>
+<line x1="70" y1="496.25" x2="1570" y2="496.25" stroke="#ddd"/><text x="58" y="501.25" text-anchor="end" font-size="14">1</text>
+<line x1="70" y1="457.5" x2="1570" y2="457.5" stroke="#ddd"/><text x="58" y="462.5" text-anchor="end" font-size="14">2</text>
+<line x1="70" y1="418.75" x2="1570" y2="418.75" stroke="#ddd"/><text x="58" y="423.75" text-anchor="end" font-size="14">3</text>
+<line x1="70" y1="380" x2="1570" y2="380" stroke="#ddd"/><text x="58" y="385" text-anchor="end" font-size="14">4</text>
+<line x1="70" y1="341.25" x2="1570" y2="341.25" stroke="#ddd"/><text x="58" y="346.25" text-anchor="end" font-size="14">5</text>
+<line x1="70" y1="302.5" x2="1570" y2="302.5" stroke="#ddd"/><text x="58" y="307.5" text-anchor="end" font-size="14">6</text>
+<line x1="70" y1="263.75" x2="1570" y2="263.75" stroke="#ddd"/><text x="58" y="268.75" text-anchor="end" font-size="14">7</text>
+<line x1="70" y1="225" x2="1570" y2="225" stroke="#ddd"/><text x="58" y="230" text-anchor="end" font-size="14">8</text>
+<line x1="70" y1="186.25" x2="1570" y2="186.25" stroke="#ddd"/><text x="58" y="191.25" text-anchor="end" font-size="14">9</text>
+<line x1="70" y1="147.5" x2="1570" y2="147.5" stroke="#ddd"/><text x="58" y="152.5" text-anchor="end" font-size="14">10</text>
+<line x1="70" y1="108.75" x2="1570" y2="108.75" stroke="#ddd"/><text x="58" y="113.75" text-anchor="end" font-size="14">11</text>
+<line x1="70" y1="70" x2="1570" y2="70" stroke="#ddd"/><text x="58" y="75" text-anchor="end" font-size="14">12</text>
 <text x="20" y="300" text-anchor="middle" font-size="16" transform="rotate(-90 20 300)">Size (MB)</text>
 <rect x="82" y="45" width="18" height="12" fill="#287db2"/><text x="108" y="56" font-size="14">Original</text><rect x="180" y="45" width="18" height="12" fill="#ff7f0e"/><text x="206" y="56" font-size="14">Compressed</text>
 <text x="427.5" y="62" text-anchor="middle" font-size="20">Hello World</text>
-<rect x="101.5" y="383.268155184659" width="40" height="151.731844815341" fill="#287db2"/><text x="121.5" y="376.268155184659" text-anchor="middle" font-size="12">3.589</text>
-<rect x="141.5" y="468.145155473189" width="40" height="66.8548445268111" fill="#ff7f0e"/><text x="161.5" y="461.145155473189" text-anchor="middle" font-size="12">1.582</text>
+<rect x="101.5" y="382.554321289063" width="40" height="152.445678710938" fill="#287db2"/><text x="121.5" y="375.554321289063" text-anchor="middle" font-size="12">3.934</text>
+<rect x="141.5" y="468.419649600983" width="40" height="66.5803503990173" fill="#ff7f0e"/><text x="161.5" y="461.419649600983" text-anchor="middle" font-size="12">1.718</text>
 <text x="141.5" y="563" text-anchor="middle" font-size="15" font-weight="600"><tspan x="141.5">Windows x64</tspan><tspan x="141.5" dy="20">GDI</tspan></text>
-<rect x="244.5" y="380.543545809659" width="40" height="154.456454190341" fill="#287db2"/><text x="264.5" y="373.543545809659" text-anchor="middle" font-size="12">3.654</text>
-<rect x="284.5" y="467.661825960333" width="40" height="67.3381740396673" fill="#ff7f0e"/><text x="304.5" y="460.661825960333" text-anchor="middle" font-size="12">1.593</text>
+<rect x="244.5" y="380.37841796875" width="40" height="154.62158203125" fill="#287db2"/><text x="264.5" y="373.37841796875" text-anchor="middle" font-size="12">3.990</text>
+<rect x="284.5" y="468.069132566452" width="40" height="66.930867433548" fill="#ff7f0e"/><text x="304.5" y="461.069132566452" text-anchor="middle" font-size="12">1.727</text>
 <text x="284.5" y="563" text-anchor="middle" font-size="15" font-weight="600"><tspan x="284.5">Windows x64</tspan><tspan x="284.5" dy="20">Direct2D</tspan></text>
-<rect x="387.5" y="367.292036576705" width="40" height="167.707963423295" fill="#287db2"/><text x="407.5" y="360.292036576705" text-anchor="middle" font-size="12">3.967</text>
-<rect x="427.5" y="461.140606620095" width="40" height="73.859393379905" fill="#ff7f0e"/><text x="447.5" y="454.140606620095" text-anchor="middle" font-size="12">1.747</text>
+<rect x="387.5" y="362.384643554688" width="40" height="172.615356445313" fill="#287db2"/><text x="407.5" y="355.384643554688" text-anchor="middle" font-size="12">4.455</text>
+<rect x="427.5" y="459.53421831131" width="40" height="75.4657816886902" fill="#ff7f0e"/><text x="447.5" y="452.53421831131" text-anchor="middle" font-size="12">1.948</text>
 <text x="427.5" y="563" text-anchor="middle" font-size="15" font-weight="600"><tspan x="427.5">Windows x64</tspan><tspan x="427.5" dy="20">MewVG</tspan></text>
-<rect x="530.5" y="389.543658169833" width="40" height="145.456341830167" fill="#287db2"/><text x="550.5" y="382.543658169833" text-anchor="middle" font-size="12">3.441</text>
-<rect x="570.5" y="469.508145505732" width="40" height="65.4918544942683" fill="#ff7f0e"/><text x="590.5" y="462.508145505732" text-anchor="middle" font-size="12">1.549</text>
+<rect x="530.5" y="388.160820007324" width="40" height="146.839179992676" fill="#287db2"/><text x="550.5" y="381.160820007324" text-anchor="middle" font-size="12">3.789</text>
+<rect x="570.5" y="469.077335596085" width="40" height="65.9226644039154" fill="#ff7f0e"/><text x="590.5" y="462.077335596085" text-anchor="middle" font-size="12">1.701</text>
 <text x="570.5" y="563" text-anchor="middle" font-size="15" font-weight="600"><tspan x="570.5">macOS arm64</tspan><tspan x="570.5" dy="20">MewVG</tspan></text>
-<rect x="673.5" y="331.061956232244" width="40" height="203.938043767756" fill="#287db2"/><text x="693.5" y="324.061956232244" text-anchor="middle" font-size="12">4.824</text>
-<rect x="713.5" y="438.035045103593" width="40" height="96.9649548964067" fill="#ff7f0e"/><text x="733.5" y="431.035045103593" text-anchor="middle" font-size="12">2.294</text>
+<rect x="673.5" y="329.551267623901" width="40" height="205.448732376099" fill="#287db2"/><text x="693.5" y="322.551267623901" text-anchor="middle" font-size="12">5.302</text>
+<rect x="713.5" y="438.257741928101" width="40" height="96.7422580718994" fill="#ff7f0e"/><text x="733.5" y="431.257741928101" text-anchor="middle" font-size="12">2.497</text>
 <text x="713.5" y="563" text-anchor="middle" font-size="15" font-weight="600"><tspan x="713.5">Linux x64</tspan><tspan x="713.5" dy="20">X11 + MewVG</tspan></text>
 <text x="1212.5" y="62" text-anchor="middle" font-size="20">Gallery</text>
 <line x1="820" y1="40" x2="820" y2="535" stroke="#287db2"/>
-<rect x="886.5" y="165.423251065341" width="40" height="369.576748934659" fill="#287db2"/><text x="906.5" y="158.423251065341" text-anchor="middle" font-size="12">8.743</text>
-<rect x="926.5" y="377.745281999761" width="40" height="157.254718000239" fill="#ff7f0e"/><text x="946.5" y="370.745281999761" text-anchor="middle" font-size="12">3.720</text>
+<rect x="886.5" y="152.305908203125" width="40" height="382.694091796875" fill="#287db2"/><text x="906.5" y="145.305908203125" text-anchor="middle" font-size="12">9.876</text>
+<rect x="926.5" y="373.067042827606" width="40" height="161.932957172394" fill="#ff7f0e"/><text x="946.5" y="366.067042827606" text-anchor="middle" font-size="12">4.179</text>
 <text x="926.5" y="563" text-anchor="middle" font-size="15" font-weight="600"><tspan x="926.5">Windows x64</tspan><tspan x="926.5" dy="20">GDI</tspan></text>
-<rect x="1029.5" y="161.666592684659" width="40" height="373.333407315341" fill="#287db2"/><text x="1049.5" y="154.666592684659" text-anchor="middle" font-size="12">8.832</text>
-<rect x="1069.5" y="376.666871417652" width="40" height="158.333128582348" fill="#ff7f0e"/><text x="1089.5" y="369.666871417652" text-anchor="middle" font-size="12">3.746</text>
+<rect x="1029.5" y="147.689208984375" width="40" height="387.310791015625" fill="#287db2"/><text x="1049.5" y="140.689208984375" text-anchor="middle" font-size="12">9.995</text>
+<rect x="1069.5" y="371.620628833771" width="40" height="163.379371166229" fill="#ff7f0e"/><text x="1089.5" y="364.620628833771" text-anchor="middle" font-size="12">4.216</text>
 <text x="1069.5" y="563" text-anchor="middle" font-size="15" font-weight="600"><tspan x="1069.5">Windows x64</tspan><tspan x="1069.5" dy="20">Direct2D</tspan></text>
-<rect x="1172.5" y="149.529696377841" width="40" height="385.470303622159" fill="#287db2"/><text x="1192.5" y="142.529696377841" text-anchor="middle" font-size="12">9.119</text>
-<rect x="1212.5" y="370.954641428861" width="40" height="164.045358571139" fill="#ff7f0e"/><text x="1232.5" y="363.954641428861" text-anchor="middle" font-size="12">3.881</text>
+<rect x="1172.5" y="129.960327148438" width="40" height="405.039672851563" fill="#287db2"/><text x="1192.5" y="122.960327148438" text-anchor="middle" font-size="12">10.453</text>
+<rect x="1212.5" y="363.602159023285" width="40" height="171.397840976715" fill="#ff7f0e"/><text x="1232.5" y="356.602159023285" text-anchor="middle" font-size="12">4.423</text>
 <text x="1212.5" y="563" text-anchor="middle" font-size="15" font-weight="600"><tspan x="1212.5">Windows x64</tspan><tspan x="1212.5" dy="20">MewVG</tspan></text>
-<rect x="1315.5" y="196.141867204146" width="40" height="338.858132795854" fill="#287db2"/><text x="1335.5" y="189.141867204146" text-anchor="middle" font-size="12">8.016</text>
-<rect x="1355.5" y="382.671904997392" width="40" height="152.328095002608" fill="#ff7f0e"/><text x="1375.5" y="375.671904997392" text-anchor="middle" font-size="12">3.603</text>
+<rect x="1315.5" y="183.90528678894" width="40" height="351.09471321106" fill="#287db2"/><text x="1335.5" y="176.90528678894" text-anchor="middle" font-size="12">9.061</text>
+<rect x="1355.5" y="377.67705321312" width="40" height="157.32294678688" fill="#ff7f0e"/><text x="1375.5" y="370.67705321312" text-anchor="middle" font-size="12">4.060</text>
 <text x="1355.5" y="563" text-anchor="middle" font-size="15" font-weight="600"><tspan x="1355.5">macOS arm64</tspan><tspan x="1355.5" dy="20">MewVG</tspan></text>
-<rect x="1458.5" y="111.519008983265" width="40" height="423.480991016735" fill="#287db2"/><text x="1478.5" y="104.519008983265" text-anchor="middle" font-size="12">10.018</text>
-<rect x="1498.5" y="337.318551757119" width="40" height="197.681448242881" fill="#ff7f0e"/><text x="1518.5" y="330.318551757119" text-anchor="middle" font-size="12">4.676</text>
+<rect x="1458.5" y="71.9908332824707" width="40" height="463.009166717529" fill="#287db2"/><text x="1478.5" y="64.9908332824707" text-anchor="middle" font-size="12">11.949</text>
+<rect x="1498.5" y="321.531947851181" width="40" height="213.468052148819" fill="#ff7f0e"/><text x="1518.5" y="314.531947851181" text-anchor="middle" font-size="12">5.509</text>
 <text x="1498.5" y="563" text-anchor="middle" font-size="15" font-weight="600"><tspan x="1498.5">Linux x64</tspan><tspan x="1498.5" dy="20">X11 + MewVG</tspan></text>
 </g></svg>
