@@ -142,6 +142,29 @@ Controls that lay out their own working elements (rows, text, scroll bars, cells
 - The calendar's header button part receives the calendar's title `TextBlock` as its content; the previous and next parts move the displayed month.
 - `NavigationView` expects the three parts overlapped at the top-left of one panel, such as a `Grid`. The control sets the pane host's `Width` and `Margin` and the content host's `Margin` from the window width, the open state and the overlay slide. The pane separator is drawn by the template.
 
+#### Style names of inner elements
+
+The style name a control gives one of its inner elements is a public `...StyleName` field of that control. Defining a style under the same name in an application style sheet changes that element's look. Where the element is told apart by its type, use a type rule on the public part type instead (see [Styling 3.5](Styling.md)).
+
+| Field | Element | Style target type |
+|---|---|---|
+| `ComboBox.PopupStyleName` | The drop-down list | `ListBox` |
+| `DatePicker.PopupStyleName` | The drop-down calendar | `Calendar` |
+| `ToolBar.ButtonStyleName` | A command entry | `Button` |
+| `ToolBar.ToggleButtonStyleName` | A toggle entry | `ToggleButton` |
+| `ToolBar.LabelStyleName` | A text entry | `Label` |
+| `ButtonGroup.ButtonStyleName` | An item button without a style name | `Button` |
+| `ButtonGroup.ToggleButtonStyleName` | An item toggle button without a style name | `ToggleButton` |
+| `NavigationView.ItemStyleName` | A selectable row of the pane | `ItemContainer` |
+| `NavigationList.ItemStyleName` | A selectable row when `ItemContainerStyleName` is not set | `ItemContainer` |
+
+```csharp
+window.StyleSheet.Define(ComboBox.PopupStyleName, () => Style.DeriveFromDefault<ListBox>(
+    setters: [Setter.Create(Control.CornerRadiusProperty, 8.0)]));
+```
+
+`ComboBoxPopup`, `DatePickerPopup`, `ToolBarButton`, `ToolBarToggleButton` and `ToolBarLabel` on `BuiltInStyles` return the same strings and are `Obsolete`. The name strings did not change, so a style defined under the string keeps working.
+
 #### Popup parts
 
 `ComboBox`, `DatePicker` and `ColorPicker` require a `Popup` registered as `PopupOwnerBase.PART_POPUP`. The control binds the popup's `IsOpen` to `IsDropDownOpen` in both directions and fills its content when it opens. An optional `Border` registered as `PART_POPUP_HOST` receives the popup content, so the template can frame it; without it the content becomes the popup's `Content`. `ComboBox.PART_CONTENT`, a `ContentPresenter`, shows `SelectionBoxItem` with `SelectionBoxItemTemplate`.

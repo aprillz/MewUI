@@ -138,6 +138,29 @@ nud.Template = new DelegateControlTemplate<NumericUpDown>((owner, ctx) =>
 - 달력의 머리글 버튼 파트는 달력의 제목 `TextBlock`을 내용으로 받고, 이전과 다음 파트는 표시 월을 옮깁니다.
 - `NavigationView`는 세 파트가 `Grid` 같은 한 패널의 왼쪽 위에 겹쳐 놓이기를 기대합니다. 컨트롤이 창 폭, 열림 상태, 겹침 슬라이드에 따라 창 호스트의 `Width`, `Margin`과 내용 호스트의 `Margin`을 씁니다. 창 구분선은 템플릿이 그립니다.
 
+#### 안쪽 요소의 스타일 이름
+
+컨트롤이 자기 안쪽 요소에 주는 스타일 이름은 그 컨트롤의 공개 필드 `...StyleName`에 있습니다. 앱 스타일 시트에서 같은 이름으로 스타일을 정의하면 그 요소의 모양이 바뀝니다. 요소가 형식 자체로 구분되는 경우는 이름 대신 공개 파트 형식에 타입 규칙을 씁니다([스타일링 3.5](Styling.ko.md) 참고).
+
+| 필드 | 요소 | 스타일 대상 형식 |
+|---|---|---|
+| `ComboBox.PopupStyleName` | 펼침 목록 | `ListBox` |
+| `DatePicker.PopupStyleName` | 펼침 달력 | `Calendar` |
+| `ToolBar.ButtonStyleName` | 명령 항목 | `Button` |
+| `ToolBar.ToggleButtonStyleName` | 토글 항목 | `ToggleButton` |
+| `ToolBar.LabelStyleName` | 글자 항목 | `Label` |
+| `ButtonGroup.ButtonStyleName` | 스타일 이름이 없는 항목 버튼 | `Button` |
+| `ButtonGroup.ToggleButtonStyleName` | 스타일 이름이 없는 항목 토글 버튼 | `ToggleButton` |
+| `NavigationView.ItemStyleName` | pane의 선택 가능한 행 | `ItemContainer` |
+| `NavigationList.ItemStyleName` | `ItemContainerStyleName`이 없을 때의 선택 가능한 행 | `ItemContainer` |
+
+```csharp
+window.StyleSheet.Define(ComboBox.PopupStyleName, () => Style.DeriveFromDefault<ListBox>(
+    setters: [Setter.Create(Control.CornerRadiusProperty, 8.0)]));
+```
+
+`BuiltInStyles`의 `ComboBoxPopup`, `DatePickerPopup`, `ToolBarButton`, `ToolBarToggleButton`, `ToolBarLabel`은 같은 문자열을 돌려주며 `Obsolete`입니다. 이름 문자열은 바뀌지 않았으므로 문자열로 정의한 스타일은 그대로 동작합니다.
+
 #### 팝업 파트
 
 `ComboBox`, `DatePicker`, `ColorPicker`는 `PopupOwnerBase.PART_POPUP`으로 등록한 `Popup`이 필요합니다. 컨트롤은 팝업의 `IsOpen`을 `IsDropDownOpen`과 양방향으로 바인딩하고 열 때 내용을 채웁니다. 선택 파트 `PART_POPUP_HOST`로 등록한 `Border`는 팝업 내용을 받아 템플릿이 테두리를 씌울 수 있게 합니다. 없으면 내용이 팝업의 `Content`가 됩니다. `ComboBox.PART_CONTENT`(`ContentPresenter`)는 `SelectionBoxItem`을 `SelectionBoxItemTemplate`으로 보여 줍니다.
