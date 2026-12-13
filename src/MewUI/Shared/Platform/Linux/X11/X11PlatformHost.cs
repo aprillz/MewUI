@@ -153,7 +153,7 @@ public sealed class X11PlatformHost : IPlatformHost
             // Application.Shutdown exits the loop with windows still alive; their GL and input-method
             // teardown talks to the X server, so it must run BEFORE XCloseDisplay frees the Display.
             // Backends cache the display pointer, making a later teardown a use-after-free.
-            foreach (var backend in _windows.Values.ToArray())
+            foreach (var backend in ArrayCopy.Values(_windows))
             {
                 try { backend.Dispose(); } catch { }
             }
@@ -607,7 +607,7 @@ public sealed class X11PlatformHost : IPlatformHost
 
     public void Dispose()
     {
-        foreach (var backend in _windows.Values.ToArray())
+        foreach (var backend in ArrayCopy.Values(_windows))
         {
             backend.Dispose();
         }
@@ -1381,7 +1381,7 @@ public sealed class X11PlatformHost : IPlatformHost
         uint old = _systemDpi;
         _systemDpi = dpi.Value;
 
-        foreach (var backend in _windows.Values.ToArray())
+        foreach (var backend in ArrayCopy.Values(_windows))
         {
             backend.NotifyDpiChanged(old, _systemDpi);
         }

@@ -271,7 +271,8 @@ public abstract partial class Control : TextElement
         }
         else
         {
-            var entries = _validationErrors.ToArray();
+            var entries = new KeyValuePair<int, ValidationError>[_validationErrors.Count];
+            ((ICollection<KeyValuePair<int, ValidationError>>)_validationErrors).CopyTo(entries, 0);
             Array.Sort(entries, static (left, right) => left.Key.CompareTo(right.Key));
             var errors = new ValidationError[entries.Length];
             for (int i = 0; i < entries.Length; i++)

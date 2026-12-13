@@ -47,10 +47,17 @@ internal sealed unsafe class DirectWriteFontFactory : IDisposable
     {
         var (primary, listed) = SelectFamilyCandidates(ValidateFamilyName(family));
         var (resolvedFamily, fontCollection) = ResolveWithCollection(primary);
+        var listedFallbacks = listed.Length == 0 ? [] : new ListedFontFamily[listed.Length];
+        for (int i = 0; i < listed.Length; i++)
+        {
+            var (listedFamily, listedCollection) = ResolveWithCollection(listed[i]);
+            listedFallbacks[i] = new ListedFontFamily(listedFamily, listedCollection);
+        }
+
         return new DirectWriteFont(resolvedFamily, size, weight, italic, underline, strikethrough,
             Factory, fontCollection, dpi, gridFitMetrics)
         {
-            ListedFallbacks = [.. listed.Select(name => ResolveWithCollection(name)).Select(resolved => new ListedFontFamily(resolved.Family, resolved.FontCollection))],
+            ListedFallbacks = listedFallbacks,
         };
     }
 
@@ -61,10 +68,20 @@ internal sealed unsafe class DirectWriteFontFactory : IDisposable
     internal (string Primary, string[] Listed) SelectFamilyCandidates(string family)
     {
         string[] candidates = FontFamilyList.IsList(family) ? FontFamilyList.Split(family) : [family];
-        var available = candidates.Where(IsFamilyAvailable).ToArray();
-        if (available.Length > 0)
+        var available = new List<string>(candidates.Length);
+        for (int i = 0; i < candidates.Length; i++)
         {
-            return (available[0], available[1..]);
+            if (IsFamilyAvailable(candidates[i]))
+            {
+                available.Add(candidates[i]);
+            }
+        }
+
+        if (available.Count > 0)
+        {
+            string primary = available[0];
+            available.RemoveAt(0);
+            return (primary, available.ToArray());
         }
         else
         {
@@ -157,7 +174,7 @@ internal sealed unsafe class DirectWriteFontFactory : IDisposable
     {
         if (_privateFontCollections.TryGetValue(cacheKey, out var cached))
         {
-            if (ReferenceEquals(cached.Faces, faces) || cached.Faces.SequenceEqual(faces))
+            if (ReferenceEquals(cached.Faces, faces) || cached.Faces.AsSpan().SequenceEqual(faces))
             {
                 return cached.Handle;
             }
@@ -166,7 +183,8 @@ internal sealed unsafe class DirectWriteFontFactory : IDisposable
             _retiredFontCollections.Add(cached.Handle);
         }
 
-        var collection = DWritePrivateFontCollection.CreateCollection((IDWriteFactory*)Factory, [.. faces.Select(face => face.FilePath)]);
+        var collection = DWritePrivateFontCollection.CreateCollection(
+            (IDWriteFactory*)Factory, new FontRegistry.ResolvedFont(cacheKey, faces).FilePaths);
         if (collection != 0)
         {
             _privateFontCollections[cacheKey] = new PrivateCollection(faces, collection);

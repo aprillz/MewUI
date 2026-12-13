@@ -994,7 +994,7 @@ public sealed partial class Win32PlatformHost : IPlatformHost
         _app = null;
 
         // A posted WM_CLOSE would never be delivered now; DestroyWindow runs WM_DESTROY and takes owned windows.
-        foreach (var hwnd in _windows.Keys.ToArray())
+        foreach (var hwnd in ArrayCopy.Keys(_windows))
         {
             if (User32.IsWindow(hwnd))
             {

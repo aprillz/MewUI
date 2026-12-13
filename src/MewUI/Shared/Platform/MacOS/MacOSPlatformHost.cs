@@ -171,7 +171,7 @@ public sealed class MacOSPlatformHost : IPlatformHost
     {
         bool active = MacOSInterop.IsApplicationActive();
         _applicationActive = active;
-        foreach (var backend in _windows.Values.ToArray())
+        foreach (var backend in ArrayCopy.Values(_windows))
         {
             backend.ApplyWindowLevel(active);
         }
@@ -184,6 +184,26 @@ public sealed class MacOSPlatformHost : IPlatformHost
         {
             ApplyWindowLevels();
         }
+    }
+
+    private nint FirstWindowKey()
+    {
+        foreach (var pair in _windows)
+        {
+            return pair.Key;
+        }
+
+        return 0;
+    }
+
+    private MacOSWindowBackend? FirstWindow()
+    {
+        foreach (var pair in _windows)
+        {
+            return pair.Value;
+        }
+
+        return null;
     }
 
     internal void UnregisterWindow(nint handle)
@@ -769,7 +789,7 @@ public sealed class MacOSPlatformHost : IPlatformHost
                     }
                     else if (_windows.Count == 1)
                     {
-                        windowKey = _windows.Keys.FirstOrDefault();
+                        windowKey = FirstWindowKey();
                     }
                 }
 
@@ -804,7 +824,7 @@ public sealed class MacOSPlatformHost : IPlatformHost
                 }
                 else if (_windows.Count == 1)
                 {
-                    _windows.Values.FirstOrDefault()?.ProcessNSEvent(ev);
+                    FirstWindow()?.ProcessNSEvent(ev);
                 }
             }
             catch (Exception ex)
@@ -829,7 +849,7 @@ public sealed class MacOSPlatformHost : IPlatformHost
     {
         _running = false;
         // Shutdown leaves its windows open, and windows closed in the loop's last pass are not reaped yet.
-        var remaining = _windows.Values.ToArray();
+        var remaining = ArrayCopy.Values(_windows);
         foreach (var backend in remaining)
         {
             backend.Hide();
@@ -893,7 +913,7 @@ public sealed class MacOSPlatformHost : IPlatformHost
                 }
                 else if (_windows.Count == 1)
                 {
-                    windowKey = _windows.Keys.FirstOrDefault();
+                    windowKey = FirstWindowKey();
                 }
             }
 
@@ -936,7 +956,7 @@ public sealed class MacOSPlatformHost : IPlatformHost
                 // a manual event loop. Route them to the last known input window (or the single window).
                 var target = _lastInputWindow != 0 && _windows.TryGetValue(_lastInputWindow, out var lastBackend)
                     ? lastBackend
-                    : _windows.Values.FirstOrDefault();
+                    : FirstWindow();
 
                 target?.ProcessNSEvent(ev);
             }
@@ -944,7 +964,7 @@ public sealed class MacOSPlatformHost : IPlatformHost
             {
                 // Last-resort: if AppKit reports no window (or a window we didn't register) but there's only one
                 // top-level window, route the event there so basic input continues to work.
-                _windows.Values.FirstOrDefault()?.ProcessNSEvent(ev);
+                FirstWindow()?.ProcessNSEvent(ev);
             }
         }
 
@@ -990,7 +1010,7 @@ public sealed class MacOSPlatformHost : IPlatformHost
             }
             else if (_windows.Count == 1)
             {
-                windowKey = _windows.Keys.FirstOrDefault();
+                windowKey = FirstWindowKey();
             }
         }
 
@@ -1028,13 +1048,13 @@ public sealed class MacOSPlatformHost : IPlatformHost
         {
             var target = _lastInputWindow != 0 && _windows.TryGetValue(_lastInputWindow, out var lastBackend)
                 ? lastBackend
-                : _windows.Values.FirstOrDefault();
+                : FirstWindow();
 
             target?.ProcessNSEvent(ev);
         }
         else if (_windows.Count == 1)
         {
-            _windows.Values.FirstOrDefault()?.ProcessNSEvent(ev);
+            FirstWindow()?.ProcessNSEvent(ev);
         }
     }
 

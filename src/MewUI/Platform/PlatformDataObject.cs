@@ -13,7 +13,7 @@ internal abstract class PlatformDataObject : IDataObject
     public IReadOnlyList<string> Formats => _formats;
 
     public bool Contains(string format)
-        => !string.IsNullOrWhiteSpace(format) && _formats.Contains(format, StringComparer.Ordinal);
+        => !string.IsNullOrWhiteSpace(format) && _formats.Contains(format);
 
     public bool TryGetData<T>(string format, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out T? value)
     {
@@ -55,7 +55,7 @@ internal abstract class PlatformDataObject : IDataObject
     /// <summary>Lists <paramref name="format"/> once; the first listing keeps its place.</summary>
     protected void AddFormat(string format)
     {
-        if (!string.IsNullOrWhiteSpace(format) && !_formats.Contains(format, StringComparer.Ordinal))
+        if (!string.IsNullOrWhiteSpace(format) && !_formats.Contains(format))
         {
             _formats.Add(format);
         }

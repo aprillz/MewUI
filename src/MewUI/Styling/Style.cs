@@ -254,9 +254,9 @@ public sealed class Style
                 _basedOn.FreezeCore(visiting);
             }
 
-            var setters = _setters.ToArray();
-            var triggers = _triggers.ToArray();
-            var transitions = _transitions.ToArray();
+            var setters = ArrayCopy.From(_setters);
+            var triggers = ArrayCopy.From(_triggers);
+            var transitions = ArrayCopy.From(_transitions);
 
             ValidateSetters(setters, "Style.Setters");
 

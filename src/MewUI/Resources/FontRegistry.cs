@@ -15,7 +15,19 @@ internal static class FontRegistry
     internal readonly record struct ResolvedFont(string FamilyName, RegisteredFace[] Faces)
     {
         /// <summary>Every file of the family, for backends that build a collection and match faces themselves.</summary>
-        public IEnumerable<string> FilePaths => Faces.Select(face => face.FilePath);
+        public string[] FilePaths
+        {
+            get
+            {
+                var paths = new string[Faces.Length];
+                for (int i = 0; i < paths.Length; i++)
+                {
+                    paths[i] = Faces[i].FilePath;
+                }
+
+                return paths;
+            }
+        }
 
         /// <summary>The face that draws <paramref name="weight"/> and <paramref name="italic"/>, matched the way CSS matches a family's faces.</summary>
         public RegisteredFace SelectFace(FontWeight weight, bool italic) => FontRegistry.SelectFace(Faces, (int)weight, italic);
@@ -54,7 +66,7 @@ internal static class FontRegistry
             },
             (_, faces) =>
             {
-                if (faces.Any(existing => string.Equals(existing.FilePath, face.FilePath, StringComparison.OrdinalIgnoreCase)))
+                if (IndexOfFile(faces, face.FilePath) >= 0)
                 {
                     changed = false;
                     return faces;
@@ -76,12 +88,21 @@ internal static class FontRegistry
         bool changed = false;
         foreach (var (family, faces) in _families)
         {
-            if (!faces.Any(face => string.Equals(face.FilePath, filePath, StringComparison.OrdinalIgnoreCase)))
+            if (IndexOfFile(faces, filePath) < 0)
             {
                 continue;
             }
 
-            var remaining = faces.Where(face => !string.Equals(face.FilePath, filePath, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var kept = new List<RegisteredFace>(faces.Length);
+            for (int i = 0; i < faces.Length; i++)
+            {
+                if (!string.Equals(faces[i].FilePath, filePath, StringComparison.OrdinalIgnoreCase))
+                {
+                    kept.Add(faces[i]);
+                }
+            }
+
+            var remaining = kept.ToArray();
             bool updated = remaining.Length == 0
                 ? _families.TryRemove(new KeyValuePair<string, RegisteredFace[]>(family, faces))
                 : _families.TryUpdate(family, remaining, faces);
@@ -112,26 +133,92 @@ internal static class FontRegistry
     private static RegisteredFace SelectFace(RegisteredFace[] faces, int weight, bool italic)
     {
         // CSS Fonts 4, font matching: slant narrows the set first, then weight picks within it.
-        var sameSlant = faces.Where(face => face.IsItalic == italic).ToArray();
-        var candidates = sameSlant.Length > 0 ? sameSlant : faces;
-
-        var exact = candidates.Where(face => face.Weight == weight).ToArray();
-        if (exact.Length > 0)
+        bool anySameSlant = false;
+        for (int i = 0; i < faces.Length; i++)
         {
-            return exact[0];
+            if (faces[i].IsItalic == italic)
+            {
+                anySameSlant = true;
+                break;
+            }
         }
 
-        var lighter = candidates.Where(face => face.Weight < weight).OrderByDescending(face => face.Weight);
-        var heavier = candidates.Where(face => face.Weight > weight).OrderBy(face => face.Weight);
-        if (weight >= (int)FontWeight.Normal && weight <= (int)FontWeight.Medium)
+        int exact = -1;
+        int lighter = -1;
+        int heavier = -1;
+        int heavierUpToMedium = -1;
+        for (int i = 0; i < faces.Length; i++)
         {
-            var upToMedium = heavier.Where(face => face.Weight <= (int)FontWeight.Medium);
-            var aboveMedium = heavier.Where(face => face.Weight > (int)FontWeight.Medium);
-            return upToMedium.Concat(lighter).Concat(aboveMedium).First();
+            if (anySameSlant && faces[i].IsItalic != italic)
+            {
+                continue;
+            }
+
+            // Strict comparisons keep the earliest registered face among equal weights.
+            int faceWeight = faces[i].Weight;
+            if (faceWeight == weight)
+            {
+                exact = i;
+                break;
+            }
+            else if (faceWeight < weight)
+            {
+                if (lighter < 0 || faceWeight > faces[lighter].Weight)
+                {
+                    lighter = i;
+                }
+            }
+            else
+            {
+                if (heavier < 0 || faceWeight < faces[heavier].Weight)
+                {
+                    heavier = i;
+                }
+
+                if (faceWeight <= (int)FontWeight.Medium
+                    && (heavierUpToMedium < 0 || faceWeight < faces[heavierUpToMedium].Weight))
+                {
+                    heavierUpToMedium = i;
+                }
+            }
         }
 
-        return weight < (int)FontWeight.Normal
-            ? lighter.Concat(heavier).First()
-            : heavier.Concat(lighter).First();
+        int selected;
+        if (exact >= 0)
+        {
+            selected = exact;
+        }
+        else if (weight >= (int)FontWeight.Normal && weight <= (int)FontWeight.Medium)
+        {
+            selected = heavierUpToMedium >= 0 ? heavierUpToMedium : lighter >= 0 ? lighter : heavier;
+        }
+        else if (weight < (int)FontWeight.Normal)
+        {
+            selected = lighter >= 0 ? lighter : heavier;
+        }
+        else
+        {
+            selected = heavier >= 0 ? heavier : lighter;
+        }
+
+        if (selected < 0)
+        {
+            throw new InvalidOperationException("A registered font family has no faces.");
+        }
+
+        return faces[selected];
+    }
+
+    private static int IndexOfFile(RegisteredFace[] faces, string filePath)
+    {
+        for (int i = 0; i < faces.Length; i++)
+        {
+            if (string.Equals(faces[i].FilePath, filePath, StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 }
