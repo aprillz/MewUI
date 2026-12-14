@@ -22,12 +22,17 @@ Application
 
 static void RegisterPlatformAndBackend(string[] args)
 {
-    // Windows draws with MewVG by default; --d2d picks Direct2D.
+    // Windows draws with MewVG by default; --d2d picks Direct2D and --gdi picks GDI.
     bool useDirect2D = args.Any(arg => arg.Equals("--d2d", StringComparison.OrdinalIgnoreCase));
+    bool useGdi = args.Any(arg => arg.Equals("--gdi", StringComparison.OrdinalIgnoreCase));
 #if MEWWEATHER_WIN
 #pragma warning disable CA1416
     Win32Platform.Register();
-    if (useDirect2D)
+    if (useGdi)
+    {
+        GdiBackend.Register();
+    }
+    else if (useDirect2D)
     {
         Direct2DBackend.Register();
     }
@@ -46,7 +51,11 @@ static void RegisterPlatformAndBackend(string[] args)
     if (OperatingSystem.IsWindows())
     {
         Win32Platform.Register();
-        if (useDirect2D)
+        if (useGdi)
+        {
+            GdiBackend.Register();
+        }
+        else if (useDirect2D)
         {
             Direct2DBackend.Register();
         }
