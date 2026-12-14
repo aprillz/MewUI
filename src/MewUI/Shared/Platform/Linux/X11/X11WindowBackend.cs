@@ -95,6 +95,16 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
     private bool _enabled = true;
     private CursorType? _currentCursorType;
     private bool _transparentResizeCursorActive;
+    // Title bar height (DIPs) the client area extends into; above zero the WM draws no decorations.
+    private double _extendTitleBarHeight;
+    // Where a press on the blank extended title bar landed (pixels), until it turns into a move or is released.
+    private (int X, int Y)? _captionPress;
+    // A touch on the blank extended title bar: its root point and the window origin when it began (pixels).
+    private CaptionTouch? _captionTouch;
+    // The last tap on the blank extended title bar, which a second tap close by in time and place makes a double tap.
+    private (ulong Time, double RootX, double RootY)? _lastCaptionTap;
+
+    private record struct CaptionTouch(int PointerId, double RootX, double RootY, int OriginX, int OriginY, bool Draggable, bool Moving, bool Toggled);
     private IX11InputMethod? _inputMethod;
 
     // XInput2 scroll handling. _xi2Opcode is the per-display extension opcode discovered
@@ -424,7 +434,7 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
 
         long flags;
         long decorations;
-        if (_allowsTransparency || Window.Borderless)
+        if (_allowsTransparency || Window.Borderless || _extendTitleBarHeight > 0)
         {
             // Borderless: assert only decorations-off (re-asserted here since this is PropModeReplace). Don't
             // constrain FUNCTIONS - it is pointless without native buttons and can kill WM move/resize.
@@ -445,6 +455,18 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
             NativeX11.XChangeProperty(Display, Handle, atom, atom,
                 32, 0 /* PropModeReplace */, (nint)hints, 5);
         }
+    }
+
+    public void SetExtendClientAreaToTitleBar(double titleBarHeight)
+    {
+        _extendTitleBarHeight = titleBarHeight;
+        if (Display == 0 || Handle == 0)
+        {
+            return;
+        }
+
+        ApplyMotifHints();
+        NativeX11.XFlush(Display);
     }
 
     public void SetBorderless(bool value)
@@ -1123,6 +1145,11 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
         long timestamp = _host.EventClock.ToTimestamp(dev.time);
         var modifiers = GetModifiers((uint)dev.mods.effective);
 
+        if (HandleCaptionTouch(evtype, pointerId, dev))
+        {
+            return;
+        }
+
         switch (evtype)
         {
             case XI2.XI_TouchBegin:
@@ -1159,8 +1186,101 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
         }
     }
 
+    /// <summary>
+    /// Moves the window with a touch that began on the blank extended title bar, or toggles maximize on a double tap
+    /// there; returns whether it took the event.
+    /// </summary>
+    private bool HandleCaptionTouch(int evtype, int pointerId, in XIDeviceEvent dev)
+    {
+        const ulong DOUBLE_TAP_MS = 500;
+        double slop = 8 * Window.DpiScale;
+        if (evtype == XI2.XI_TouchBegin)
+        {
+            var pos = new Point(dev.event_x / Window.DpiScale, dev.event_y / Window.DpiScale);
+            if (_captionTouch != null || HasActiveTouches || _extendTitleBarHeight <= 0
+                || Window.WindowState == Controls.WindowState.Minimized || !Window.IsExtendedTitleBarCaption(pos))
+            {
+                return false;
+            }
+
+            if (!Window.IsActive)
+            {
+                SetWindowActive(true);
+            }
+
+            bool doubleTap = _lastCaptionTap is (ulong tapTime, double tapX, double tapY)
+                && (ulong)dev.time - tapTime <= DOUBLE_TAP_MS
+                && Math.Abs(dev.root_x - tapX) <= slop && Math.Abs(dev.root_y - tapY) <= slop;
+            _lastCaptionTap = null;
+            if (doubleTap)
+            {
+                ToggleMaximizeFromCaption();
+            }
+
+            // The WM move loop follows the pointer, which a touch the client owns does not drive, so the window
+            // follows the touch itself; without decorations its frame and client origin are the same point.
+            _captionTouch = new CaptionTouch(pointerId, dev.root_x, dev.root_y,
+                (int)Math.Round(dev.root_x - dev.event_x), (int)Math.Round(dev.root_y - dev.event_y),
+                Draggable: !doubleTap && Window.WindowState == Controls.WindowState.Normal, Moving: false, Toggled: doubleTap);
+            return true;
+        }
+
+        if (_captionTouch == null || _captionTouch.Value.PointerId != pointerId)
+        {
+            return false;
+        }
+
+        var touch = _captionTouch.Value;
+        if (evtype == XI2.XI_TouchEnd)
+        {
+            _captionTouch = null;
+            bool tap = !touch.Moving && Math.Abs(dev.root_x - touch.RootX) <= slop && Math.Abs(dev.root_y - touch.RootY) <= slop;
+            // A tap that ended a double tap does not start the next one.
+            if (tap && !touch.Toggled)
+            {
+                _lastCaptionTap = ((ulong)dev.time, dev.root_x, dev.root_y);
+            }
+
+            return true;
+        }
+
+        if (!touch.Draggable)
+        {
+            return true;
+        }
+
+        double deltaX = dev.root_x - touch.RootX;
+        double deltaY = dev.root_y - touch.RootY;
+        double threshold = 4 * Window.DpiScale;
+        if (!touch.Moving && Math.Abs(deltaX) <= threshold && Math.Abs(deltaY) <= threshold)
+        {
+            return true;
+        }
+
+        _captionTouch = touch with { Moving = true };
+        SetPositionPx(touch.OriginX + (int)Math.Round(deltaX), touch.OriginY + (int)Math.Round(deltaY));
+        return true;
+    }
+
+    /// <summary>Maximizes a normal window and restores an enlarged one, as a double click on a native caption does.</summary>
+    private void ToggleMaximizeFromCaption()
+    {
+        if (Window.WindowState == Controls.WindowState.Normal)
+        {
+            if (Window.CanMaximize && Window.WindowSize.IsResizable)
+            {
+                Window.WindowState = Controls.WindowState.Maximized;
+            }
+        }
+        else
+        {
+            Window.WindowState = Controls.WindowState.Normal;
+        }
+    }
+
     private void CancelActiveTouches()
     {
+        _captionTouch = null;
         if (_activeTouches == null || _activeTouches.Count == 0)
         {
             return;
@@ -2133,9 +2253,9 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
         int yPx = e.y;
         var pos = new Point(xPx / Window.DpiScale, yPx / Window.DpiScale);
 
-        // Transparent top-level windows have no WM decoration, so mirror Win32's non-client edge
-        // hit test and initiate the EWMH resize directly from the shadow/grip area.
-        if (isDown && e.button == X11MouseButton.Left && TryGetTransparentResizeEdge(pos, out var resizeEdge))
+        // Transparent and extended-title-bar windows have no WM decoration, so mirror Win32's non-client edge
+        // hit test and initiate the EWMH resize directly from the grip area.
+        if (isDown && e.button == X11MouseButton.Left && TryGetUndecoratedResizeEdge(pos, out var resizeEdge))
         {
             Window.DragResize(resizeEdge);
             return;
@@ -2248,6 +2368,32 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
             SetWindowActive(true);
         }
 
+        // Blank extended title bar acts as the caption the WM no longer draws, as on Win32.
+        if (isDown && btn == MouseButton.Left && _extendTitleBarHeight > 0
+            && Window.WindowState != Controls.WindowState.Minimized
+            && Window.IsExtendedTitleBarCaption(pos))
+        {
+            // The WM move starts only once the pointer leaves the press point: starting it on the press hands the
+            // pointer to the WM, which then swallows the second press of a double-click.
+            _captionPress = null;
+            if (clickCount == 2)
+            {
+                ToggleMaximizeFromCaption();
+            }
+            else if (Window.WindowState != Controls.WindowState.FullScreen)
+            {
+                _captionPress = (xPx, yPx);
+            }
+
+            return;
+        }
+
+        if (!isDown && btn == MouseButton.Left && _captionPress != null)
+        {
+            _captionPress = null;
+            return;
+        }
+
         WindowInputRouter.MouseButton(
             Window,
             pos,
@@ -2261,16 +2407,17 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
             modifiers: GetModifiers((uint)e.state));
     }
 
-    private bool TryGetTransparentResizeEdge(Point position, out Controls.ResizeEdge edge)
+    private bool TryGetUndecoratedResizeEdge(Point position, out Controls.ResizeEdge edge)
     {
         edge = default;
-        if (!_allowsTransparency || !Window.WindowSize.IsResizable ||
+        if ((!_allowsTransparency && _extendTitleBarHeight <= 0) || !Window.WindowSize.IsResizable ||
             Window.WindowState != Controls.WindowState.Normal)
         {
             return false;
         }
 
-        const double grip = 12;
+        // A transparent window grips across its shadow; an opaque one has only a thin edge like Win32's frame.
+        double grip = _allowsTransparency ? 12 : 6;
         bool left = position.X >= 0 && position.X < grip;
         bool right = position.X < Window.ClientSize.Width && position.X >= Window.ClientSize.Width - grip;
         bool top = position.Y >= 0 && position.Y < grip;
@@ -2293,6 +2440,25 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
 
     private void HandleMotion(XMotionEvent e)
     {
+        if (_captionPress is (int pressX, int pressY))
+        {
+            if ((e.state & X11ModifierMask.Button1) == 0)
+            {
+                _captionPress = null;
+            }
+            else
+            {
+                int threshold = (int)Math.Round(4 * Window.DpiScale);
+                if (Math.Abs(e.x - pressX) > threshold || Math.Abs(e.y - pressY) > threshold)
+                {
+                    _captionPress = null;
+                    BeginDragMove();
+                }
+
+                return;
+            }
+        }
+
         var pos = new Point(e.x / Window.DpiScale, e.y / Window.DpiScale);
         var screenPos = ClientToScreen(pos);
 
@@ -2302,7 +2468,7 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
 
         WindowInputRouter.MouseMove(Window, pos, screenPos, leftDown: left, rightDown: right, middleDown: middle, modifiers: GetModifiers((uint)e.state));
 
-        if (!left && TryGetTransparentResizeEdge(pos, out var resizeEdge))
+        if (!left && TryGetUndecoratedResizeEdge(pos, out var resizeEdge))
         {
             SetCursor(resizeEdge switch
             {
@@ -3158,11 +3324,10 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
         ApplyOpacity();
     }
 
-    // X11 WM removes all decorations (title bar + border + shadow) - not a true
-    // "extend client area" like Win32/macOS. The native WM frame is still present,
-    // so report only that capability; NativeCustomWindow keeps the default title bar.
-    public WindowChromeCapabilities ChromeCapabilities =>
-        WindowChromeCapabilities.NativeWindowBorder;
+    // Extending removes every WM decoration, border included, so the window then draws its own edge.
+    public WindowChromeCapabilities ChromeCapabilities => _extendTitleBarHeight > 0
+        ? WindowChromeCapabilities.ExtendClientArea
+        : WindowChromeCapabilities.ExtendClientArea | WindowChromeCapabilities.NativeWindowBorder;
 
     public void SetSystemBackdrop(Controls.SystemMaterial material, SystemBackdropArea? area)
     {
