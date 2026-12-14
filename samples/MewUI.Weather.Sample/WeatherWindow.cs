@@ -12,7 +12,7 @@ public sealed class WeatherWindow : Window
     public const double PREFERRED_WIDTH = 1380;
     public const double PREFERRED_HEIGHT = 920;
     public const double MIN_WIDTH = 900;
-    public const double MIN_HEIGHT = 600;
+    public const double MIN_HEIGHT = 520;
     // Room kept between the window and the work area edges when the preferred size does not fit.
     private const double WORK_AREA_MARGIN = 24;
     private const double TITLE_BAR_HEIGHT = 48;
@@ -408,19 +408,47 @@ public sealed class WeatherWindow : Window
             return button;
         }
 
-        _chromeButtons.Children(
-            ChromeButton(GlyphKind.WindowMinimize, "chrome", Minimize),
-            ChromeButton(GlyphKind.WindowMaximize, "chrome", () =>
+        var minimizeButton = ChromeButton(GlyphKind.WindowMinimize, "chrome", Minimize);
+        var maximizeButton = ChromeButton(GlyphKind.WindowMaximize, "chrome", () =>
+        {
+            if (WindowState == WindowState.Maximized)
             {
-                if (WindowState == WindowState.Maximized)
+                Restore();
+            }
+            else
+            {
+                Maximize();
+            }
+        });
+        // Full screen keeps only close; sizing buttons there would leave full screen for a state it cannot return to.
+        var previousState = WindowState;
+        WindowStateChanged += state =>
+        {
+            // The window manager restores its own saved size, which on a small screen can still cover it all.
+            if (state == WindowState.Normal && previousState is WindowState.Maximized or WindowState.FullScreen)
+            {
+                var timer = new DispatcherTimer().Interval(TimeSpan.FromMilliseconds(150));
+                timer.OnTick(() =>
                 {
-                    Restore();
-                }
-                else
-                {
-                    Maximize();
-                }
-            }),
+                    timer.Stop();
+                    if (WindowState == WindowState.Normal)
+                    {
+                        FitToWorkArea();
+                    }
+                });
+                timer.Start();
+            }
+
+            previousState = state;
+            minimizeButton.IsVisible = state != WindowState.FullScreen;
+            maximizeButton.IsVisible = state != WindowState.FullScreen;
+            ((GlyphElement)maximizeButton.Content!).Kind =
+                state == WindowState.Maximized ? GlyphKind.WindowRestore : GlyphKind.WindowMaximize;
+        };
+
+        _chromeButtons.Children(
+            minimizeButton,
+            maximizeButton,
             ChromeButton(GlyphKind.Cross, "close", Close));
 
         var search = new TextBox()
