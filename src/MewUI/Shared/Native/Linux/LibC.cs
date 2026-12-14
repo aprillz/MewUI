@@ -10,9 +10,9 @@ internal static partial class LibC
     [LibraryImport(LibraryName, EntryPoint = "poll")]
     public static unsafe partial int Poll(PollFd* fds, nuint nfds, int timeoutMs);
 
-    // pipe(2)
-    [LibraryImport(LibraryName, EntryPoint = "pipe")]
-    public static unsafe partial int Pipe(int* fds);
+    // pipe2(2)
+    [LibraryImport(LibraryName, EntryPoint = "pipe2")]
+    public static unsafe partial int Pipe2(int* fds, int flags);
 
     // read(2)
     [LibraryImport(LibraryName, EntryPoint = "read")]

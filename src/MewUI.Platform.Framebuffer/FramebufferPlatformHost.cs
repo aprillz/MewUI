@@ -736,8 +736,10 @@ internal sealed class FramebufferPlatformHost : IPlatformHost, IFramebufferInput
     private unsafe void SetupWakePipe()
     {
         CloseWakePipe();
+        // Non-blocking: a full pipe already holds a pending wake, and a blocking write from the loop's own thread
+        // would wait forever for the loop to read.
         int* fds = stackalloc int[2];
-        if (LibC.Pipe(fds) != 0)
+        if (LibC.Pipe2(fds, LibC.O_NONBLOCK | LibC.O_CLOEXEC) != 0)
         {
             return;
         }
@@ -779,7 +781,9 @@ internal sealed class FramebufferPlatformHost : IPlatformHost, IFramebufferInput
         if (fd >= 0)
         {
             byte* buffer = stackalloc byte[64];
-            _ = LibC.Read(fd, buffer, 64);
+            while (LibC.Read(fd, buffer, 64) == 64)
+            {
+            }
         }
 
         _dispatcher?.ClearWakeRequest();
