@@ -67,7 +67,7 @@ public sealed class SkyScene : Grid
 {
     private const double FADE_SECONDS = 0.9;
     private const int STREAK_COUNT = 170;
-    private const int DROP_COUNT = 180;
+    private const int DROP_COUNT = 120;
     private const int FLAKE_COUNT = 150;
     private const int STAR_COUNT = 140;
     private const int CLOUD_COUNT = 7;
