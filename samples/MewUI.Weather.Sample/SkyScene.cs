@@ -430,7 +430,7 @@ public sealed class SkyScene : Grid
 
         if (look.Sun > 0.01)
         {
-            double glow = Math.Max(box.Width, box.Height) * 0.55;
+            double glow = Math.Max(box.Width, box.Height) * 0.4;
             context.FillEllipse(
                 new Rect(centerX - glow, centerY - glow, glow * 2, glow * 2),
                 new RadialGradientBrush(
@@ -438,11 +438,25 @@ public sealed class SkyScene : Grid
                     new Point(centerX, centerY),
                     glow,
                     glow,
+                    SunGlowStops(look.Sun)));
+
+            // The disc matches the moon's size, so day and night mark the same place in the sky.
+            const double DISC_RADIUS = 26;
+            double halo = DISC_RADIUS * 1.3;
+            context.FillEllipse(
+                new Rect(centerX - halo, centerY - halo, halo * 2, halo * 2),
+                new RadialGradientBrush(
+                    new Point(centerX, centerY),
+                    new Point(centerX, centerY),
+                    halo,
+                    halo,
                     [
-                        new GradientStop(0, Color.FromArgb((byte)(look.Sun * 190), 255, 236, 180)),
-                        new GradientStop(0.12, Color.FromArgb((byte)(look.Sun * 90), 255, 220, 150)),
-                        new GradientStop(1, Color.FromArgb(0, 255, 220, 150)),
+                        new GradientStop(DISC_RADIUS / halo, Color.FromArgb((byte)(look.Sun * 230), 255, 250, 210)),
+                        new GradientStop(1, Color.FromArgb(0, 255, 240, 170)),
                     ]));
+            context.FillEllipse(
+                new Rect(centerX - DISC_RADIUS, centerY - DISC_RADIUS, DISC_RADIUS * 2, DISC_RADIUS * 2),
+                Color.FromArgb((byte)(look.Sun * 255), 255, 248, 186));
         }
 
         if (look.Moon > 0.01)
@@ -464,6 +478,30 @@ public sealed class SkyScene : Grid
             WeatherPainter.Moon(context, centerX, centerY, 26);
             context.Restore();
         }
+    }
+
+    /// <summary>Stops that trace a curved falloff: a bright core that drops fast, over a faint wide tail.</summary>
+    private static GradientStop[] SunGlowStops(double strength)
+    {
+        // Gradients blend linearly between stops, so the curve is sampled, denser near the centre where it bends most.
+        const int STOP_COUNT = 12;
+        var stops = new GradientStop[STOP_COUNT];
+        for (int index = 0; index < STOP_COUNT; index++)
+        {
+            double offset = Math.Pow(index / (double)(STOP_COUNT - 1), 2);
+            double core = 0.62 * Math.Exp(-offset / 0.06);
+            double tail = 0.38 * (1 - offset) * (1 - offset);
+            double warmth = Math.Min(offset / 0.12, 1);
+            stops[index] = new GradientStop(
+                offset,
+                Color.FromArgb(
+                    (byte)Math.Round(strength * 245 * (core + tail)),
+                    255,
+                    (byte)Math.Round(236 - (16 * warmth)),
+                    (byte)Math.Round(180 - (30 * warmth))));
+        }
+
+        return stops;
     }
 
     private void DrawRidges(IGraphicsContext context, Rect box, SkyLook look)
