@@ -486,10 +486,13 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
             return;
         }
 
-        foreach (var name in atoms)
+        // A message carries two properties, and some WMs (xfwm4) ignore a maximize whose horizontal and vertical
+        // halves arrive in separate messages.
+        for (int index = 0; index < atoms.Length; index += 2)
         {
-            var atom = NativeX11.XInternAtom(Display, name, false);
-            if (atom == 0)
+            var first = NativeX11.XInternAtom(Display, atoms[index], false);
+            var second = index + 1 < atoms.Length ? NativeX11.XInternAtom(Display, atoms[index + 1], false) : 0;
+            if (first == 0 && second == 0)
             {
                 continue;
             }
@@ -502,7 +505,9 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
                 xev.xclient.message_type = netWmState;
                 xev.xclient.format = 32;
                 xev.xclient.data[0] = add ? 1 : 0; // _NET_WM_STATE_ADD=1, _NET_WM_STATE_REMOVE=0
-                xev.xclient.data[1] = atom;
+                xev.xclient.data[1] = first;
+                xev.xclient.data[2] = second;
+                xev.xclient.data[3] = 1; // source = normal application
             }
             NativeX11.XSendEvent(Display, NativeX11.XRootWindow(Display, 0),
                 false, (nint)0x180000 /* SubstructureRedirect | SubstructureNotify */, ref xev);
