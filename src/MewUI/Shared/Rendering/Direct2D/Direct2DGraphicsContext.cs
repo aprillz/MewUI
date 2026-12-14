@@ -374,6 +374,7 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
         try
         {
             TextTracker?.Cleanup();
+            TrimGradientStops();
 
             if (_renderTarget != 0)
             {
@@ -2636,27 +2637,55 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
         return gradBrush;
     }
 
-    // Reference-keyed so a gradient reused across frames (the common case) hits without hashing its
-    // stops each draw; two distinct-but-equal brushes simply get separate entries. Bounded with
-    // clear-on-overflow and flushed when the render target the collections were built against changes.
-    private const int MaxGradientStopCollections = 64;
+    // Keyed by the stops and spread method, so a brush made anew for every draw (an animation, a drawing
+    // that builds its gradients inline) finds the collection an equal brush built. Flushed when the render
+    // target the collections were built against changes.
+    // A collection no frame drew with for this many frames is released, so a gradient animation that ended
+    // lets go of the collections it made.
+    private const int GRADIENT_STOPS_IDLE_FRAMES = 120;
+    // A ceiling only against runaway growth; the collections drawn with in the last frame are always kept.
+    private const int MAX_GRADIENT_STOP_COLLECTIONS = 1024;
+    private long _gradientStopsFrame;
     private nint _gradientStopsRenderTarget;
     private int _gradientStopsGeneration;
-    private readonly Dictionary<GradientBrush, nint> _gradientStops = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<GradientStopsKey, LinkedListNode<GradientStopsEntry>> _gradientStops = new();
+    private readonly LinkedList<GradientStopsEntry> _gradientStopsByUse = new();
+
+    // The entry each stop list last resolved to, so a brush drawn again skips building its key.
+    // An evicted node is in no list, which makes a stale entry a miss.
+    private ConditionalWeakTable<IReadOnlyList<GradientStop>, LinkedListNode<GradientStopsEntry>> _gradientStopsByList = new();
 
     private nint GetOrCreateStopCollection(GradientBrush brush)
     {
         EnsureGradientStopCacheValid();
 
-        if (_gradientStops.TryGetValue(brush, out var cached) && cached != 0)
-        {
-            return cached;
-        }
-
         var stops = brush.Stops;
         if (stops == null || stops.Count == 0)
         {
             return 0;
+        }
+
+        var extendMode = brush.SpreadMethod switch
+        {
+            SpreadMethod.Reflect => D2D1_EXTEND_MODE.MIRROR,
+            SpreadMethod.Repeat => D2D1_EXTEND_MODE.WRAP,
+            _ => D2D1_EXTEND_MODE.CLAMP
+        };
+
+        if (_gradientStopsByList.TryGetValue(stops, out var known) &&
+            ReferenceEquals(known.List, _gradientStopsByUse) &&
+            known.Value.Key.ExtendMode == extendMode)
+        {
+            MarkGradientStopsUsed(known);
+            return known.Value.Collection;
+        }
+
+        var key = new GradientStopsKey(stops, extendMode);
+        if (_gradientStops.TryGetValue(key, out var existing))
+        {
+            MarkGradientStopsUsed(existing);
+            _gradientStopsByList.AddOrUpdate(stops, existing);
+            return existing.Value.Collection;
         }
 
         int stopCount = stops.Count;
@@ -2670,13 +2699,6 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
             d2dStops[i] = new D2D1_GRADIENT_STOP((float)Math.Clamp(s.Offset, 0.0, 1.0), ToColorF(s.Color));
         }
 
-        var extendMode = brush.SpreadMethod switch
-        {
-            SpreadMethod.Reflect => D2D1_EXTEND_MODE.MIRROR,
-            SpreadMethod.Repeat => D2D1_EXTEND_MODE.WRAP,
-            _ => D2D1_EXTEND_MODE.CLAMP
-        };
-
         int hr = D2D1VTable.CreateGradientStopCollection(
             (ID2D1RenderTarget*)_renderTarget,
             d2dStops, D2D1_GAMMA.GAMMA_2_2, extendMode, out nint stopCollection);
@@ -2685,23 +2707,98 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
             return 0;
         }
 
-        if (_gradientStops.Count >= MaxGradientStopCollections)
+        var node = _gradientStopsByUse.AddFirst(new GradientStopsEntry(key, stopCollection, _gradientStopsFrame));
+        _gradientStops[key] = node;
+        _gradientStopsByList.AddOrUpdate(stops, node);
+        return stopCollection;
+    }
+
+    private void MarkGradientStopsUsed(LinkedListNode<GradientStopsEntry> node)
+    {
+        node.Value = node.Value with { LastUsedFrame = _gradientStopsFrame };
+        if (!ReferenceEquals(_gradientStopsByUse.First, node))
         {
-            FlushGradientStops();
+            _gradientStopsByUse.Remove(node);
+            _gradientStopsByUse.AddFirst(node);
+        }
+    }
+
+    /// <summary>
+    /// Ends a frame for the collection cache: releases the collections idle too long, then the least recently
+    /// used ones while over the ceiling, keeping every collection the frame just over drew with.
+    /// </summary>
+    private void TrimGradientStops()
+    {
+        // The list runs from most to least recently used, so the ones to release are all at its end.
+        while (_gradientStopsByUse.Last != null)
+        {
+            var last = _gradientStopsByUse.Last;
+            long idleFrames = _gradientStopsFrame - last.Value.LastUsedFrame;
+            bool overCeiling = _gradientStops.Count > MAX_GRADIENT_STOP_COLLECTIONS && idleFrames > 0;
+            if (idleFrames <= GRADIENT_STOPS_IDLE_FRAMES && !overCeiling)
+            {
+                break;
+            }
+
+            // A brush already made over this collection holds its own reference.
+            _gradientStopsByUse.RemoveLast();
+            _gradientStops.Remove(last.Value.Key);
+            ComHelpers.Release(last.Value.Collection);
         }
 
-        _gradientStops[brush] = stopCollection;
-        return stopCollection;
+        _gradientStopsFrame++;
     }
 
     private void FlushGradientStops()
     {
-        foreach (var (_, collection) in _gradientStops)
+        foreach (var entry in _gradientStopsByUse)
         {
-            ComHelpers.Release(collection);
+            ComHelpers.Release(entry.Collection);
         }
 
+        _gradientStopsByUse.Clear();
         _gradientStops.Clear();
+        _gradientStopsByList = new();
+    }
+
+    private readonly record struct GradientStopsEntry(GradientStopsKey Key, nint Collection, long LastUsedFrame);
+
+    /// <summary>Value-equality key for a stop set and its spread, so equal gradients share one collection.</summary>
+    private readonly struct GradientStopsKey : IEquatable<GradientStopsKey>
+    {
+        private readonly (long OffsetBits, uint Argb)[] _stops;
+        private readonly int _hashCode;
+
+        public GradientStopsKey(IReadOnlyList<GradientStop> stops, D2D1_EXTEND_MODE extendMode)
+        {
+            var fingerprints = new (long OffsetBits, uint Argb)[stops.Count];
+            var hash = new HashCode();
+            hash.Add(extendMode);
+            for (var index = 0; index < stops.Count; index++)
+            {
+                var stop = stops[index];
+                long offsetBits = BitConverter.DoubleToInt64Bits(stop.Offset);
+                uint argb = ((uint)stop.Color.A << 24) | ((uint)stop.Color.R << 16) | ((uint)stop.Color.G << 8) | stop.Color.B;
+                fingerprints[index] = (offsetBits, argb);
+                hash.Add(offsetBits);
+                hash.Add(argb);
+            }
+
+            _stops = fingerprints;
+            ExtendMode = extendMode;
+            _hashCode = hash.ToHashCode();
+        }
+
+        public D2D1_EXTEND_MODE ExtendMode { get; }
+
+        public bool Equals(GradientStopsKey other)
+            => _hashCode == other._hashCode &&
+               ExtendMode == other.ExtendMode &&
+               _stops.AsSpan().SequenceEqual(other._stops);
+
+        public override bool Equals(object? obj) => obj is GradientStopsKey other && Equals(other);
+
+        public override int GetHashCode() => _hashCode;
     }
 
     private void EnsureGradientStopCacheValid()
