@@ -140,6 +140,7 @@ public sealed class SkyScene : Grid
     protected override void OnVisualRootChanged(Element? oldRoot, Element? newRoot)
     {
         base.OnVisualRootChanged(oldRoot, newRoot);
+        _attached = newRoot != null;
         if (newRoot != null)
         {
             Start();
@@ -150,6 +151,30 @@ public sealed class SkyScene : Grid
         }
     }
 
+    /// <summary>Whether the weather moves and skies fade into each other; a still sky draws only when it changes.</summary>
+    public bool Animated
+    {
+        get => _animated;
+        set
+        {
+            _animated = value;
+            if (!value)
+            {
+                Stop();
+                _look = _to;
+                _fadeElapsed = FADE_SECONDS;
+                InvalidateLayers();
+            }
+            else if (_attached)
+            {
+                Start();
+            }
+        }
+    }
+
+    private bool _animated = true;
+    private bool _attached;
+
     /// <summary>The share of brightness of the current sky, 0 for a dark sky and 1 for a bright day.</summary>
     public double Brightness => _to.Brightness;
 
@@ -157,6 +182,7 @@ public sealed class SkyScene : Grid
     {
         _from = _look;
         _to = SkyLook.For(condition, isNight);
+        animate &= Animated;
         _fadeElapsed = animate ? 0 : FADE_SECONDS;
         if (!animate)
         {
@@ -246,7 +272,7 @@ public sealed class SkyScene : Grid
 
     private void Start()
     {
-        if (_clock != null)
+        if (_clock != null || !Animated)
         {
             return;
         }

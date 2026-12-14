@@ -165,6 +165,9 @@ public sealed class WeatherWindow : Window
 
     private void OnLoaded()
     {
+        // GDI redraws every frame on the CPU, so the sky holds still there.
+        _sky.Animated = Application.Current.GraphicsFactory.Backend != "Gdi";
+
         // Fitting would maximize a window on a screen smaller than its minimum size, which leaves full screen.
         if (_fullScreen)
         {
