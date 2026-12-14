@@ -65,10 +65,12 @@ public sealed class WeatherWindow : Window
     private bool _hasShownSky;
 
     private readonly string? _startCity;
+    private readonly bool _fullScreen;
 
-    public WeatherWindow(string? startCity = null, bool logFrameRate = false)
+    public WeatherWindow(string? startCity = null, bool logFrameRate = false, bool fullScreen = false)
     {
         _startCity = startCity;
+        _fullScreen = fullScreen;
         if (logFrameRate)
         {
             var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -163,7 +165,16 @@ public sealed class WeatherWindow : Window
 
     private void OnLoaded()
     {
-        FitToWorkArea();
+        // Fitting would maximize a window on a screen smaller than its minimum size, which leaves full screen.
+        if (_fullScreen)
+        {
+            WindowState = WindowState.FullScreen;
+        }
+        else
+        {
+            FitToWorkArea();
+        }
+
         UpdateChromeButtons();
         int start = 0;
         for (int index = 0; index < SampleWeather.Cities.Count; index++)

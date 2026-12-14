@@ -5,15 +5,17 @@ using Aprillz.MewUI.Weather.Sample;
 
 RegisterPlatformAndBackend(args);
 
-// --city <name> opens on the first city whose name starts with it; --fps writes the frame rate to stderr every two seconds.
+// --city <name> opens on the first city whose name starts with it; --fps writes the frame rate to stderr every two seconds;
+// --fullscreen fills the screen, for a kiosk or a small panel.
 int cityArgument = Array.FindIndex(args, arg => arg.Equals("--city", StringComparison.OrdinalIgnoreCase));
 string? startCity = cityArgument >= 0 && cityArgument + 1 < args.Length ? args[cityArgument + 1] : null;
 bool logFrameRate = args.Any(arg => arg.Equals("--fps", StringComparison.OrdinalIgnoreCase));
+bool fullScreen = args.Any(arg => arg.Equals("--fullscreen", StringComparison.OrdinalIgnoreCase));
 
 Application
     .Create()
     .UseTheme(ThemeVariant.Dark)
-    .BuildMainWindow(() => new WeatherWindow(startCity, logFrameRate)
+    .BuildMainWindow(() => new WeatherWindow(startCity, logFrameRate, fullScreen)
         .Resizable(WeatherWindow.PREFERRED_WIDTH, WeatherWindow.PREFERRED_HEIGHT, minWidth: WeatherWindow.MIN_WIDTH, minHeight: WeatherWindow.MIN_HEIGHT)
         .StartCenterScreen())
     .Run();
