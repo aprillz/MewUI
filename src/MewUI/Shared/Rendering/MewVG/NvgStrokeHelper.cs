@@ -13,7 +13,11 @@ namespace Aprillz.MewUI.Rendering.MewVG;
 internal static class NvgStrokeHelper
 {
     private const int GRADIENT_LUT_SIZE = 512;
-    private const int MAX_GRADIENT_LUT_ENTRIES = 128;
+    // A LUT no frame drew with for this many frames is released, so a gradient animation that ended lets go
+    // of the LUTs it made.
+    private const int GRADIENT_LUT_IDLE_FRAMES = 120;
+    // A ceiling only against runaway growth; the LUTs drawn with in the last frame are always kept.
+    private const int MAX_GRADIENT_LUT_ENTRIES = 1024;
     private const int MAX_RETAINED_DASH_SEGMENTS = 4096;
 
     private static readonly ConditionalWeakTable<MewVGContext, GradientLutCache> GradientLutCaches = new();
@@ -599,9 +603,9 @@ internal static class NvgStrokeHelper
     }
 
     /// <summary>
-    /// Per-NanoVG bounded cache of gradient LUT textures. Without a cap, an animated
-    /// gradient (color changing every frame) mints a fresh stop set - and thus a fresh
-    /// 512x1 GL texture - every frame forever.
+    /// Per-NanoVG cache of gradient LUT textures, trimmed at each frame's end. Without trimming, an animated
+    /// gradient (color changing every frame) mints a fresh stop set - and thus a fresh 512x1 GL texture -
+    /// every frame forever.
     /// </summary>
     /// <remarks>
     /// Guarded by <see cref="_syncRoot"/>: unlike <c>MewVGMetalTextCache</c> (owned
@@ -618,6 +622,7 @@ internal static class NvgStrokeHelper
         private readonly Dictionary<GradientLutKey, LinkedListNode<Entry>> _map = new();
         private readonly LinkedList<Entry> _lru = new();
         private readonly Queue<int> _pendingDeletes = new();
+        private long _frame;
 
         // The entry each stop list last resolved to. An evicted node is in no list, which makes a stale entry a miss.
         private readonly ConditionalWeakTable<IReadOnlyList<GradientStop>, LinkedListNode<Entry>> _byStops = new();
@@ -629,8 +634,7 @@ internal static class NvgStrokeHelper
             {
                 if (_byStops.TryGetValue(stops, out var node) && ReferenceEquals(node.List, _lru))
                 {
-                    _lru.Remove(node);
-                    _lru.AddFirst(node);
+                    MarkUsed(node);
                     imageId = node.Value.ImageId;
                     return true;
                 }
@@ -646,8 +650,7 @@ internal static class NvgStrokeHelper
             {
                 if (_map.TryGetValue(key, out var node))
                 {
-                    _lru.Remove(node);
-                    _lru.AddFirst(node);
+                    MarkUsed(node);
                     _byStops.AddOrUpdate(stops, node);
                     imageId = node.Value.ImageId;
                     return true;
@@ -662,17 +665,46 @@ internal static class NvgStrokeHelper
         {
             lock (_syncRoot)
             {
-                var node = new LinkedListNode<Entry>(new Entry(key, imageId));
+                var node = new LinkedListNode<Entry>(new Entry(key, imageId, _frame));
                 _lru.AddFirst(node);
                 _map[key] = node;
                 _byStops.AddOrUpdate(stops, node);
+            }
+        }
 
-                // Evicted textures are NOT deleted here: the frame's buffered draw calls may
-                // still reference them until the owning NanoVG flushes. They queue up and are
-                // released by the context's post-Flush drain (ReleasePendingGradientLutDeletes),
-                // mirroring MewVGTextCache's pending-delete pattern.
-                while (_map.Count > MAX_GRADIENT_LUT_ENTRIES && _lru.Last is LinkedListNode<Entry> last)
+        private void MarkUsed(LinkedListNode<Entry> node)
+        {
+            node.Value = node.Value with { LastUsedFrame = _frame };
+            if (!ReferenceEquals(_lru.First, node))
+            {
+                _lru.Remove(node);
+                _lru.AddFirst(node);
+            }
+        }
+
+        /// <summary>
+        /// Ends a frame: queues for deletion the LUTs idle too long, then the least recently used ones while
+        /// over the ceiling, keeping every LUT the frame just over drew with.
+        /// </summary>
+        /// <remarks>
+        /// Runs at the owning NanoVG's post-Flush drain point, when no buffered draw call still references
+        /// the queued image ids.
+        /// </remarks>
+        public void EndFrame()
+        {
+            lock (_syncRoot)
+            {
+                // The list runs from most to least recently used, so the ones to release are all at its end.
+                while (_lru.Last != null)
                 {
+                    var last = _lru.Last;
+                    long idleFrames = _frame - last.Value.LastUsedFrame;
+                    bool overCeiling = _map.Count > MAX_GRADIENT_LUT_ENTRIES && idleFrames > 0;
+                    if (idleFrames <= GRADIENT_LUT_IDLE_FRAMES && !overCeiling)
+                    {
+                        break;
+                    }
+
                     _lru.RemoveLast();
                     _map.Remove(last.Value.Key);
                     if (last.Value.ImageId != 0)
@@ -680,6 +712,8 @@ internal static class NvgStrokeHelper
                         _pendingDeletes.Enqueue(last.Value.ImageId);
                     }
                 }
+
+                _frame++;
             }
         }
 
@@ -711,18 +745,18 @@ internal static class NvgStrokeHelper
             }
         }
 
-        private readonly record struct Entry(GradientLutKey Key, int ImageId);
+        private readonly record struct Entry(GradientLutKey Key, int ImageId, long LastUsedFrame);
     }
 
     /// <summary>
-    /// Releases gradient LUT textures queued for deletion by LRU eviction. Intended to be
-    /// called from a NanoVG instance's post-Flush drain point, mirroring
-    /// <c>MewVGTextCache.ReleasePendingDeletes</c>.
+    /// Ends the frame of a NanoVG instance's gradient LUT cache and deletes the textures it let go of.
+    /// Called from the instance's post-Flush drain point, mirroring <c>MewVGTextCache.ReleasePendingDeletes</c>.
     /// </summary>
     internal static void ReleasePendingGradientLutDeletes(MewVGContext vg)
     {
         if (GradientLutCaches.TryGetValue(vg, out var cache))
         {
+            cache.EndFrame();
             cache.DrainPendingDeletes(vg);
         }
     }
