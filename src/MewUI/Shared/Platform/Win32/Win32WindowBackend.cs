@@ -637,20 +637,8 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
             if (bottom) return HTBOTTOM;
         }
 
-        // Title bar area.
-        if (pt.y < titleBarPx)
+        if (pt.y < titleBarPx && Window.IsExtendedTitleBarCaption(new Point(pt.x / dpiScale, pt.y / dpiScale)))
         {
-            double dipX = pt.x / dpiScale;
-            double dipY = pt.y / dpiScale;
-            var visualRoot = Window.EffectiveVisualRoot as Controls.UIElement;
-            var hit = visualRoot?.HitTest(new Point(
-                dipX + Window.Padding.Left,
-                dipY + Window.Padding.Top));
-
-            // Interactive control - let it handle the click.
-            if (hit != null && hit != visualRoot && (hit.Focusable || hit is not Controls.Panel))
-                return HTCLIENT;
-
             return HTCAPTION;
         }
 

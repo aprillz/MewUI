@@ -1050,6 +1050,22 @@ public partial class Window : ContentControl, ILayoutRoundingHost
 
     private void OnExtendClientAreaChanged() => _backend?.SetExtendClientAreaToTitleBar(ExtendClientAreaTitleBarHeight);
 
+    /// <summary>
+    /// Whether a client point (in DIPs) lies on blank space of the extended title bar, where a press moves the
+    /// window, rather than on content that takes the press.
+    /// </summary>
+    internal bool IsExtendedTitleBarCaption(Point position)
+    {
+        if (position.Y < 0 || position.Y >= ExtendClientAreaTitleBarHeight)
+        {
+            return false;
+        }
+
+        var visualRoot = EffectiveVisualRoot as UIElement;
+        var hit = visualRoot?.HitTest(new Point(position.X + Padding.Left, position.Y + Padding.Top));
+        return hit == null || hit == visualRoot || (!hit.Focusable && hit is Panel);
+    }
+
     private void OnBorderlessChanged() => _backend?.SetBorderless(Borderless);
 
     /// <summary>
