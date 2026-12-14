@@ -564,8 +564,10 @@ public sealed class SkyScene : Grid
             return;
         }
 
-        var tint = look.Brightness > 0.5 ? Color.FromRgb(255, 255, 255) : LitEnd(look).Lerp(Color.FromRgb(210, 216, 226), 0.35);
-        byte alpha = (byte)(look.Clouds * (look.Brightness > 0.5 ? 120 : 90));
+        // Tint and strength follow brightness smoothly; a switch at one brightness flashes while day turns to night.
+        double brightness = Math.Clamp(look.Brightness, 0, 1);
+        var tint = LitEnd(look).Lerp(Color.FromRgb(210, 216, 226), 0.35).Lerp(Color.FromRgb(255, 255, 255), brightness);
+        byte alpha = (byte)(look.Clouds * (90 + (30 * brightness)));
         for (int index = 0; index < CLOUD_COUNT; index++)
         {
             ref readonly var cloud = ref _clouds[index];
