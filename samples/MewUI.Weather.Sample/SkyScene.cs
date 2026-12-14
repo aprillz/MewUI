@@ -29,7 +29,7 @@ public readonly record struct SkyLook(
         (Condition.PartlyCloudy, true) => new(Color.FromRgb(16, 22, 42), Color.FromRgb(40, 50, 80), 0, 0, 0.6, 0.45, 0, 0.7, 0.15, 0, 0),
         (Condition.Cloudy, false) => new(Color.FromRgb(96, 108, 126), Color.FromRgb(62, 72, 88), 0, 0, 0, 1, 0, 0, 0.45, 0, 0.3),
         (Condition.Cloudy, true) => new(Color.FromRgb(32, 38, 50), Color.FromRgb(18, 22, 30), 0, 0, 0, 0.8, 0, 0, 0.3, 0, 0),
-        (Condition.Rain, false) => new(Color.FromRgb(84, 96, 114), Color.FromRgb(44, 52, 66), 1, 0, 0, 0.8, 0, 0, 0.6, 0, 0.15),
+        (Condition.Rain, false) => new(Color.FromRgb(46, 56, 72), Color.FromRgb(96, 108, 126), 1, 0, 0, 0.8, 0, 0, 0.9, 0, 0.15),
         (Condition.Rain, true) => new(Color.FromRgb(36, 42, 54), Color.FromRgb(18, 22, 30), 1, 0, 0, 0.7, 0, 0, 0.45, 0, 0),
         (Condition.Thunder, false) => new(Color.FromRgb(62, 66, 84), Color.FromRgb(30, 32, 44), 1, 0, 0, 1, 0, 0, 0.5, 1, 0.05),
         (Condition.Thunder, true) => new(Color.FromRgb(26, 28, 40), Color.FromRgb(12, 14, 20), 1, 0, 0, 0.9, 0, 0, 0.4, 1, 0),
@@ -58,11 +58,16 @@ public readonly record struct SkyLook(
 /// The animated sky behind the window: gradient, mountains, clouds and fog, and rain, snow or stars,
 /// with drops on the glass while it rains.
 /// </summary>
-public sealed class SkyScene : FrameworkElement
+/// <remarks>
+/// The sky is three stacked layers so the parts that hold still are cached as bitmaps: the backdrop
+/// (gradient, stars, sun or moon, mountains), the moving weather (clouds, fog, rain, snow, sliding drops)
+/// and the drops resting on the glass. Only the moving layer redraws on every tick.
+/// </remarks>
+public sealed class SkyScene : Grid
 {
     private const double FADE_SECONDS = 0.9;
     private const int STREAK_COUNT = 170;
-    private const int DROP_COUNT = 70;
+    private const int DROP_COUNT = 180;
     private const int FLAKE_COUNT = 150;
     private const int STAR_COUNT = 140;
     private const int CLOUD_COUNT = 7;
@@ -115,11 +120,21 @@ public sealed class SkyScene : FrameworkElement
     private PathGeometry? _midRidge;
     private PathGeometry? _nearRidge;
 
+    private readonly SkyLayer _backdropLayer;
+    private readonly SkyLayer _weatherLayer;
+    private readonly SkyLayer _glassLayer;
+    private bool _flashShown;
+
     public SkyScene()
     {
         IsHitTestVisible = false;
         _look = _from = _to = SkyLook.For(Condition.Rain, false);
         Seed();
+
+        _backdropLayer = new SkyLayer(RenderBackdrop) { CacheMode = new BitmapCache() };
+        _weatherLayer = new SkyLayer(RenderWeather);
+        _glassLayer = new SkyLayer(RenderGlass) { CacheMode = new BitmapCache() };
+        AddRange(_backdropLayer, _weatherLayer, _glassLayer);
     }
 
     protected override void OnVisualRootChanged(Element? oldRoot, Element? newRoot)
@@ -148,7 +163,14 @@ public sealed class SkyScene : FrameworkElement
             _look = _to;
         }
 
-        InvalidateVisual();
+        InvalidateLayers();
+    }
+
+    private void InvalidateLayers()
+    {
+        _backdropLayer.InvalidateVisual();
+        _weatherLayer.InvalidateVisual();
+        _glassLayer.InvalidateVisual();
     }
 
     private void Seed()
@@ -212,7 +234,7 @@ public sealed class SkyScene : FrameworkElement
 
     private GlassDrop NewDrop(double y)
     {
-        double radius = 1.5 + Math.Pow(_random.NextDouble(), 2.2) * 8;
+        double radius = 2 + Math.Pow(_random.NextDouble(), 1.4) * 9;
         return new GlassDrop
         {
             X = _random.NextDouble(),
@@ -258,19 +280,37 @@ public sealed class SkyScene : FrameworkElement
         }
 
         _time += elapsed;
-        if (_fadeElapsed < FADE_SECONDS)
+        bool fading = _fadeElapsed < FADE_SECONDS;
+        if (fading)
         {
             _fadeElapsed = Math.Min(FADE_SECONDS, _fadeElapsed + elapsed);
             double share = _fadeElapsed / FADE_SECONDS;
             _look = _from.Lerp(_to, share * share * (3 - 2 * share));
         }
 
-        Advance(elapsed);
-        InvalidateVisual();
+        bool restingDropAdded = Advance(elapsed);
+        _weatherLayer.InvalidateVisual();
+
+        // Stars twinkle, so a starry backdrop redraws with the weather.
+        if (fading || _look.Stars > 0.01)
+        {
+            _backdropLayer.InvalidateVisual();
+        }
+
+        // The flash is drawn over the glass, so the glass redraws while it fades and once more to clear it.
+        bool flashShown = _flash > 0 && _look.Lightning > 0;
+        if (fading || restingDropAdded || flashShown || _flashShown)
+        {
+            _glassLayer.InvalidateVisual();
+        }
+
+        _flashShown = flashShown;
     }
 
-    private void Advance(double elapsed)
+    /// <summary>Moves everything that falls or drifts, and returns true when a new resting drop appeared on the glass.</summary>
+    private bool Advance(double elapsed)
     {
+        bool restingDropAdded = false;
         double height = Math.Max(1, Bounds.Height);
         for (int index = 0; index < STREAK_COUNT; index++)
         {
@@ -291,6 +331,7 @@ public sealed class SkyScene : FrameworkElement
                 if (drop.Y > 1.05)
                 {
                     drop = NewDrop(-0.02);
+                    restingDropAdded |= drop.SlideSpeed <= 0;
                 }
             }
         }
@@ -326,20 +367,13 @@ public sealed class SkyScene : FrameworkElement
                 _nextFlash = 5 + _random.NextDouble() * 7;
             }
         }
+
+        return restingDropAdded;
     }
 
-    protected override void OnRender(IGraphicsContext context)
+    private void RenderBackdrop(IGraphicsContext context, Rect box)
     {
-        var box = Bounds;
-        if (box.Width <= 0 || box.Height <= 0)
-        {
-            return;
-        }
-
         var look = _look;
-        context.Save();
-        context.IntersectClip(box);
-
         context.FillRectangle(box, new LinearGradientBrush(
             new Point(box.X, box.Y),
             new Point(box.X, box.Bottom),
@@ -348,18 +382,26 @@ public sealed class SkyScene : FrameworkElement
         DrawStars(context, box, look);
         DrawSunAndMoon(context, box, look);
         DrawRidges(context, box, look);
+    }
+
+    private void RenderWeather(IGraphicsContext context, Rect box)
+    {
+        var look = _look;
         DrawClouds(context, box, look);
         DrawFog(context, box, look);
         DrawRain(context, box, look);
         DrawSnow(context, box, look);
-        DrawDrops(context, box, look);
+        DrawDrops(context, box, look, sliding: true);
+    }
 
+    private void RenderGlass(IGraphicsContext context, Rect box)
+    {
+        var look = _look;
+        DrawDrops(context, box, look, sliding: false);
         if (_flash > 0 && look.Lightning > 0)
         {
             context.FillRectangle(box, Color.FromArgb((byte)(Math.Clamp(_flash * look.Lightning, 0, 1) * 150), 220, 228, 255));
         }
-
-        context.Restore();
     }
 
     private void DrawStars(IGraphicsContext context, Rect box, SkyLook look)
@@ -440,6 +482,11 @@ public sealed class SkyScene : FrameworkElement
         context.FillPath(_nearRidge!, Mix(look.Bottom, Color.FromRgb(8, 10, 16), 0.35));
     }
 
+    /// <summary>Returns the brighter end of the sky, which lights clouds and fog so a sky that darkens upward keeps its bright band.</summary>
+    private static Color LitEnd(SkyLook look) => Luma(look.Bottom) > Luma(look.Top) ? look.Bottom : look.Top;
+
+    private static double Luma(Color color) => color.R * 0.299 + color.G * 0.587 + color.B * 0.114;
+
     private static Color Mix(Color from, Color to, double share)
     {
         var mixed = from.Lerp(to, share);
@@ -479,7 +526,7 @@ public sealed class SkyScene : FrameworkElement
             return;
         }
 
-        var tint = look.Brightness > 0.5 ? Color.FromRgb(255, 255, 255) : look.Top.Lerp(Color.FromRgb(210, 216, 226), 0.35);
+        var tint = look.Brightness > 0.5 ? Color.FromRgb(255, 255, 255) : LitEnd(look).Lerp(Color.FromRgb(210, 216, 226), 0.35);
         byte alpha = (byte)(look.Clouds * (look.Brightness > 0.5 ? 120 : 90));
         for (int index = 0; index < CLOUD_COUNT; index++)
         {
@@ -510,7 +557,7 @@ public sealed class SkyScene : FrameworkElement
             return;
         }
 
-        var fog = look.Top.Lerp(Color.FromRgb(225, 230, 238), 0.45);
+        var fog = LitEnd(look).Lerp(Color.FromRgb(225, 230, 238), 0.45);
         double bandTop = box.Y + box.Height * 0.4;
         context.FillRectangle(
             new Rect(box.X, bandTop, box.Width, box.Height * 0.5),
@@ -566,7 +613,7 @@ public sealed class SkyScene : FrameworkElement
         }
     }
 
-    private void DrawDrops(IGraphicsContext context, Rect box, SkyLook look)
+    private void DrawDrops(IGraphicsContext context, Rect box, SkyLook look, bool sliding)
     {
         if (look.Rain <= 0.01)
         {
@@ -577,6 +624,11 @@ public sealed class SkyScene : FrameworkElement
         for (int index = 0; index < DROP_COUNT; index++)
         {
             ref readonly var drop = ref _drops[index];
+            if (drop.SlideSpeed > 0 != sliding)
+            {
+                continue;
+            }
+
             double centerX = box.X + drop.X * box.Width;
             double centerY = box.Y + drop.Y * box.Height;
             double radius = drop.Radius;
@@ -602,6 +654,32 @@ public sealed class SkyScene : FrameworkElement
             context.FillEllipse(
                 new Rect(centerX - radius * 0.45 - highlight / 2, centerY - tall * 0.55 - highlight / 2, highlight, highlight),
                 Color.FromArgb((byte)(strength * 190), 255, 255, 255));
+        }
+    }
+
+    /// <summary>One layer of the sky, clipped to its bounds and drawn by the scene.</summary>
+    private sealed class SkyLayer : FrameworkElement
+    {
+        private readonly Action<IGraphicsContext, Rect> _render;
+
+        public SkyLayer(Action<IGraphicsContext, Rect> render)
+        {
+            _render = render;
+            IsHitTestVisible = false;
+        }
+
+        protected override void OnRender(IGraphicsContext context)
+        {
+            var box = Bounds;
+            if (box.Width <= 0 || box.Height <= 0)
+            {
+                return;
+            }
+
+            context.Save();
+            context.IntersectClip(box);
+            _render(context, box);
+            context.Restore();
         }
     }
 }

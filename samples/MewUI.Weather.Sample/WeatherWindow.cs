@@ -618,7 +618,7 @@ public sealed class WeatherWindow : Window
     {
         // A bright day sky washes out white text, so the glass turns darker there.
         bool bright = _sky.Brightness > 0.5;
-        var fill = bright ? Color.FromArgb(56, 14, 30, 64) : Color.FromArgb(24, 255, 255, 255);
+        var fill = bright ? Color.FromArgb(56, 14, 30, 64) : Color.FromArgb(64, 10, 14, 24);
         var edge = bright ? Color.FromArgb(54, 255, 255, 255) : Color.FromArgb(40, 255, 255, 255);
         foreach (var card in _cards)
         {
