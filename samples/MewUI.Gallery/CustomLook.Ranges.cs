@@ -94,9 +94,14 @@ internal static partial class CustomLook
 
     private static Element BuildSlider(Slider owner, ControlTemplateContext ctx)
     {
+        // The track ends each bar at the thumb's edge. Each reaches on to the thumb's middle, so the two read as
+        // one bar the thumb sits on instead of ending in a round cap on either side of it.
+        const double underThumb = SLIDER_THUMB_SIZE / 2;
         var filled = Bar();
+        filled.Margin = new Thickness(0, 0, -underThumb, 0);
         ctx.Bind(filled, Control.BackgroundProperty, Slider.FillProperty);
         var rest = Bar();
+        rest.Margin = new Thickness(-underThumb, 0, 0, 0);
         ctx.Bind(rest, Control.BackgroundProperty);
 
         var track = new Track
