@@ -129,15 +129,23 @@ public partial class NavigationList : SelectingItemsControl
     }
 
     /// <summary>Name of the style a selectable row wears unless <see cref="ScrollableItemsBase.ItemContainerStyleName"/> names another.</summary>
-    public static readonly string ItemStyleName = RegisterItemStyle("navigation-list-item", static theme => RowsLayout.DefaultListRowHeight(theme));
+    public static readonly string ItemStyleName = RegisterItemStyle("navigation-list-item", static theme => RowsLayout.DefaultListRowHeight(theme), statesCornerRadius: false);
 
     /// <summary>Registers the style of a selectable row with the least height it takes.</summary>
-    internal static string RegisterItemStyle(string name, Func<Theme, double> minHeight)
+    /// <remarks>
+    /// The list's own style leaves the corner radius to the list, which gives its rows the one that fits its border.
+    /// A style another control names for the rows states the radius itself.
+    /// </remarks>
+    internal static string RegisterItemStyle(string name, Func<Theme, double> minHeight, bool statesCornerRadius)
     {
-        FrameworkNamedStyles.Register(name, () => ItemContainer.CreateRowStyle(
-            ItemContainer.HOVER_ACCENT_SHARE,
-            Setter.Create(MinHeightProperty, minHeight),
-            Setter.Create(CornerRadiusProperty, static theme => theme.Metrics.ControlCornerRadius)));
+        FrameworkNamedStyles.Register(name, () => statesCornerRadius
+            ? ItemContainer.CreateRowStyle(
+                ItemContainer.HOVER_ACCENT_SHARE,
+                Setter.Create(MinHeightProperty, minHeight),
+                Setter.Create(CornerRadiusProperty, static theme => theme.Metrics.ControlCornerRadius))
+            : ItemContainer.CreateRowStyle(
+                ItemContainer.HOVER_ACCENT_SHARE,
+                Setter.Create(MinHeightProperty, minHeight)));
         return name;
     }
 

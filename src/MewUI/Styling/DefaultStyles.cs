@@ -346,7 +346,8 @@ public static class DefaultStyles
 
     internal static Style CreateGridViewStyle()
         => CreateControlBasedStyle(typeof(GridView),
-            Setter.Create(GridView.ZebraStripingProperty, t => t.Metrics.ZebraStriping));
+            Setter.Create(GridView.ZebraStripingProperty, t => t.Metrics.ZebraStriping),
+            Setter.Create(GridView.CellPaddingProperty, t => t.Metrics.ItemPadding));
 
     internal static Style CreateNavigationViewStyle() =>
         new(typeof(NavigationView))
@@ -377,6 +378,7 @@ public static class DefaultStyles
                 Setter.Create(Control.CornerRadiusProperty, t => t.Metrics.ControlCornerRadius),
                 Setter.Create(Control.BorderThicknessProperty, t => t.Metrics.ControlBorderThickness),
                 Setter.Create(Control.PaddingProperty, t => t.Metrics.ItemsContainerPadding),
+                Setter.Create(ContextMenu.ItemPaddingProperty, t => t.Metrics.ItemPadding),
             ],
             Triggers = [CreateMaterialTintTrigger(t => t.Palette.ControlBackground)],
         };
@@ -819,6 +821,7 @@ public static class DefaultStyles
                 Setter.Create(Control.BorderBrushProperty, t => t.Palette.ControlBorder),
                 Setter.Create(Control.BorderThicknessProperty, t => t.Metrics.ControlBorderThickness),
                 Setter.Create(Control.CornerRadiusProperty, 0.0),
+                Setter.Create(Control.PaddingProperty, new Thickness(12, 4)),
             ],
             Triggers =
             [
@@ -909,6 +912,7 @@ public static class DefaultStyles
             Setter.Create(Control.BorderThicknessProperty, 0.0),
             Setter.Create(Control.CornerRadiusProperty, 0.0),
             Setter.Create(FrameworkElement.MinHeightProperty, 0.0),
+            Setter.Create(Control.PaddingProperty, new Thickness(12, 6)),
         ];
 
     private static StateTrigger[] CreateButtonGroupButtonTriggers() =>

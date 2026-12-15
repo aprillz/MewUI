@@ -239,7 +239,7 @@ public sealed class SegmentedControlTemplateTests
         {
             Assert.IsTrue(button.Focusable && button.IsTabStop, "a button of the group is not a Tab stop");
             Assert.AreEqual(ButtonGroup.ButtonStyleName, button.StyleName);
-            Assert.AreEqual(group.ItemPadding, button.Padding);
+            Assert.AreEqual(new Thickness(12, 6), button.Padding, "a button takes the padding of the group's button style");
         }
 
         Assert.AreEqual(2, DividersDrawnBy(group), "three buttons need two dividers between them");

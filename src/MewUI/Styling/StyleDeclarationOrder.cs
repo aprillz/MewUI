@@ -40,13 +40,15 @@ internal static class StyleDeclarationOrder
     {
         for (var phase = Phase.DefaultSetters; phase <= Phase.ApplicationTriggers; phase++)
         {
+            // A default style an application style is based on still belongs to the default layer, under the
+            // element's own default style: that one is the more specific, the default of the element's own type or
+            // a style its owner lays over that.
+            VisitChain(applicationStyle, phase, skipped: null, reachedFromDefaultStyle: false, ref visitor);
+
             if (IsDefaultLayer(phase))
             {
                 VisitChain(defaultStyle, phase, applicationChain, reachedFromDefaultStyle: true, ref visitor);
             }
-
-            // A default style an application style is based on still belongs to the default layer.
-            VisitChain(applicationStyle, phase, skipped: null, reachedFromDefaultStyle: false, ref visitor);
         }
     }
 

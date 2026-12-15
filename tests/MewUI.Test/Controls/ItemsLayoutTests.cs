@@ -133,7 +133,7 @@ public sealed class ItemsLayoutTests
         {
             KindSelector = static item => item is "header" ? NavigationItemKind.Header : NavigationItemKind.Item,
             ItemsSource = ItemsView.Create(["header", "entry"]),
-            ItemPadding = default,
+            ItemPadding = Thickness.Zero,
             ItemTemplate = new DelegateTemplate<string>(static _ => new Border { Height = 5 }, static (_, _, _, _) => { }),
         };
         Show(list);
@@ -149,7 +149,7 @@ public sealed class ItemsLayoutTests
         var tree = new TreeView
         {
             BorderThickness = 0,
-            ItemPadding = default,
+            ItemPadding = Thickness.Zero,
             ItemsLayout = new RowsLayout(),
             ItemTemplate = new DelegateTemplate<TreeViewNode>(
                 static _ => new Border(),
@@ -215,7 +215,8 @@ public sealed class ItemsLayoutTests
         Assert.AreEqual(6 * 25, Open(new RowsLayout { ItemHeight = 25 }), 1.01);
         Assert.AreEqual(2 * 40, Open(new WrapLayout { ItemWidth = 60, ItemHeight = 40 }), 1.01);
         var tall = new DelegateTemplate<string>(static _ => new Border { Height = 10 }, static (_, _, _, _) => { });
-        double padding = new ListBox().ItemPadding.VerticalThickness;
+        // A row takes its padding from the default row style.
+        double padding = Show(new ListBox(), 300, 600).ThemeInternal.Metrics.ItemPadding.VerticalThickness;
         Assert.AreEqual(6 * (10 + padding), Open(new RowsLayout(), tall), 1.01);
         Assert.AreEqual(220, Open(new RowsLayout { ItemHeight = 100 }), 12);
     }

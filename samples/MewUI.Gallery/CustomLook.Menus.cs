@@ -21,6 +21,7 @@ internal static partial class CustomLook
                 Corners(PANEL_RADIUS),
                 Foreground(Ink),
                 Padding(new Thickness(4)),
+                Setter.Create(ContextMenu.ItemPaddingProperty, ROW_PADDING),
                 .. PopupFontSetters(),
                 TemplateOf<ContextMenu>(static (_, ctx) => Chrome(ctx, RowHost(ctx, ContextMenu.PART_ITEMS_HOST), bindPadding: false)),
             ]));

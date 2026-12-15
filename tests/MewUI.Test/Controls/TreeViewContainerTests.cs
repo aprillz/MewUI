@@ -66,12 +66,12 @@ public sealed class TreeViewContainerTests
         Assert.AreSame(root.Children[0], childRow.Item);
 
         Assert.AreEqual(rootRow.Bounds.X, childRow.Bounds.X, "every container starts at the row's left edge regardless of depth");
-        Assert.AreEqual(tree.ItemPadding.Left + tree.Indent, rootRow.Padding.Left, "a root row pads past its expander");
-        Assert.AreEqual(tree.ItemPadding.Left + tree.Indent * 2, childRow.Padding.Left, "a child row pads past the indent and its expander");
+        Assert.AreEqual(tree.Indent, ((TreeRowContainer)rootRow).Indentation.Left, "a root row leaves its expander");
+        Assert.AreEqual(tree.Indent * 2, ((TreeRowContainer)childRow).Indentation.Left, "a child row leaves the indent and its expander");
 
         var childContent = (FrameworkElement)childRow.Content!;
-        Assert.AreEqual(childRow.Bounds.X + childRow.Padding.Left, childContent.Bounds.X, 0.5,
-            "the content sits where the content area used to start");
+        Assert.AreEqual(childRow.Bounds.X + tree.Indent * 2 + childRow.Padding.Left, childContent.Bounds.X, 0.5,
+            "the content sits past the indentation and the row's padding");
     }
 
     [TestMethod]

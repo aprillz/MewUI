@@ -8,7 +8,7 @@ namespace Aprillz.MewUI.Controls;
 /// A hierarchical tree view control with expand/collapse functionality.
 /// </summary>
 [TemplatePart(PART_ITEMS_HOST, typeof(Border), IsRequired = true)]
-public partial class TreeView : Control, ISubtreeInvalidationHost, IFocusIntoViewHost, IVirtualizedTabNavigationHost, ISelector, IMultiSelector
+public partial class TreeView : Control, IItemStyleSource, ISubtreeInvalidationHost, IFocusIntoViewHost, IVirtualizedTabNavigationHost, ISelector, IMultiSelector
 {
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<TreeView>(DefaultStyles.CreateTreeViewStyle);
@@ -421,12 +421,12 @@ public partial class TreeView : Control, ISubtreeInvalidationHost, IFocusIntoVie
     /// <summary>
     /// Gets or sets the padding around each node's text.
     /// </summary>
-    public static readonly MewProperty<Thickness> ItemPaddingProperty =
-        MewProperty<Thickness>.Register<TreeView>(nameof(ItemPadding), default, MewPropertyOptions.AffectsLayout,
+    public static readonly MewProperty<Thickness?> ItemPaddingProperty =
+        MewProperty<Thickness?>.Register<TreeView>(nameof(ItemPadding), null, MewPropertyOptions.AffectsLayout,
             static (self, _, _) => self.OnItemPaddingChanged());
 
-    /// <summary>Gets or sets the padding around each node's text.</summary>
-    public Thickness ItemPadding
+    /// <summary>Gets or sets the padding around each node's text, or null to leave each row the padding of its own style.</summary>
+    public Thickness? ItemPadding
     {
         get => GetValue(ItemPaddingProperty);
         set => SetValue(ItemPaddingProperty, value);
@@ -434,9 +434,9 @@ public partial class TreeView : Control, ISubtreeInvalidationHost, IFocusIntoVie
 
     private void OnItemPaddingChanged()
     {
-        // The constructor sets the theme's padding before there is a presenter.
         if (_presenter != null)
         {
+            InvalidateItemStyles();
             RefreshRowContainerConfiguration();
         }
 
@@ -504,15 +504,7 @@ public partial class TreeView : Control, ISubtreeInvalidationHost, IFocusIntoVie
     /// </remarks>
     protected virtual void PrepareContainerForItem(TreeRowContainer container, object? item, int index)
     {
-        if (ItemContainerStyleName == null)
-        {
-            container.CornerRadius = _presenter.ItemRadius;
-        }
-
-        // The row draws the indent and the expander, so its content is pushed past them.
-        var padding = ItemPadding;
-        double indent = _itemsSource.GetDepth(index) * Indent + Indent;
-        container.Padding = new Thickness(padding.Left + indent, padding.Top, padding.Right, padding.Bottom);
+        container.StyleSource = this;
         container.SetIsHovered(index == _hoverVisibleIndex);
 
         container.Indent = Indent;
@@ -707,8 +699,6 @@ public partial class TreeView : Control, ISubtreeInvalidationHost, IFocusIntoVie
     /// </summary>
     public TreeView()
     {
-        ItemPadding = Theme.Metrics.ItemPadding;
-
         _itemsSource.Changed += OnItemsChanged;
         _itemsSource.SelectionChanged += OnItemsSelectionChanged;
 
@@ -851,11 +841,6 @@ public partial class TreeView : Control, ISubtreeInvalidationHost, IFocusIntoVie
     protected override void OnThemeChanged(Theme oldTheme, Theme newTheme)
     {
         base.OnThemeChanged(oldTheme, newTheme);
-
-        if (ItemPadding == oldTheme.Metrics.ItemPadding)
-        {
-            ItemPadding = newTheme.Metrics.ItemPadding;
-        }
 
         InvalidateItemBindings();
     }
@@ -1028,7 +1013,7 @@ public partial class TreeView : Control, ISubtreeInvalidationHost, IFocusIntoVie
             int count = _itemsSource.Count;
             int sampleCount = Math.Clamp(count, 32, 256);
 
-            double padW = ItemPadding.HorizontalThickness;
+            double padW = MeasuredItemPadding.HorizontalThickness;
 
             // Sample across the whole flattened list (not just the first N items) to avoid
             // under-estimating horizontal extent when wide items appear later in the tree.
@@ -1146,7 +1131,46 @@ public partial class TreeView : Control, ISubtreeInvalidationHost, IFocusIntoVie
 
         _scrollViewer.CornerRadius = clipRadius;
         _presenter.ItemRadius = clipRadius;
+        InvalidateItemStyles();
         RefreshRowContainerConfiguration();
+    }
+
+    private readonly ItemStyleCache _itemStyles = new();
+
+    // A row whose style the application named keeps its own corner.
+    Style? IItemStyleSource.GetItemDefaultStyle(ItemContainer container, bool overridden)
+        => _itemStyles.Get(container.GetType(), overridden, ItemPadding, ItemContainerStyleName == null ? _presenter.ItemRadius : null);
+
+    /// <summary>
+    /// The padding of a row, for measuring a node's text without its row: the tree's own, else that of a realized
+    /// row, else the theme's, which is what the default row style gives.
+    /// </summary>
+    private Thickness MeasuredItemPadding
+    {
+        get
+        {
+            if (ItemPadding is Thickness padding)
+            {
+                return padding;
+            }
+
+            Thickness? realized = null;
+            _presenter.VisitRealized((int _, FrameworkElement element) => realized ??= (element as ItemContainer)?.Padding);
+            return realized ?? Theme.Metrics.ItemPadding;
+        }
+    }
+
+    /// <summary>Drops the row styles after the row radius changed, and restyles the realized rows.</summary>
+    private void InvalidateItemStyles()
+    {
+        _itemStyles.Clear();
+        _presenter.VisitRealized((int _, FrameworkElement element) =>
+        {
+            if (element is ItemContainer container && ReferenceEquals(container.StyleSource, this))
+            {
+                container.ResolveAndApplyStyle();
+            }
+        });
     }
 
     protected override void OnMewPropertyChanged(MewProperty property)
@@ -1732,6 +1756,15 @@ public sealed class TreeViewExpansionEventArgs
 /// </summary>
 public partial class TreeRowContainer : ItemContainer
 {
+    private static readonly MewPropertyKey<Thickness> IndentationPropertyKey =
+        MewProperty<Thickness>.RegisterReadOnly<TreeRowContainer>(nameof(Indentation), default, MewPropertyOptions.AffectsLayout);
+
+    /// <summary>
+    /// The space before the content of the row: the indent of its node and the expander column. The row leaves it
+    /// before its content; a template of the row leaves it where it binds it, the margin of its content for one.
+    /// </summary>
+    public static readonly MewProperty<Thickness> IndentationProperty = IndentationPropertyKey.Property;
+
     private double _indent;
     private int _depth;
     private bool _hasChildren;
@@ -1740,15 +1773,43 @@ public partial class TreeRowContainer : ItemContainer
     internal double Indent
     {
         get => _indent;
-        set => SetGlyphValue(ref _indent, value);
+        set
+        {
+            SetGlyphValue(ref _indent, value);
+            UpdateIndentation();
+        }
     }
 
     /// <summary>Gets the depth of the node in the tree; 0 for a root node.</summary>
     public int Depth
     {
         get => _depth;
-        internal set => SetGlyphValue(ref _depth, value);
+        internal set
+        {
+            SetGlyphValue(ref _depth, value);
+            UpdateIndentation();
+        }
     }
+
+    /// <summary>Gets the space before the content of the row: the indent of its node and the expander column.</summary>
+    public Thickness Indentation => GetValue(IndentationProperty);
+
+    private void UpdateIndentation() => SetValue(IndentationPropertyKey, new Thickness((_depth + 1) * _indent, 0, 0, 0));
+
+    // A template leaves the indentation where it binds it; without one the row leaves it before its padding.
+    protected override Size MeasureContent(Size availableSize)
+    {
+        if (IsTemplateApplied)
+        {
+            return base.MeasureContent(availableSize);
+        }
+
+        var indentation = Indentation;
+        return base.MeasureContent(availableSize.Deflate(indentation)).Inflate(indentation);
+    }
+
+    protected override void ArrangeContent(Rect bounds)
+        => base.ArrangeContent(IsTemplateApplied ? bounds : bounds.Deflate(Indentation));
 
     /// <summary>Gets whether the node has children, which shows the expander.</summary>
     public bool HasChildren

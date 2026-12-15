@@ -32,6 +32,8 @@ internal static partial class CustomLook
     private const double PILL_RADIUS = FIELD_HEIGHT / 2;
     private const double PANEL_RADIUS = 12;
     private const double ROW_RADIUS = 8;
+    // The padding of the framework's own rows; the styles here replace that look, so they state it.
+    private static readonly Thickness ROW_PADDING = new(8, 2, 8, 2);
 
     private const string FACE_WHOLE = "look-face";
     private const string FACE_LEFT = "look-face-left";

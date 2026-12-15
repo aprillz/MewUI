@@ -93,7 +93,6 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
             value => CommitTargetValue(SelectedIndexProperty, value),
             value => CommitTargetValue(SelectedItemProperty, value));
 
-        CellPadding = Theme.Metrics.ItemPadding;
 
         // Rows sit inside the list inset; the header spans the full width and starts its columns where the rows do.
         ScrollHost.Padding = Theme.Metrics.ItemsContainerPadding;

@@ -218,10 +218,6 @@ public sealed partial class ContextMenu : Control, ICommandSource, IVisualTreeHo
         {
             ItemPadding = itemPadding;
         }
-        else
-        {
-            ItemPadding = Theme.Metrics.ItemPadding;
-        }
         _vBar = new ScrollBar { Orientation = Orientation.Vertical, IsVisible = false, Parent = this };
         _vBar.ValueChanged += v =>
         {
@@ -956,11 +952,6 @@ public sealed partial class ContextMenu : Control, ICommandSource, IVisualTreeHo
     {
         base.OnThemeChanged(oldTheme, newTheme);
         _textLayouts.Invalidate();
-
-        if (ItemPadding == oldTheme.Metrics.ItemPadding)
-        {
-            ItemPadding = newTheme.Metrics.ItemPadding;
-        }
 
         if (oldTheme.Metrics.CommandIconSize != newTheme.Metrics.CommandIconSize &&
             FindVisualRoot() is Window)

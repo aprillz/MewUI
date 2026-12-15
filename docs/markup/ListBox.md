@@ -40,7 +40,7 @@ Receiver: `ItemsControl` and derived types (`where T : ItemsControl`).
 | Method | Sets | Summary |
 |---|---|---|
 | `ClearContainer(PrepareContainerHandler<ItemContainer, T> clear)` |  | Releases what PrepareContainer attached outside the template context, before the container takes another item. |
-| `ItemPadding(Thickness value)` | `ItemPadding` | Sets the padding for each item. |
+| `ItemPadding(Thickness? value)` | `ItemPadding` | Sets the padding for each item, or null to leave each item the padding of its own style. |
 | `ItemTemplate(Func<TemplateContext, FrameworkElement> build, Action<FrameworkElement, TItem, int, TemplateContext> bind, Action<FrameworkElement, TItem, int, TemplateContext> unbind = null)` |  | Sets the item template using delegate-based templating. |
 | `ItemTemplate(Func<TemplateContext, TElement> build, Action<TElement, TItem, int, TemplateContext> bind, Action<TElement, TItem, int, TemplateContext> unbind = null)` |  | Sets the item template; the bind callback receives the root the build callback returned. |
 | `ItemTemplate(Func<TemplateContext, TElement> build, Action<TElement, TItem> bind)` |  | Sets the item template from a root element and a bind callback that needs only the item. |

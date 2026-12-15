@@ -9,7 +9,7 @@ namespace Aprillz.MewUI.Controls;
 /// </summary>
 /// <remarks>
 /// A button the template builds without a style name takes <see cref="ButtonStyleName"/> or
-/// <see cref="ToggleButtonStyleName"/>, and <see cref="ItemsControl.ItemPadding"/> as its padding.
+/// <see cref="ToggleButtonStyleName"/>, and <see cref="ItemsControl.ItemPadding"/> as its padding when that is set.
 /// Each button is its own Tab stop. The items sit in <see cref="SegmentedItem"/> containers, which draw the dividers.
 /// </remarks>
 public sealed partial class ButtonGroup : ItemsControl
@@ -36,11 +36,14 @@ public sealed partial class ButtonGroup : ItemsControl
 
     public ButtonGroup()
     {
-        ItemPadding = new Thickness(12, 6);
         ApplyScrollModes(_presenter);
     }
 
     private protected override ItemsLayout DefaultItemsLayout => _contentWidthRow;
+
+    // The button carries the padding, so the segment around it takes none.
+    private protected override Thickness? ItemPaddingFor(ItemContainer container)
+        => container is SegmentedItem ? Thickness.Zero : base.ItemPaddingFor(container);
 
     private protected override void ApplyScrollModes(IItemsPresenter presenter)
     {
@@ -66,12 +69,18 @@ public sealed partial class ButtonGroup : ItemsControl
         if (container.Content is Button button)
         {
             button.StyleName ??= ButtonStyleName;
-            button.Padding = ItemPadding;
+            if (ItemPadding is Thickness padding)
+            {
+                button.Padding = padding;
+            }
         }
         else if (container.Content is ToggleButton toggle)
         {
             toggle.StyleName ??= ToggleButtonStyleName;
-            toggle.Padding = ItemPadding;
+            if (ItemPadding is Thickness padding)
+            {
+                toggle.Padding = padding;
+            }
         }
     }
 

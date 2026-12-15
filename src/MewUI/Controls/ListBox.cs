@@ -132,7 +132,7 @@ public partial class ListBox : SelectingItemsControl, IVirtualizedTabNavigationH
                 int visibleEstimate = itemHeightEstimate <= 0 ? count : (int)Math.Ceiling(viewportEstimate / itemHeightEstimate) + 1;
                 int sampleCount = Math.Clamp(visibleEstimate, 32, 256);
                 sampleCount = Math.Min(sampleCount, count);
-                double itemPadW = ItemPadding.HorizontalThickness;
+                double itemPadW = MeasuredItemPadding.HorizontalThickness;
 
                 for (int i = 0; i < sampleCount; i++)
                 {
@@ -162,7 +162,7 @@ public partial class ListBox : SelectingItemsControl, IVirtualizedTabNavigationH
             }
             else
             {
-                double itemPadW = ItemPadding.HorizontalThickness;
+                double itemPadW = MeasuredItemPadding.HorizontalThickness;
                 for (int i = 0; i < count; i++)
                 {
                     var item = ItemsSource.GetText(i);

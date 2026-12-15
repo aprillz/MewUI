@@ -21,10 +21,31 @@ public partial class ItemContainer : ContentControl, ICommandArgumentSource
     // being read: trimming drops the initializer of a field nothing reads.
     static ItemContainer() { }
 
-    // The wrapper must be layout-transparent: a style without setters blocks the Control base style,
-    // whose themed border thickness would otherwise inset the content by a pixel on every side.
+    private IItemStyleSource? _styleSource;
+
+    /// <summary>The control whose settings for its items lie under the style of this container.</summary>
+    internal IItemStyleSource? StyleSource
+    {
+        get => _styleSource;
+        set
+        {
+            if (!ReferenceEquals(_styleSource, value))
+            {
+                _styleSource = value;
+                ResolveAndApplyStyle();
+            }
+        }
+    }
+
+    private protected override Style? ResolveDefaultStyle(bool overridden)
+        => _styleSource?.GetItemDefaultStyle(this, overridden) ?? base.ResolveDefaultStyle(overridden);
+
+    // The style stands in for the Control base style, whose themed border thickness would otherwise inset the
+    // content by a pixel on every side. The padding is the item's own: a control gives its items one only when
+    // its ItemPadding is set.
     private static readonly bool _defaultStyleRegistered =
-        DefaultStyles.Register<ItemContainer>(static () => CreateRowStyle(HOVER_ACCENT_SHARE));
+        DefaultStyles.Register<ItemContainer>(static () => CreateRowStyle(HOVER_ACCENT_SHARE,
+            Setter.Create(PaddingProperty, theme => theme.Metrics.ItemPadding)));
 
     internal const double HOVER_ACCENT_SHARE = 0.15;
 

@@ -163,7 +163,7 @@ The callback receives `(container, item, index, context)` and runs after the tem
 | Control | Container | Without a hook |
 |---|---|---|
 | `ListBox`, `ItemsControl`, `NavigationList` | `ItemContainer` around the template root | The same container. It also paints the item's selection and hover, so it is always there |
-| `TreeView` | `ItemContainer` covering the whole row, indent and expander included, with the content padded past them | The same container |
+| `TreeView` | `TreeRowContainer` covering the whole row, indent and expander included, with the content past its `Indentation` | The same container |
 | `GridView` | `GridViewRow`, the row element the grid always has | Unchanged |
 | `ComboBox` | `ItemContainer` of the drop-down list | The same container |
 
@@ -229,7 +229,9 @@ new ListBox()
 
 Without `ItemsLayout` a control uses its own layout: rows of the theme's height, except for a `NavigationList`, whose rows are as tall as their content and realized all at once. `TreeView` and `GridView` take a `RowsLayout` only. A `ComboBox` passes its `ItemsLayout` to the drop-down list and opens it as tall as the layout, up to `MaxDropDownHeight`.
 
-`ItemPadding` becomes the `Padding` of each container. `ItemContainerStyleName` names the style the containers take.
+Each container takes its `Padding` from its own style: the theme's `ItemPadding` metric in the default style of `ItemContainer`. `ItemPadding`, null by default, gives the containers a padding of the control's when set; a style the containers take still wins over it. `ItemContainerStyleName` names the style the containers take.
+
+A `TreeRowContainer` keeps the indent of its node and the expander column apart from its padding, in its read-only `Indentation`. The row leaves that space before its content; a template of the row binds `TreeRowContainer.IndentationProperty` where the content starts, such as to the `Margin` of its content, and keeps the whole row for its background.
 
 ## Control Usage
 
