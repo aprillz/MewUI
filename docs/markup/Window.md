@@ -16,7 +16,7 @@ Receiver: `Window` and derived types (`where T : Window`).
 | `CanMaximize(bool value = true)` | `CanMaximize` | Sets whether the maximize button is enabled; the default is true. |
 | `CanMinimize(bool value = true)` | `CanMinimize` | Sets whether the minimize button is enabled; the default is true. |
 | `CreateBusyIndicator(string message = null, bool cancellable = false)` |  | Creates and shows a busy indicator overlay. Dispose the returned IBusyIndicator to dismiss. While active, window content is disabled and closing is prevented. |
-| `ExtendClientAreaTitleBarHeight(double value)` | `ExtendClientAreaTitleBarHeight` | Sets the height in DIPs of the custom title bar area; a value above 0 extends the client area into the title bar while keeping the native frame, and 0 restores the default title bar. |
+| `ExtendClientAreaTitleBarHeight(double value)` | `ExtendClientAreaTitleBarHeight` | Sets the height in DIPs of the custom title bar area; a value above 0 extends the client area into the title bar, and 0 restores the default title bar. Whether the native frame and chrome buttons remain is reported by ChromeCapabilities. |
 | `FitContentHeight(double fixedWidth, double maxHeight = 1000)` |  | Sets the window to fit content height. |
 | `FitContentSize(double maxWidth = 1000, double maxHeight = 1000)` |  | Sets the window to fit content size. |
 | `FitContentWidth(double fixedHeight, double maxWidth = 1000)` |  | Sets the window to fit content width. |
