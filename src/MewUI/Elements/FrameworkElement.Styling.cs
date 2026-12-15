@@ -125,7 +125,9 @@ public abstract partial class FrameworkElement
         }
 
         flags |= VisualStateFlags.Enabled;
-        if (IsMouseOver || IsMouseCaptured)
+        // A drag keeps the element that holds the mouse hot wherever the pointer goes, and with it the elements
+        // it is part of: a templated slider stays hot while its thumb is dragged off it.
+        if (IsMouseOver || IsMouseCaptured || HoldsMouseCaptureWithin())
         {
             flags |= VisualStateFlags.Hot;
         }
