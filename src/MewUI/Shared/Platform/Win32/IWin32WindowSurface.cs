@@ -14,6 +14,13 @@ public interface IWin32WindowSurface : IWindowSurface
     /// rendering and alpha-preserving presentation when this is <see langword="true"/>.
     /// </summary>
     bool TransparentComposition => false;
+
+    /// <summary>
+    /// Gets the height in device pixels of the strip at the top of the client area that the system
+    /// composes with the window frame using the alpha of each pixel. A backend whose buffer leaves
+    /// alpha undefined presents this strip opaque.
+    /// </summary>
+    int FrameCompositedTopPixels => 0;
 }
 
 /// <summary>

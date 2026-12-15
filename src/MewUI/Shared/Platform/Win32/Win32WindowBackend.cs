@@ -513,11 +513,14 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
     }
 
     private double _extendTitleBarHeight;
+    // Rows at the top of the client area the frame is extended over without a material behind them.
+    private int _frameCompositedTopPx;
 
     public void SetExtendClientAreaToTitleBar(double titleBarHeight)
     {
         bool chromeChanged = (_extendTitleBarHeight > 0) != (titleBarHeight > 0);
         _extendTitleBarHeight = titleBarHeight;
+        _frameCompositedTopPx = 0;
         if (Handle == 0) return;
 
         if (chromeChanged && _requestedMaterial != Controls.SystemMaterial.None)
@@ -541,6 +544,7 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
             int extendPx = IsWindows11OrLater ? topPx : 1;
             var margins = new Dwmapi.MARGINS { cyTopHeight = extendPx };
             Native.Dwmapi.DwmExtendFrameIntoClientArea(Handle, ref margins);
+            _frameCompositedTopPx = extendPx;
         }
         else
         {
@@ -1987,14 +1991,18 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
             && ResolveTransparencyMode() == Win32TransparencyMode.Surface;
         var monitor = User32.MonitorFromWindow(Handle, MonitorDefaultToNearest);
 
-        if (_cachedHdcSurface?.Matches(hdc, monitor, pixelWidth, pixelHeight, dpiScale, transparent) != true)
+        // A window presented with its own alpha has nothing to force opaque.
+        int frameCompositedTopPx = transparent ? 0 : _frameCompositedTopPx;
+
+        if (_cachedHdcSurface?.Matches(hdc, monitor, pixelWidth, pixelHeight, dpiScale, transparent, frameCompositedTopPx) != true)
         {
-            _cachedHdcSurface = new Win32HdcSurface(Handle, hdc, monitor, pixelWidth, pixelHeight, dpiScale, TransparentComposition: transparent);
+            _cachedHdcSurface = new Win32HdcSurface(Handle, hdc, monitor, pixelWidth, pixelHeight, dpiScale, transparent, frameCompositedTopPx);
         }
         return _cachedHdcSurface;
     }
 
-    private sealed record Win32HdcSurface(nint Hwnd, nint Hdc, nint Monitor, int PixelWidth, int PixelHeight, double DpiScale, bool TransparentComposition)
+    private sealed record Win32HdcSurface(
+        nint Hwnd, nint Hdc, nint Monitor, int PixelWidth, int PixelHeight, double DpiScale, bool TransparentComposition, int FrameCompositedTopPixels)
         : IWin32HdcWindowSurface
     {
         public override string ToString() => nameof(Win32HdcSurface);
@@ -2007,9 +2015,10 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
         public PlatformDisplayIdentity DisplayIdentity =>
             Monitor == 0 ? default : new PlatformDisplayIdentity((ulong)Monitor, 0, Monitor);
 
-        public bool Matches(nint hdc, nint monitor, int pixelWidth, int pixelHeight, double dpiScale, bool transparentComposition) =>
+        public bool Matches(
+            nint hdc, nint monitor, int pixelWidth, int pixelHeight, double dpiScale, bool transparentComposition, int frameCompositedTopPixels) =>
             Hdc == hdc && Monitor == monitor && PixelWidth == pixelWidth && PixelHeight == pixelHeight && DpiScale == dpiScale
-            && TransparentComposition == transparentComposition;
+            && TransparentComposition == transparentComposition && FrameCompositedTopPixels == frameCompositedTopPixels;
     }
 
     private void EnsureLayeredStyleIfNeeded()
