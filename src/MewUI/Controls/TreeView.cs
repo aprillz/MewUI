@@ -711,6 +711,8 @@ public partial class TreeView : Control, IItemStyleSource, ISubtreeInvalidationH
             VerticalScroll = ScrollMode.Auto,
             BorderThickness = 0,
             Background = default,
+            // The scroller clips its content square: the tree rounds the rows to its own frame.
+            CornerRadius = 0,
             Content = (UIElement)_presenter,
         };
         _scrollViewer.SetBinding(ScrollViewer.HorizontalScrollProperty, this, HorizontalScrollProperty);
@@ -1103,13 +1105,22 @@ public partial class TreeView : Control, IItemStyleSource, ISubtreeInvalidationH
             return;
         }
 
-        var bounds = GetSnappedBorderBounds(Bounds);
-        double radius = CornerRadius;
-
-        var bg = GetValue(BackgroundProperty);
-        var borderColor = GetValue(BorderBrushProperty);
-        DrawBackgroundAndBorder(context, bounds, bg, borderColor, BorderThickness, radius);
+        DrawFrameBackground(context);
     }
+
+    // The stroke goes over the rows: it covers the edge they are clipped at.
+    protected override void OnRenderOverlay(IGraphicsContext context)
+    {
+        if (!IsTemplateApplied)
+        {
+            DrawFrameStroke(context);
+        }
+    }
+
+    // The scroller clips its content square: the tree rounds the rows to its own frame, and under a template the
+    // host does when it clips.
+    protected override ChildClip? GetChildClip(UIElement child)
+        => !IsTemplateApplied && ReferenceEquals(child, _scrollViewer) ? GetFrameChildClip() : null;
 
     /// <summary>Re-derives the row corner radius from the control's own radius, before the rows bind.</summary>
     private void UpdateItemCornerRadius()
@@ -1124,12 +1135,11 @@ public partial class TreeView : Control, IItemStyleSource, ISubtreeInvalidationH
         }
 
         var clipRadius = Math.Max(0, LayoutRounding.RoundToPixel(radius, dpiScale) - borderInset);
-        if (clipRadius == _presenter.ItemRadius && clipRadius == _scrollViewer.CornerRadius)
+        if (clipRadius == _presenter.ItemRadius)
         {
             return;
         }
 
-        _scrollViewer.CornerRadius = clipRadius;
         _presenter.ItemRadius = clipRadius;
         InvalidateItemStyles();
         RefreshRowContainerConfiguration();

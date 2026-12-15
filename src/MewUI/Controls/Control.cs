@@ -881,6 +881,78 @@ public abstract partial class Control : TextElement
         }
     }
 
+    /// <summary>
+    /// Fills the background of a frame whose stroke goes over its children: to the stroke's centre line, where
+    /// <see cref="GetFrameChildClip"/> stops the children too.
+    /// </summary>
+    private protected void DrawFrameBackground(IGraphicsContext context)
+    {
+        var background = Background;
+        if (background.A == 0)
+        {
+            return;
+        }
+
+        var metrics = GetBorderRenderMetrics(GetSnappedBorderBounds(Bounds), BorderThickness, CornerRadius);
+        GetFrameInterior(in metrics, out var rect, out double radius);
+        if (rect.Width <= 0 || rect.Height <= 0)
+        {
+            return;
+        }
+
+        if (radius > 0)
+        {
+            context.FillRoundedRectangle(rect, radius, radius, background);
+        }
+        else
+        {
+            context.FillRectangle(rect, background);
+        }
+    }
+
+    /// <summary>
+    /// Draws the stroke of a frame over its children, the way <see cref="Border"/> draws its own: the stroke
+    /// covers the edge the children were clipped at, which a clip region leaves jagged.
+    /// </summary>
+    private protected void DrawFrameStroke(IGraphicsContext context)
+    {
+        var borderBrush = BorderBrush;
+        var metrics = GetBorderRenderMetrics(GetSnappedBorderBounds(Bounds), BorderThickness, CornerRadius);
+        double thickness = metrics.UniformThickness;
+        if (thickness <= 0 || borderBrush.A == 0)
+        {
+            return;
+        }
+
+        double radius = metrics.UniformRadius;
+        if (radius > 0)
+        {
+            context.DrawRoundedRectangle(metrics.Bounds, radius, radius, borderBrush, thickness, strokeInset: true);
+        }
+        else
+        {
+            context.DrawRectangle(metrics.Bounds, borderBrush, thickness, strokeInset: true);
+        }
+    }
+
+    /// <summary>The clip of the children of a frame that draws its stroke over them.</summary>
+    private protected ChildClip GetFrameChildClip()
+    {
+        var metrics = GetBorderRenderMetrics(GetSnappedBorderBounds(Bounds), BorderThickness, CornerRadius);
+        GetFrameInterior(in metrics, out var rect, out double radius);
+        return ChildClip.Rounded(rect, Math.Min(radius, Math.Max(0, Math.Min(rect.Width, rect.Height) / 2)));
+    }
+
+    // A visible stroke shares its centre line with the background and the children; without one they reach
+    // the inner contour, which is the outer contour when there is no thickness either.
+    private void GetFrameInterior(in BorderRenderMetrics metrics, out Rect rect, out double radius)
+    {
+        double thickness = metrics.UniformThickness;
+        double inset = thickness > 0 && BorderBrush.A > 0 ? thickness / 2 : thickness;
+        rect = metrics.Bounds.Inflate(-inset, -inset);
+        radius = Math.Max(0, metrics.UniformRadius - inset);
+    }
+
     private void DrawBackgroundAndBorderComplex(
         IGraphicsContext context,
         in BorderRenderMetrics metrics,

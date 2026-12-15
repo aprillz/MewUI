@@ -247,7 +247,7 @@ public sealed class ItemsPanelTests
         list.ScrollIntoView(1);
         list.CornerRadius = 20;
         window.PerformLayout();
-        Assert.IsGreaterThan(10, list.ScrollHost.CornerRadius, "CornerRadius");
+        Assert.IsGreaterThan(10, list.GetRealizedContainers().First().CornerRadius, "CornerRadius");
     }
 
     [TestMethod]

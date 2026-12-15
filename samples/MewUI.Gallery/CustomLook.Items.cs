@@ -201,10 +201,12 @@ internal static partial class CustomLook
         MinHeight(FIELD_HEIGHT),
     ];
 
-    // The host is the frame itself: the items take the control's padding on their own.
+    // The host is the frame itself: the items take the control's padding on their own, and the frame clips
+    // the end segments to its corners.
     private static Element BuildStrip(ControlTemplateContext ctx)
     {
         var frame = Host(ctx, ItemsControl.PART_ITEMS_HOST);
+        frame.ClipToBounds = true;
         ctx.BindChrome(frame);
         return frame;
     }
@@ -219,8 +221,11 @@ internal static partial class CustomLook
 
     private static Element BuildList(ControlTemplateContext ctx, string hostPart)
     {
-        // The list insets its items by its padding inside the host, so the chrome takes none.
-        return Chrome(ctx, RowHost(ctx, hostPart), bindPadding: false);
+        // The list insets its items by its padding inside the host, so the chrome takes none. The host clips
+        // the rows to its corner.
+        var host = RowHost(ctx, hostPart);
+        host.ClipToBounds = true;
+        return Chrome(ctx, host, bindPadding: false);
     }
 
     private static Border RowHost(ControlTemplateContext ctx, string hostPart)
