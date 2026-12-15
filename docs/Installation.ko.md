@@ -9,7 +9,7 @@
 MewUI는 **메타패키지**(편의 번들)와 **개별 패키지**(세분화된 조합)로 구성된다.
 
 ```
-Aprillz.MewUI                  ← 올인원 메타패키지 (모든 플랫폼 + 모든 백엔드)
+Aprillz.MewUI                  ← 올인원 메타패키지 (데스크톱 플랫폼 + 해당 백엔드)
 ├─ Aprillz.MewUI.Core          ← 코어 (컨트롤, 레이아웃, 마크업, 바인딩)
 ├─ Aprillz.MewUI.Platform.*    ← 플랫폼 호스트
 │   ├─ .Platform.Win32
@@ -32,6 +32,14 @@ Aprillz.MewUI                  ← 올인원 메타패키지 (모든 플랫폼 +
 - `Aprillz.MewUI.Platform.Browser` - 브라우저 플랫폼 호스트 (WebAssembly, net10.0 전용)
 - `Aprillz.MewUI.Backend.MewVG.Browser` - 브라우저 호스트용 WebGL 2 렌더링 백엔드
 - `Aprillz.MewUI.Templates` - 데스크톱 앱과 브라우저 앱용 `dotnet new` 템플릿 (2.4절)
+- `Aprillz.MewUI.Platform.Framebuffer` - Linux 프레임버퍼 플랫폼 호스트 (DRM/KMS 또는 fbdev, libinput). `Aprillz.MewUI.Framebuffer` 메타패키지만 포함한다
+- `Aprillz.MewUI.Backend.MewVG.Framebuffer` - 프레임버퍼 호스트용 MewVG 렌더링 백엔드 (EGL 위의 OpenGL ES)
+- `Aprillz.MewUI.Markdown` - 네이티브 Markdown 뷰어
+- `Aprillz.MewUI.Markdown.Math` - Markdown 컨트롤용 LaTeX 수식
+- `Aprillz.MewUI.MewvalonEdit` - AvalonEdit API를 따르는 코드 편집기
+- `Aprillz.MewUI.Terminal` - 터미널 에뮬레이터 컨트롤
+- `Aprillz.MewUI.Geometry` - 기하 연산 (경계, 히트 테스트, 선 확장, 패스 불리언 연산)
+- `Aprillz.MewUI.Headless` - 단위·통합 테스트용 화면 없는 창 호스트 ([헤드리스 테스트](Headless.ko.md))
 
 ---
 
@@ -46,7 +54,8 @@ Aprillz.MewUI                  ← 올인원 메타패키지 (모든 플랫폼 +
 | **Windows** | `Aprillz.MewUI.Windows` | Core + Win32 + Direct2D + GDI + MewVG |
 | **Linux** | `Aprillz.MewUI.Linux` | Core + X11 + MewVG |
 | **macOS** | `Aprillz.MewUI.MacOS` | Core + MacOS + MewVG |
-| **크로스플랫폼** | `Aprillz.MewUI` | 전 플랫폼 + 전 백엔드 |
+| **Linux 프레임버퍼** | `Aprillz.MewUI.Framebuffer` | Core + Framebuffer + MewVG (EGL) |
+| **크로스플랫폼** | `Aprillz.MewUI` | Windows, Linux/X11, macOS 플랫폼 + 해당 백엔드 |
 
 ```bash
 # Windows 앱
@@ -192,7 +201,7 @@ dotnet publish -r win-x64 -p:MewUIBackend=Direct2D
 |--------|--------|------|
 | **Direct2D** | Windows | GPU 가속, 고품질 텍스트 렌더링. Windows 기본 권장 |
 | **GDI** | Windows | CPU 기반, 초경량, 최소 의존성 |
-| **MewVG** | Windows, Linux, macOS | NanoVG 기반 Managed 포트. OpenGL(Win32/X11) 또는 Metal(macOS) 사용 |
+| **MewVG** | Windows, Linux, Linux 프레임버퍼, macOS | NanoVG 기반 Managed 포트. OpenGL(Win32/X11), EGL 위의 OpenGL ES(프레임버퍼) 또는 Metal(macOS) 사용 |
 
 앱 코드에서의 백엔드 등록은 [Application Lifecycle](ApplicationLifecycle.ko.md)을 참고한다.
 

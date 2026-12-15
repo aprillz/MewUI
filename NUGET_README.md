@@ -18,7 +18,7 @@ MewUI is actively developed, with published packages, cross-platform hosts, mult
 
 ## Install
 
-`Aprillz.MewUI` is a metapackage that includes Core, all platform hosts (Win32, X11, macOS), and all rendering backends (Direct2D, GDI, MewVG).
+`Aprillz.MewUI` is a metapackage that includes Core, the desktop platform hosts (Win32, X11, macOS), and their rendering backends (Direct2D, GDI, MewVG).
 
 ```sh
 # Cross-platform (all-in-one)
@@ -28,6 +28,9 @@ dotnet add package Aprillz.MewUI
 dotnet add package Aprillz.MewUI.Windows
 dotnet add package Aprillz.MewUI.Linux
 dotnet add package Aprillz.MewUI.MacOS
+
+# Linux framebuffer (DRM/KMS, no desktop session)
+dotnet add package Aprillz.MewUI.Framebuffer
 ```
 
 ## Quick start
