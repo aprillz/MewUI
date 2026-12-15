@@ -1061,8 +1061,10 @@ public partial class Window : ContentControl, ILayoutRoundingHost
             return false;
         }
 
+        // The visual root is arranged inside the window's padding already, so the point is tested where it is, as
+        // input is.
         var visualRoot = EffectiveVisualRoot as UIElement;
-        var hit = visualRoot?.HitTest(new Point(position.X + Padding.Left, position.Y + Padding.Top));
+        var hit = visualRoot?.HitTest(position);
         return hit == null || hit == visualRoot || (!hit.Focusable && hit is Panel);
     }
 
