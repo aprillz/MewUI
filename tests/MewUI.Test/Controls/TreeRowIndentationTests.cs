@@ -65,6 +65,27 @@ public sealed class TreeRowIndentationTests
         Assert.AreEqual(row.Bounds.X + tree.Indent * 2, ((FrameworkElement)row.Content!).Bounds.X, 0.5);
     }
 
+    [TestMethod]
+    public void NamingARowStyle_LeavesTheCornerToIt_AndKeepsTheTreePadding()
+    {
+        var sheet = new StyleSheet();
+        sheet.Define("plain-row", static () => new Style(typeof(TreeRowContainer)) { Setters = [Setter.Create(Control.MinHeightProperty, 30.0)] });
+        var (window, tree) = Show(sheet);
+        tree.CornerRadius = 9;
+        tree.ItemPadding = ROW_PADDING;
+        window.PerformLayout();
+        Assert.AreEqual(9, Row(tree, depth: 0).CornerRadius, 1e-9);
+
+        tree.ItemContainerStyleName = "plain-row";
+        window.PerformLayout();
+        window.ForceStyleSnap();
+
+        var row = Row(tree, depth: 0);
+        Assert.AreEqual("plain-row", row.StyleName);
+        Assert.AreEqual(ROW_PADDING, row.Padding);
+        Assert.AreEqual(0, row.CornerRadius, 1e-9, "a row with a named style keeps its own corner");
+    }
+
     private static (Window Window, TreeView Tree) Show(StyleSheet sheet)
     {
         var root = new TreeViewNode("root", [new TreeViewNode("child")]);
