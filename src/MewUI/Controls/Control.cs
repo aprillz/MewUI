@@ -104,9 +104,10 @@ public abstract partial class Control : TextElement
 
     /// <summary>
     /// Whether drawing this control opens an opaque backdrop scope. Not over an element that clears its box for the
-    /// window's material: a backend may hold the scope in a layer, where the cleared pixels would clear nothing.
+    /// window's material or reads what is drawn behind it: a backend may hold the scope in a layer, where the cleared
+    /// pixels would clear nothing and the drawing so far cannot be read.
     /// </summary>
-    internal bool OpensOpaqueBackdropScope => FillsBoundsOpaquely && !HasSystemBackdropHoleBelow();
+    internal bool OpensOpaqueBackdropScope => FillsBoundsOpaquely && !HasSystemBackdropHoleBelow() && !HasBackdropBelow();
 
     internal override CornerRadius BackdropCornerRadius => new(CornerRadius);
 
