@@ -114,7 +114,7 @@ nud.Template = new DelegateControlTemplate<NumericUpDown>((owner, ctx) =>
 
 `Slider.PART_TRACK`도 `Track`을 받습니다. 컨트롤이 범위·값·방향을 트랙에 밀어 넣고(세로 슬라이더는 `IsDirectionReversed`를 켜서 최소값이 아래에 옵니다), 트랙의 `Thumb`이 끌리면 값으로 바꾸며, 트랙의 다른 곳을 누르면 값을 그 지점으로 옮기고 놓을 때까지 포인터를 따라갑니다. 채움 색은 슬라이더의 `Fill`이므로 보통 `ctx.Bind(decrease, Control.BackgroundProperty, Slider.FillProperty)`로 감소 요소의 `Background`를 묶습니다. 파트가 없으면 템플릿을 적용한 슬라이더는 키, 휠, 코드로만 값이 바뀝니다.
 
-`SegmentedControl`과 `ButtonGroup`은 항목 컨트롤이므로 `ListBox`와 같이 `ItemsControl.PART_ITEMS_HOST`로 등록한 `Border`가 필요합니다. 컨트롤이 세그먼트 줄을 그 호스트의 `Child`에 넣고 세그먼트의 생성과 선택은 계속 컨트롤이 맡습니다. 세그먼트 줄이 컨트롤 내용의 전부라서 이 파트 없이 템플릿을 적용하면 예외가 납니다. 세그먼트는 각각 `SegmentedItem` 컨테이너에 들어가며, 이 컨테이너가 세그먼트의 배경과 앞쪽 가장자리의 구분선을 그립니다. `SegmentedItem`에 대한 스타일 규칙이나 템플릿으로 배경과 구분선을 바꾸거나 대체할 수 있고, `BorderThickness`를 0으로 주면 구분선이 빠집니다. 호스트가 세그먼트 줄을 자신의 `CornerRadius`로 잘라 양 끝 세그먼트의 모서리가 둥글게 됩니다.
+`SegmentedControl`과 `ButtonGroup`은 항목 컨트롤이므로 `ListBox`와 같이 `ItemsControl.PART_ITEMS_HOST`로 등록한 `Border`가 필요합니다. 컨트롤이 세그먼트 줄을 그 호스트의 `Child`에 넣고 세그먼트의 생성과 선택은 계속 컨트롤이 맡습니다. 세그먼트 줄이 컨트롤 내용의 전부라서 이 파트 없이 템플릿을 적용하면 예외가 납니다. 세그먼트는 각각 `SegmentedItem` 컨테이너에 들어가며, 이 컨테이너가 세그먼트의 배경과 앞쪽 가장자리의 구분선을 그립니다. `SegmentedItem`에 대한 스타일 규칙이나 템플릿으로 배경과 구분선을 바꾸거나 대체할 수 있고, `BorderThickness`를 0으로 주면 구분선이 빠집니다. 세그먼트는 사각형으로 칠하므로, 호스트에 `ClipToBounds = true`를 주어 세그먼트 줄을 호스트의 `CornerRadius`로 자르면 양 끝 세그먼트의 모서리가 둥글게 됩니다. 컨트롤은 호스트 안을 자르지 않습니다.
 
 `TabControl`은 `TabControl.PART_HEADERS_HOST`로 등록한 `Border`가 필요하며, 이 호스트가 탭 헤더 줄과 넘침 버튼을 받습니다. 헤더의 측정·배치·선택은 계속 컨트롤이 맡습니다. 템플릿 어디에든 둔 `ContentPresenter`는 원본을 지정하지 않아도 선택된 탭의 내용을 보여 주고, 탭 내용의 논리 소유자는 계속 `TabControl`입니다.
 

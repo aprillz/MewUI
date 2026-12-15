@@ -247,6 +247,9 @@ public partial class ItemsControl : ScrollableItemsBase, IItemStyleSource
 
         ScrollHost.SetBinding(PaddingProperty, this, PaddingProperty);
 
+        // The scroller clips its content square: the control rounds the items to its own frame.
+        ScrollHost.CornerRadius = 0;
+
         _defaultItemTemplate = CreateDefaultItemTemplate();
         _presenter = DefaultItemsLayout.CreatePresenter();
         InitializePresenter(_presenter);
@@ -410,12 +413,11 @@ public partial class ItemsControl : ScrollableItemsBase, IItemStyleSource
         }
 
         var clipRadius = Math.Max(0, LayoutRounding.RoundToPixel(radius, dpiScale) - inset);
-        if (clipRadius == _presenter.ItemRadius && clipRadius == ScrollHost.CornerRadius)
+        if (clipRadius == _presenter.ItemRadius)
         {
             return;
         }
 
-        ScrollHost.CornerRadius = clipRadius;
         _presenter.ItemRadius = clipRadius;
         InvalidateItemStyles();
         RefreshContainerConfiguration();
@@ -440,13 +442,22 @@ public partial class ItemsControl : ScrollableItemsBase, IItemStyleSource
             return;
         }
 
-        var bounds = GetSnappedBorderBounds(Bounds);
-        double radius = CornerRadius;
-
-        var bg = GetValue(BackgroundProperty);
-        var borderColor = GetValue(BorderBrushProperty);
-        DrawBackgroundAndBorder(context, bounds, bg, borderColor, BorderThickness, radius);
+        DrawFrameBackground(context);
     }
+
+    // The stroke goes over the items: it covers the edge they are clipped at.
+    protected override void OnRenderOverlay(IGraphicsContext context)
+    {
+        if (!IsTemplateApplied)
+        {
+            DrawFrameStroke(context);
+        }
+    }
+
+    // The scroller clips its content square: the control rounds the items to its own frame, and under a template
+    // the host does when it clips.
+    protected override ChildClip? GetChildClip(UIElement child)
+        => !IsTemplateApplied && ReferenceEquals(child, ScrollHost) ? GetFrameChildClip() : null;
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
