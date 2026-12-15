@@ -16,7 +16,7 @@ Receiver: `TreeView` and derived types (`where T : TreeView`).
 | `HorizontalScroll(ScrollMode value)` | `HorizontalScroll` | Sets the horizontal scroll mode, Auto by default, so items wider than the viewport scroll horizontally. |
 | `Indent(double value)` | `Indent` | Sets the horizontal indentation per tree level. |
 | `ItemContainerStyleName(string value)` | `ItemContainerStyleName` | Sets the name of the style each row takes; null uses the style of the row type. |
-| `ItemPadding(Thickness value)` | `ItemPadding` | Sets the padding around each node's text. |
+| `ItemPadding(Thickness? value)` | `ItemPadding` | Sets the padding around each node's text, or null to leave each row the padding of its own style. |
 | `ItemTemplate(Func<TemplateContext, FrameworkElement> build, Action<FrameworkElement, TItem, int, TemplateContext> bind, Action<FrameworkElement, TItem, int, TemplateContext> unbind = null)` |  | Sets the node template using delegate-based templating. |
 | `ItemTemplate(Func<TemplateContext, TElement> build, Action<TElement, TItem, int, TemplateContext> bind, Action<TElement, TItem, int, TemplateContext> unbind = null)` |  | Sets the node template; the bind callback receives the root the build callback returned. |
 | `ItemTemplate(Func<TemplateContext, TElement> build, Action<TElement, TItem> bind)` |  | Sets the node template from a root element and a bind callback that needs only the item. |

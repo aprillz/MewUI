@@ -101,7 +101,7 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
             MewPropertyOptions.AffectsLayout, static (self, _, _) => self.SyncToggleVisibility());
 
     /// <summary>Name of the style a selectable row of the pane wears, which an application style sheet can redefine.</summary>
-    public static readonly string ItemStyleName = NavigationList.RegisterItemStyle("navigation-view-item", static _ => CompactSlot);
+    public static readonly string ItemStyleName = NavigationList.RegisterItemStyle("navigation-view-item", static _ => CompactSlot, statesCornerRadius: true);
 
     private static readonly string _paneListStyleName = RegisterPaneListStyle("navigation-view-pane-list");
     private static readonly string _inlinePaneStyleName = RegisterPaneStyle("navigation-view-pane", overlay: false, onMaterial: false);

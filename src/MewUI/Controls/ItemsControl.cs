@@ -7,7 +7,7 @@ namespace Aprillz.MewUI.Controls;
 /// A scrollable items host without built-in selection semantics.
 /// </summary>
 [TemplatePart(PART_ITEMS_HOST, typeof(Border), IsRequired = true)]
-public partial class ItemsControl : ScrollableItemsBase
+public partial class ItemsControl : ScrollableItemsBase, IItemStyleSource
 {
     static ItemsControl() { }
 
@@ -129,14 +129,14 @@ public partial class ItemsControl : ScrollableItemsBase
     }
 
     /// <summary>
-    /// Gets or sets the padding for each item.
+    /// Gets or sets the padding for each item, or null to leave each item the padding of its own style.
     /// </summary>
-    public static readonly MewProperty<Thickness> ItemPaddingProperty =
-        MewProperty<Thickness>.Register<ItemsControl>(nameof(ItemPadding), default, MewPropertyOptions.AffectsLayout,
+    public static readonly MewProperty<Thickness?> ItemPaddingProperty =
+        MewProperty<Thickness?>.Register<ItemsControl>(nameof(ItemPadding), null, MewPropertyOptions.AffectsLayout,
             static (self, _, _) => self.OnItemPaddingChanged());
 
-    /// <summary>Gets or sets the padding for each item.</summary>
-    public Thickness ItemPadding
+    /// <summary>Gets or sets the padding for each item, or null to leave each item the padding of its own style.</summary>
+    public Thickness? ItemPadding
     {
         get => GetValue(ItemPaddingProperty);
         set => SetValue(ItemPaddingProperty, value);
@@ -144,9 +144,9 @@ public partial class ItemsControl : ScrollableItemsBase
 
     private void OnItemPaddingChanged()
     {
-        // The constructor sets the theme's padding before there is a presenter.
         if (_presenter != null)
         {
+            InvalidateItemStyles();
             RefreshContainerConfiguration();
             InvalidateItemBindings();
         }
@@ -245,25 +245,12 @@ public partial class ItemsControl : ScrollableItemsBase
     {
         _itemsSource.Changed += HandleItemsChanged;
 
-        ItemPadding = Theme.Metrics.ItemPadding;
-
         ScrollHost.SetBinding(PaddingProperty, this, PaddingProperty);
 
         _defaultItemTemplate = CreateDefaultItemTemplate();
         _presenter = DefaultItemsLayout.CreatePresenter();
         InitializePresenter(_presenter);
         ScrollHost.Content = (UIElement)_presenter;
-    }
-
-    protected override void OnThemeChanged(Theme oldTheme, Theme newTheme)
-    {
-        base.OnThemeChanged(oldTheme, newTheme);
-
-        if (ItemPadding == oldTheme.Metrics.ItemPadding)
-        {
-            ItemPadding = newTheme.Metrics.ItemPadding;
-            InvalidateItemBindings();
-        }
     }
 
     protected override Size MeasureContent(Size availableSize)
@@ -312,7 +299,7 @@ public partial class ItemsControl : ScrollableItemsBase
 
             if (count > 0 && widthLimit > 0)
             {
-                double itemPadW = ItemPadding.HorizontalThickness;
+                double itemPadW = MeasuredItemPadding.HorizontalThickness;
 
                 if (count > 4096)
                 {
@@ -430,6 +417,7 @@ public partial class ItemsControl : ScrollableItemsBase
 
         ScrollHost.CornerRadius = clipRadius;
         _presenter.ItemRadius = clipRadius;
+        InvalidateItemStyles();
         RefreshContainerConfiguration();
     }
 
@@ -575,26 +563,63 @@ public partial class ItemsControl : ScrollableItemsBase
     private protected bool OwnsContainerLook(ItemContainer container)
         => ItemContainerStyleName == null && container.GetType() == typeof(ItemContainer);
 
-    /// <summary>Gives a container the padding of the items; a derived container type keeps the one of its own style.</summary>
-    private protected void ApplyItemPadding(ItemContainer container)
+    private readonly ItemStyleCache _itemStyles = new();
+
+    /// <summary>
+    /// The padding of an item, for measuring its text without its container: the control's own, else that of a
+    /// realized item, else the theme's, which is what the default item style gives.
+    /// </summary>
+    private protected Thickness MeasuredItemPadding
     {
-        if (container.GetType() == typeof(ItemContainer))
+        get
         {
-            container.Padding = ItemPadding;
+            if (ItemPadding is Thickness padding)
+            {
+                return padding;
+            }
+
+            Thickness? realized = null;
+            ContainerPresenter?.VisitRealized((int _, FrameworkElement element) => realized ??= (element as ItemContainer)?.Padding);
+            return realized ?? Theme.Metrics.ItemPadding;
         }
+    }
+
+    /// <summary>
+    /// The padding this control gives a container, or null when its style keeps its own: a derived container type
+    /// keeps the padding of its own style.
+    /// </summary>
+    private protected virtual Thickness? ItemPaddingFor(ItemContainer container)
+        => container.GetType() == typeof(ItemContainer) ? ItemPadding : null;
+
+    /// <summary>The corner radius this control gives a container, or null when its style keeps its own.</summary>
+    private protected virtual double? ItemCornerRadiusFor(ItemContainer container) => null;
+
+    Style? IItemStyleSource.GetItemDefaultStyle(ItemContainer container, bool overridden)
+        => _itemStyles.Get(container.GetType(), overridden, ItemPaddingFor(container), ItemCornerRadiusFor(container));
+
+    /// <summary>Drops the item styles after a setting they carry changed, and restyles the realized containers.</summary>
+    private protected void InvalidateItemStyles()
+    {
+        _itemStyles.Clear();
+        ContainerPresenter?.VisitRealized((int _, FrameworkElement element) =>
+        {
+            if (element is ItemContainer container && ReferenceEquals(container.StyleSource, this))
+            {
+                container.ResolveAndApplyStyle();
+            }
+        });
     }
 
     /// <summary>Gives a container the row state it draws.</summary>
     private protected virtual void PrepareRowState(ItemContainer container, int index)
     {
         container.ShowsRowState = ShowRowHover && IsEffectivelyEnabled;
-        ApplyItemPadding(container);
         if (OwnsContainerLook(container))
         {
             container.StyleName = _rowStyleName;
-            // The row hover always filled a square rectangle, whatever the control's own corner radius.
-            container.CornerRadius = 0;
         }
+
+        container.StyleSource = this;
 
         container.SetIsHovered(index == _hoverIndex);
     }

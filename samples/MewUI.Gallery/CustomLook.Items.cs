@@ -13,7 +13,7 @@ internal static partial class CustomLook
             setters: [.. ListSetters(), TemplateOf<TreeView>(static (_, ctx) => BuildList(ctx, TreeView.PART_ITEMS_HOST))],
             triggers: ListTriggers()));
         sheet.Define<GridView>(Look<GridView>(
-            setters: [.. ListSetters(), Setter.Create(GridView.ZebraStripingProperty, false), TemplateOf<GridView>(static (_, ctx) => BuildList(ctx, GridView.PART_ITEMS_HOST))],
+            setters: [.. ListSetters(), Setter.Create(GridView.ZebraStripingProperty, false), Setter.Create(GridView.CellPaddingProperty, ROW_PADDING), TemplateOf<GridView>(static (_, ctx) => BuildList(ctx, GridView.PART_ITEMS_HOST))],
             triggers: ListTriggers()));
 
         // The list in a NavigationView pane lies on the pane's own panel, so it draws no chrome.
@@ -32,12 +32,12 @@ internal static partial class CustomLook
             triggers: [WhenDisabled(Foreground(DisabledInk))]));
         sheet.Define(NAVIGATION_PANE_LIST, NavigationListStyle);
         sheet.Define(NavigationView.ItemStyleName, static () => Look<ItemContainer>(
-            setters: [Background(Color.Transparent), Corners(ROW_RADIUS), Foreground(Ink), MinHeight(36)],
+            setters: [Background(Color.Transparent), Corners(ROW_RADIUS), Foreground(Ink), MinHeight(36), Padding(ROW_PADDING)],
             triggers: RowTriggers(),
             transitions: ColorTransitions));
 
         sheet.Define<ItemContainer>(Look<ItemContainer>(
-            setters: [Background(Color.Transparent), Corners(ROW_RADIUS)],
+            setters: [Background(Color.Transparent), Corners(ROW_RADIUS), Padding(ROW_PADDING)],
             triggers: RowTriggers(),
             transitions: ColorTransitions));
         sheet.Define<GridViewRow>(Look<GridViewRow>(
@@ -95,7 +95,7 @@ internal static partial class CustomLook
             transitions: ColorTransitions));
 
         sheet.Define<SegmentedControl>(Look<SegmentedControl>(
-            setters: [.. StripSetters(), TemplateOf<SegmentedControl>(static (_, ctx) => BuildStrip(ctx))],
+            setters: [.. StripSetters(), Setter.Create(ItemsControl.ItemPaddingProperty, new Thickness(12, 4)), TemplateOf<SegmentedControl>(static (_, ctx) => BuildStrip(ctx))],
             triggers: [When(VisualStateFlags.FocusVisible, BorderBrush(Accent)), PanelDisabled()]));
         sheet.Define<ButtonGroup>(Look<ButtonGroup>(
             setters: [.. StripSetters(), TemplateOf<ButtonGroup>(static (_, ctx) => BuildStrip(ctx))],

@@ -23,7 +23,6 @@ public partial class SegmentedControl : SelectingItemsControl
 
     public SegmentedControl()
     {
-        ItemPadding = new Thickness(12, 4);
         ApplyScrollModes(_presenter);
     }
 
@@ -48,11 +47,13 @@ public partial class SegmentedControl : SelectingItemsControl
 
         if (container is SegmentedItem segment)
         {
-            segment.Padding = ItemPadding;
             segment.CentersContent = true;
             segment.SetStripPlace(index, LayoutPanel);
         }
     }
+
+    private protected override Thickness? ItemPaddingFor(ItemContainer container)
+        => container is SegmentedItem ? ItemPadding : base.ItemPaddingFor(container);
 
     /// <summary>Returns false for a segment whose container is disabled.</summary>
     protected override bool CanSelect(int index)

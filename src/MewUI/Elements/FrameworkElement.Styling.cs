@@ -184,14 +184,19 @@ public abstract partial class FrameworkElement
         InvalidateVisualState();
     }
 
+    /// <summary>
+    /// The style layered under the selected one: the default style of the type, or none when the selected
+    /// style replaces the default look.
+    /// </summary>
+    private protected virtual Style? ResolveDefaultStyle(bool overridden)
+        => overridden ? null : DefaultStyles.GetStyleForTypeChain(GetType());
+
     internal void SetStyle(Style? style, bool snap = true)
     {
         style?.Freeze();
         ValidateStyleTarget(style);
 
-        var defaultStyle = style?.OverridesDefaultStyle == true
-            ? null
-            : DefaultStyles.GetStyleForTypeChain(GetType());
+        var defaultStyle = ResolveDefaultStyle(style?.OverridesDefaultStyle == true);
         defaultStyle?.Freeze();
         ValidateStyleTarget(defaultStyle);
 

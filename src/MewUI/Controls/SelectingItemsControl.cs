@@ -373,13 +373,12 @@ public partial class SelectingItemsControl : ItemsControl, ISelector, IIndexedSe
         return base.TryGetItemIndexAtCore(position, out index);
     }
 
+    private protected override double? ItemCornerRadiusFor(ItemContainer container)
+        => OwnsContainerLook(container) ? _presenter.ItemRadius : null;
+
     private protected override void PrepareRowState(ItemContainer container, int index)
     {
-        ApplyItemPadding(container);
-        if (OwnsContainerLook(container))
-        {
-            container.CornerRadius = _presenter.ItemRadius;
-        }
+        container.StyleSource = this;
 
         container.SetIsHovered(index == _hoverIndex);
     }

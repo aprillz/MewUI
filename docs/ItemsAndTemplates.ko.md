@@ -163,7 +163,7 @@ list.PrepareContainer<ChatMessage>((container, message, index, ctx) => container
 | 컨트롤 | 컨테이너 | 훅이 없을 때 |
 |---|---|---|
 | `ListBox`, `ItemsControl`, `NavigationList` | `ItemContainer`. 템플릿 루트를 감싼다 | 같은 컨테이너. 아이템의 선택과 호버도 그리므로 항상 있다 |
-| `TreeView` | `ItemContainer`. 들여쓰기와 확장기까지 행 전체를 덮고 콘텐츠를 그 뒤로 밀어 넣는다 | 같은 컨테이너 |
+| `TreeView` | `TreeRowContainer`. 들여쓰기와 확장기까지 행 전체를 덮고 콘텐츠를 `Indentation` 뒤에 둔다 | 같은 컨테이너 |
 | `GridView` | `GridViewRow`. 항상 있는 행 요소를 그대로 넘긴다 | 변화 없음 |
 | `ComboBox` | 드롭다운 목록의 `ItemContainer` | 같은 컨테이너 |
 
@@ -229,7 +229,9 @@ new ListBox()
 
 `ItemsLayout`을 지정하지 않으면 컨트롤의 기본 배치를 쓴다. 테마 높이의 줄이고, `NavigationList`는 내용 높이의 줄을 모두 만든다. `TreeView`와 `GridView`는 `RowsLayout`만 받는다. `ComboBox`는 `ItemsLayout`을 드롭다운 목록에 전달하고, 배치의 높이만큼 `MaxDropDownHeight`까지 연다.
 
-`ItemPadding`은 각 컨테이너의 `Padding`이 된다. `ItemContainerStyleName`은 컨테이너가 쓸 스타일의 이름이다.
+각 컨테이너는 `Padding`을 자기 스타일에서 받는다. `ItemContainer`의 기본 스타일에서는 테마의 `ItemPadding` 메트릭이다. 기본값이 null인 `ItemPadding`을 지정하면 컨트롤이 그 값을 컨테이너에 주고, 컨테이너가 쓰는 스타일은 여전히 그보다 우선한다. `ItemContainerStyleName`은 컨테이너가 쓸 스타일의 이름이다.
+
+`TreeRowContainer`는 노드의 들여쓰기와 확장기 칸을 패딩과 따로, 읽기 전용 `Indentation`으로 둔다. 행은 콘텐츠 앞에 그만큼을 비운다. 행 템플릿은 `TreeRowContainer.IndentationProperty`를 콘텐츠가 시작하는 곳, 예를 들어 콘텐츠의 `Margin`에 바인딩하고, 배경에는 행 전체를 쓴다.
 
 ## 컨트롤 사용
 
