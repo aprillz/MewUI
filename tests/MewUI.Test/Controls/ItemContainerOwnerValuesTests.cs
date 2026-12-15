@@ -100,6 +100,105 @@ public sealed class ItemContainerOwnerValuesTests
         Assert.AreEqual(1, row.CornerRadius, 1e-9);
     }
 
+    [TestMethod]
+    public void ANewRowStyle_TakesTheListValuesItDoesNotState()
+    {
+        var first = new StyleSheet();
+        first.Define<ItemContainer>(new Style(typeof(ItemContainer)) { Setters = [Setter.Create(Control.CornerRadiusProperty, STYLE_RADIUS)] });
+        FirstRow(first, out var context);
+
+        var second = new StyleSheet();
+        second.Define<ItemContainer>(new Style(typeof(ItemContainer)) { Setters = [Setter.Create(Control.PaddingProperty, STYLE_PADDING)] });
+        Swap(context, second);
+
+        var row = Row(context);
+        Assert.AreEqual(STYLE_PADDING, row.Padding);
+        Assert.AreEqual(LIST_RADIUS, row.CornerRadius, 1e-9);
+    }
+
+    [TestMethod]
+    public void ANewRowStyleThatReplacesTheDefaultLook_KeepsTheListValues()
+    {
+        FirstRow(new StyleSheet(), out var context);
+
+        var sheet = new StyleSheet();
+        sheet.Define<ItemContainer>(new Style(typeof(ItemContainer)) { OverridesDefaultStyle = true, Setters = [Setter.Create(Control.MinHeightProperty, 30.0)] });
+        Swap(context, sheet);
+
+        var row = Row(context);
+        Assert.AreEqual(LIST_PADDING, row.Padding);
+        Assert.AreEqual(LIST_RADIUS, row.CornerRadius, 1e-9);
+        Assert.AreEqual(30, row.MinHeight, 1e-9);
+    }
+
+    [TestMethod]
+    public void NamingARowStyle_LeavesTheCornerToIt_AndKeepsTheListPadding()
+    {
+        var sheet = new StyleSheet();
+        sheet.Define("plain-row", static () => new Style(typeof(ItemContainer)) { Setters = [Setter.Create(Control.MinHeightProperty, 30.0)] });
+        FirstRow(sheet, out var context);
+
+        context.List.ItemContainerStyleName = "plain-row";
+        Settle(context);
+
+        var row = Row(context);
+        Assert.AreEqual("plain-row", row.StyleName);
+        Assert.AreEqual(LIST_PADDING, row.Padding);
+        Assert.AreEqual(0, row.CornerRadius, 1e-9, "a row with a named style keeps its own corner");
+
+        context.List.ItemContainerStyleName = null;
+        Settle(context);
+
+        Assert.AreEqual(LIST_RADIUS, Row(context).CornerRadius, 1e-9);
+    }
+
+    [TestMethod]
+    public void ClearingTheListPadding_GivesTheRowsTheirOwn()
+    {
+        FirstRow(new StyleSheet(), out var context);
+
+        context.List.ItemPadding = null;
+        Settle(context);
+
+        Assert.AreEqual(context.Window.ThemeInternal.Metrics.ItemPadding, Row(context).Padding);
+    }
+
+    [TestMethod]
+    public void AThemeChange_KeepsTheListPadding_AndMovesTheRowsThatTakeTheTheme()
+    {
+        var window = HeadlessWindow.Create();
+        var stated = new ListBox { ItemPadding = LIST_PADDING, Width = 200, Height = 80 }.Items("A");
+        var themed = new ListBox { Width = 200, Height = 80 }.Items("A");
+        window.Content = new StackPanel().Children(stated, themed);
+        window.PerformLayout();
+
+        var theme = window.ThemeInternal;
+        var wide = new Thickness(20, 9, 20, 9);
+        window.BroadcastThemeChanged(theme, theme with { Metrics = theme.Metrics with { ItemPadding = wide } });
+        window.PerformLayout();
+
+        Assert.AreEqual(LIST_PADDING, FirstOf(stated).Padding);
+        Assert.AreEqual(wide, FirstOf(themed).Padding);
+    }
+
+    private static void Swap(Context context, StyleSheet sheet)
+    {
+        BuiltInStyles.Register(sheet);
+        context.Window.StyleSheet = sheet;
+        Settle(context);
+    }
+
+    private static void Settle(Context context)
+    {
+        context.Window.PerformLayout();
+        context.Window.ForceStyleSnap();
+    }
+
+    private static ItemContainer Row(Context context) => FirstOf(context.List);
+
+    private static ItemContainer FirstOf(ListBox list)
+        => (ItemContainer)VisualTree.FindAll(list, element => element is ItemContainer)[0];
+
     private sealed record Context(Window Window, ListBox List);
 
     private static ItemContainer FirstRow(StyleSheet sheet, out Context context)
