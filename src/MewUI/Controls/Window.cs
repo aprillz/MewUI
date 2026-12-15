@@ -977,8 +977,8 @@ public partial class Window : ContentControl, ILayoutRoundingHost
 
     /// <summary>
     /// Gets or sets the height in DIPs of the custom title bar area; a value above 0 extends the
-    /// client area into the title bar while keeping the native frame, and 0 restores the default
-    /// title bar.
+    /// client area into the title bar, and 0 restores the default title bar. Whether the native frame
+    /// and chrome buttons remain is reported by <see cref="ChromeCapabilities"/>.
     /// </summary>
     public double ExtendClientAreaTitleBarHeight
     {
