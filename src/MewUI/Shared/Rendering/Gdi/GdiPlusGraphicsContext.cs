@@ -666,7 +666,7 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
 
             try
             {
-                GdiPlusInterop.GdipDrawRectangleI(_graphics, pen, outer.left, outer.top, outer.Width, outer.Height);
+                StrokeRectangleOnCenterLine(pen, rect);
             }
             finally
             {
@@ -1134,9 +1134,19 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
         if (!TryCreateStyledPen(pen, widthPx, out var gdipPen)) return;
         try
         {
-            GdiPlusInterop.GdipDrawRectangleI(_graphics, gdipPen, r.left, r.top, r.Width, r.Height);
+            StrokeRectangleOnCenterLine(gdipPen, rect);
         }
         finally { GdiPlusInterop.GdipDeletePen(gdipPen); }
+    }
+
+    /// <summary>Strokes <paramref name="rect"/> with the pen centred on its edges.</summary>
+    private void StrokeRectangleOnCenterLine(nint pen, Rect rect)
+    {
+        // Rounding the edges would move a centre line placed half a pixel in onto a pixel boundary,
+        // where a one-pixel stroke is spread over two pixels at half strength.
+        var (left, top) = ToDeviceCoords(rect.X, rect.Y);
+        GdiPlusInterop.GdipDrawRectangle(
+            _graphics, pen, (float)left, (float)top, (float)ToDevicePx(rect.Width), (float)ToDevicePx(rect.Height));
     }
 
     public override void DrawRoundedRectangle(Rect rect, double radiusX, double radiusY, Pen pen)
