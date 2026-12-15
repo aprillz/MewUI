@@ -73,6 +73,7 @@
   </Folder>
   <Folder Name="/meta/">
     <Project Path="meta/MewUI.All/MewUI.All.csproj" />
+    <Project Path="meta/MewUI.Framebuffer/MewUI.Framebuffer.csproj" />
     <Project Path="meta/MewUI.Linux/MewUI.Linux.csproj" />
     <Project Path="meta/MewUI.MacOS/MewUI.MacOS.csproj" />
     <Project Path="meta/MewUI.Windows/MewUI.Windows.csproj" />
