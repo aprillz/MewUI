@@ -156,7 +156,8 @@ public sealed class GdiGraphicsFactory : IGraphicsFactory, ITextBackendFactory, 
                 throw new ArgumentException("GDI backend requires a Win32 HDC window surface.", nameof(target));
             }
 
-            return CreateContextCore(win32Surface.Hwnd, win32Surface.Hdc, windowTarget.DpiScale, win32Surface.TransparentComposition);
+            return CreateContextCore(
+                win32Surface.Hwnd, win32Surface.Hdc, windowTarget.DpiScale, win32Surface.TransparentComposition, win32Surface.FrameCompositedTopPixels);
         }
 
         if (target is GdiPixelRenderSurface pixelSurface)
@@ -184,9 +185,10 @@ public sealed class GdiGraphicsFactory : IGraphicsFactory, ITextBackendFactory, 
         throw new NotSupportedException($"Unsupported render target type: {target.GetType().Name}");
     }
 
-    private IGraphicsContext CreateContextCore(nint hwnd, nint hdc, double dpiScale, bool transparentComposition = false)
+    private IGraphicsContext CreateContextCore(
+        nint hwnd, nint hdc, double dpiScale, bool transparentComposition = false, int frameCompositedTopPixels = 0)
         => IsDoubleBuffered
-        ? GdiPlusGraphicsContext.CreateDoubleBuffered(hwnd, hdc, dpiScale, ImageScaleQuality, transparentComposition)
+        ? GdiPlusGraphicsContext.CreateDoubleBuffered(hwnd, hdc, dpiScale, ImageScaleQuality, transparentComposition, frameCompositedTopPixels)
         : new GdiPlusGraphicsContext(hwnd, hdc, dpiScale, ImageScaleQuality);
 
     ITextBackendMeasurementContext ITextBackendFactory.CreateTextMeasurementContext(uint dpi)

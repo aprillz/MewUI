@@ -45,6 +45,8 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
     private nint _screenDc;
     private BackBuffer? _backBuffer;
     private bool _transparentComposition;
+    // Rows at the top of the window the system composes with its frame by pixel alpha.
+    private int _frameCompositedTopPixels;
 
     public override double DpiScale => _dpiScale;
 
@@ -75,7 +77,7 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
 
     internal static GdiPlusGraphicsContext CreateDoubleBuffered(
         nint hwnd, nint screenDc, double dpiScale, ImageScaleQuality imageScaleQuality,
-        bool transparentComposition = false)
+        bool transparentComposition = false, int frameCompositedTopPixels = 0)
     {
         User32.GetClientRect(hwnd, out var clientRect);
         int width = Math.Max(1, clientRect.Width);
@@ -85,6 +87,7 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
         ctx._screenDc = screenDc;
         ctx._backBuffer = backBuffer;
         ctx._transparentComposition = transparentComposition;
+        ctx._frameCompositedTopPixels = frameCompositedTopPixels;
         return ctx;
     }
 
@@ -210,6 +213,7 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
             }
             else if (_presentLimited)
             {
+                FillFrameCompositedAlpha();
                 // The window still shows the previous frame, so only what this one changed is copied.
                 for (int index = 0; index < _presentAreas.Count; index++)
                 {
@@ -224,6 +228,7 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
             }
             else
             {
+                FillFrameCompositedAlpha();
                 Gdi32.BitBlt(_screenDc, 0, 0, _pixelWidth, _pixelHeight,
                     _backBuffer.MemDc, 0, 0, 0x00CC0020); // SRCCOPY
             }
@@ -232,6 +237,26 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
         _presentAreas.Clear();
         _presentLimited = false;
         _states.Clear();
+    }
+
+    /// <summary>Makes the rows the system composes with the window frame opaque in the back buffer.</summary>
+    private unsafe void FillFrameCompositedAlpha()
+    {
+        if (_backBuffer == null || _backBuffer.Bits == 0 || _frameCompositedTopPixels <= 0)
+        {
+            return;
+        }
+
+        // GDI batches calls against a DC; pending ones would land after the alpha was written.
+        Gdi32.GdiFlush();
+
+        // GDI drawing leaves the alpha byte at zero, which there lets the frame show through what was drawn.
+        int rows = Math.Min(_frameCompositedTopPixels, _backBuffer.Height);
+        var pixels = new Span<uint>((void*)_backBuffer.Bits, _backBuffer.Width * rows);
+        for (int index = 0; index < pixels.Length; index++)
+        {
+            pixels[index] |= 0xFF000000;
+        }
     }
 
     protected override void OnDispose()
