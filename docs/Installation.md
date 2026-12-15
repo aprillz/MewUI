@@ -9,7 +9,7 @@ This document covers the MewUI NuGet package structure, installation, and backen
 MewUI is organized into **metapackages** (convenience bundles) and **individual packages** (fine-grained composition).
 
 ```
-Aprillz.MewUI                  ← All-in-one metapackage (all platforms + all backends)
+Aprillz.MewUI                  ← All-in-one metapackage (desktop platforms + their backends)
 ├─ Aprillz.MewUI.Core          ← Core (controls, layout, markup, binding)
 ├─ Aprillz.MewUI.Platform.*    ← Platform hosts
 │   ├─ .Platform.Win32
@@ -32,6 +32,14 @@ Separately managed packages (not included in the metapackages):
 - `Aprillz.MewUI.Platform.Browser` - browser platform host (WebAssembly, net10.0 only)
 - `Aprillz.MewUI.Backend.MewVG.Browser` - WebGL 2 rendering backend for the browser host
 - `Aprillz.MewUI.Templates` - `dotnet new` templates for desktop and browser apps (section 2.4)
+- `Aprillz.MewUI.Platform.Framebuffer` - Linux framebuffer platform host (DRM/KMS or fbdev, libinput), bundled only by the `Aprillz.MewUI.Framebuffer` metapackage
+- `Aprillz.MewUI.Backend.MewVG.Framebuffer` - MewVG rendering backend for the framebuffer host (OpenGL ES through EGL)
+- `Aprillz.MewUI.Markdown` - native Markdown viewer
+- `Aprillz.MewUI.Markdown.Math` - LaTeX math for the Markdown controls
+- `Aprillz.MewUI.MewvalonEdit` - code editor following AvalonEdit's API
+- `Aprillz.MewUI.Terminal` - terminal emulator control
+- `Aprillz.MewUI.Geometry` - geometry operations (bounds, hit testing, widening, Boolean path operations)
+- `Aprillz.MewUI.Headless` - display-less window host for unit and integration tests ([Headless Testing](Headless.md))
 
 ---
 
@@ -46,7 +54,8 @@ In most cases, just add a single platform metapackage.
 | **Windows** | `Aprillz.MewUI.Windows` | Core + Win32 + Direct2D + GDI + MewVG |
 | **Linux** | `Aprillz.MewUI.Linux` | Core + X11 + MewVG |
 | **macOS** | `Aprillz.MewUI.MacOS` | Core + MacOS + MewVG |
-| **Cross-platform** | `Aprillz.MewUI` | All platforms + all backends |
+| **Linux framebuffer** | `Aprillz.MewUI.Framebuffer` | Core + Framebuffer + MewVG (EGL) |
+| **Cross-platform** | `Aprillz.MewUI` | Windows, Linux/X11 and macOS platforms + their backends |
 
 ```bash
 # Windows app
@@ -192,7 +201,7 @@ dotnet publish -r win-x64 -p:MewUIBackend=Direct2D
 |---------|----------|-------|
 | **Direct2D** | Windows | GPU-accelerated, high-quality text rendering. Recommended default for Windows |
 | **GDI** | Windows | CPU-based, ultra-lightweight, minimal dependencies |
-| **MewVG** | Windows, Linux, macOS | Managed port of NanoVG. Uses OpenGL (Win32/X11) or Metal (macOS) |
+| **MewVG** | Windows, Linux, Linux framebuffer, macOS | Managed port of NanoVG. Uses OpenGL (Win32/X11), OpenGL ES through EGL (framebuffer) or Metal (macOS) |
 
 See [Application Lifecycle](ApplicationLifecycle.md) for backend registration in app code.
 

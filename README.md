@@ -101,8 +101,8 @@ https://github.com/user-attachments/assets/fc2d6ad8-3317-4784-a6e5-a00c68e9ed3b
 ## 🚀 Quickstart
 
 - NuGet: https://www.nuget.org/packages/Aprillz.MewUI/
-  - `Aprillz.MewUI` is a **metapackage** that bundles Core, all platform hosts, and all rendering backends.
-  - Platform-specific packages are also available: `Aprillz.MewUI.Windows`, `.Linux`, `.MacOS`
+  - `Aprillz.MewUI` is a **metapackage** that bundles Core with the desktop platform hosts (Windows, Linux/X11, macOS) and their rendering backends.
+  - Platform-specific packages are also available: `Aprillz.MewUI.Windows`, `.Linux`, `.MacOS`, and `.Framebuffer` for the Linux framebuffer
   - Install: `dotnet add package Aprillz.MewUI`
   - See: [Installation & Packages](docs/Installation.md)
 
@@ -283,6 +283,10 @@ Optional packages layered on top of the core - reference only what you need.
 | [**Skia**](extensions/MewUI.Skia/README.md) | `SkiaCanvasView` (draw with SkiaSharp) + GPU zero-copy interop | `Aprillz.MewUI.Skia` |
 | [**MewCharts**](extensions/MewUI.MewCharts/README.md) | Charts (Cartesian/Pie/Polar) via the LiveChartsCore engine, no SkiaSharp dependency | `Aprillz.MewUI.MewCharts` |
 | [**Markdown**](extensions/MewUI.Markdown/README.md) | `MarkdownViewer` - native Markdown rendering via Markdig: tables, footnotes, task lists, code blocks with copy, links, images, text selection (no web view) | `Aprillz.MewUI.Markdown` |
+| [**Markdown.Math**](extensions/MewUI.Markdown.Math/README.md) | LaTeX math for the Markdown controls, typeset by CSharpMath and drawn as vector paths on every backend | `Aprillz.MewUI.Markdown.Math` |
+| [**MewvalonEdit**](extensions/MewUI.MewvalonEdit/README.md) | Code editor following AvalonEdit's API: syntax highlighting, folding, search, code completion, snippets, rectangle selection | `Aprillz.MewUI.MewvalonEdit` |
+| **Terminal** | Terminal emulator control with the VT parser, buffer and input encoding ported from Windows Terminal | `Aprillz.MewUI.Terminal` |
+| **Geometry** | Geometry operations: tight and stroked bounds, flattening, hit testing, widened and outlined paths, Boolean path operations | `Aprillz.MewUI.Geometry` |
 | [**WebView2**](extensions/MewUI.WebView2.Win32/README.md) | Win32 WebView2 control (requires the Microsoft Edge WebView2 runtime, Windows only) | `Aprillz.MewUI.WebView2.Win32` |
 
 **Skia interop** - add the zero-copy bridge matching your backend to enable the GPU fast path.
@@ -297,7 +301,7 @@ Optional packages layered on top of the core - reference only what you need.
 
 > Without an interop package, Skia content still renders via the CPU upload fallback. Skia is also bundled as metapackages `Aprillz.MewUI.Skia.Windows` / `.Linux` / `.MacOS` / `.All`.
 
-> **MewDock** is a C# port of [FlexLayout](https://github.com/caplin/FlexLayout) (MIT). **MewCharts** bundles the [LiveChartsCore](https://github.com/beto-rodriguez/LiveCharts2) engine (MIT). **Markdown** parses with [Markdig](https://github.com/xoofx/markdig) (BSD-2-Clause). See `THIRD_PARTY_NOTICES.md` for license notices.
+> **MewDock** is a C# port of [FlexLayout](https://github.com/caplin/FlexLayout) (MIT). **MewCharts** bundles the [LiveChartsCore](https://github.com/beto-rodriguez/LiveCharts2) engine (MIT). **Markdown** parses with [Markdig](https://github.com/xoofx/markdig) (BSD-2-Clause). **Markdown.Math** typesets with [CSharpMath](https://github.com/verybadcat/CSharpMath) (MIT). **MewvalonEdit** is modeled on [AvalonEdit](https://github.com/icsharpcode/AvalonEdit) (MIT). **Terminal** ports parts of [Windows Terminal](https://github.com/microsoft/terminal) (MIT). **Geometry** adapts algorithms from WPF WpfGfx (MIT) and compiles [Clipper2](https://github.com/AngusJohnson/Clipper2) (BSL-1.0). See `THIRD_PARTY_NOTICES.md` for license notices.
 
 ---
 ## 🎨 Theme
@@ -325,8 +329,9 @@ Backends:
 | **MewVG** | Linux/X11 | `Aprillz.MewUI.Backend.MewVG.X11` |
 | **MewVG** | macOS | `Aprillz.MewUI.Backend.MewVG.MacOS` |
 | **MewVG** | Browser (WebAssembly) | `Aprillz.MewUI.Backend.MewVG.Browser` |
+| **MewVG** | Linux framebuffer (DRM/KMS) | `Aprillz.MewUI.Backend.MewVG.Framebuffer` |
 
-> **[MewVG](https://github.com/aprillz/MewVG)** is a managed port of [NanoVG](https://github.com/memononen/nanovg), using OpenGL on Windows/Linux, Metal on macOS and WebGL2 in the browser.
+> **[MewVG](https://github.com/aprillz/MewVG)** is a managed port of [NanoVG](https://github.com/memononen/nanovg), using OpenGL on Windows/Linux, OpenGL ES through EGL on the Linux framebuffer, Metal on macOS and WebGL2 in the browser.
 
 Backends are registered by the referenced backend packages (Trim/AOT-friendly). In app code you typically either:
 - call `*Backend.Register()` before `Application.Run(...)`, or
@@ -344,6 +349,7 @@ Currently implemented:
 - Linux/X11 (`Aprillz.MewUI.Platform.X11`)
 - macOS (`Aprillz.MewUI.Platform.MacOS`)
 - Browser/WebAssembly (`Aprillz.MewUI.Platform.Browser`) - renders into a canvas; see the [live gallery](https://www.aprillz.net/MewUI/Gallery/)
+- Linux framebuffer (`Aprillz.MewUI.Platform.Framebuffer`) - full-screen apps on DRM/KMS or fbdev without a desktop session, with libinput keyboard, mouse and touch; the `Aprillz.MewUI.Framebuffer` metapackage bundles it with its backend
 
 ### Dialog integration
 
@@ -365,14 +371,18 @@ Windows, Linux/X11 and macOS deliver drops from other applications through the s
 ## 📄Docs
 
 - [Installation & Packages](docs/Installation.md)
+- [Browser Bootstrap (WebAssembly)](docs/BrowserBootstrap.md)
 - [Build Switches](docs/BuildSwitches.md)
 - [C# Markup](docs/CSharpMarkup.md)
 - [Command System](docs/CommandSystem.md)
 - [Drag and Drop](docs/DragAndDrop.md)
+- [Focus and Tab Navigation](docs/FocusAndTabNavigation.md)
 - [Tray Icon](docs/TrayIcon.md)
 - [Backdrop](docs/Backdrop.md)
+- [Property System](docs/PropertySystem.md)
 - [Binding](docs/Binding.md)
 - [Items and Templates](docs/ItemsAndTemplates.md)
+- [Styling](docs/Styling.md)
 - [Theme](docs/Theme.md)
 - [Application Lifecycle](docs/ApplicationLifecycle.md)
 - [Layout](docs/Layout.md)
@@ -380,6 +390,7 @@ Windows, Linux/X11 and macOS deliver drops from other applications through the s
 - [RenderLoop](docs/RenderLoop.md)
 - [Hot Reload](docs/HotReload.md)
 - [DevTools](docs/DevTools.md)
+- [Headless Testing](docs/Headless.md)
 - [Editor Preview](docs/Preview.md)
 - [Custom Controls](docs/CustomControls.md)
 - [Control Template](docs/ControlTemplate.md)
@@ -399,8 +410,8 @@ Windows, Linux/X11 and macOS deliver drops from other applications through the s
 
 **Platforms**
 - [ ] Linux/Wayland
-- [ ] Linux framebuffer (DRM/KMS)
-- [ ] Touch support (desktop backends; already supported in the browser)
+- [x] Linux framebuffer (DRM/KMS)
+- [x] Touch support on Windows, Linux/X11 and the Linux framebuffer (enable with the `MewUITouch` [build switch](docs/BuildSwitches.md); already supported in the browser)
 
 ---
 ## License

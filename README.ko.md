@@ -74,8 +74,8 @@ curl -sL https://raw.githubusercontent.com/aprillz/MewUI/refs/heads/main/samples
 ## 🚀 빠른 시작
 
 - NuGet: https://www.nuget.org/packages/Aprillz.MewUI/
-  - `Aprillz.MewUI`는 Core, 전 플랫폼 호스트, 전 렌더링 백엔드를 포함하는 **메타패키지**입니다.
-  - 플랫폼별 패키지도 제공됩니다: `Aprillz.MewUI.Windows`, `.Linux`, `.MacOS`
+  - `Aprillz.MewUI`는 Core와 데스크톱 플랫폼 호스트(Windows, Linux/X11, macOS), 그 렌더링 백엔드를 포함하는 **메타패키지**입니다.
+  - 플랫폼별 패키지도 제공됩니다: `Aprillz.MewUI.Windows`, `.Linux`, `.MacOS`, Linux 프레임버퍼용 `.Framebuffer`
   - 설치: `dotnet add package Aprillz.MewUI`
   - 참고: [설치 및 패키지 구성](docs/Installation.ko.md)
 
@@ -259,6 +259,10 @@ var first = new TextBlock().Bind(TextBlock.TextProperty, order, x => x.Lines[0].
 | [**Skia**](extensions/MewUI.Skia/README.ko.md) | `SkiaCanvasView` (SkiaSharp로 그리기) + GPU zero-copy 인터롭 | `Aprillz.MewUI.Skia` |
 | [**MewCharts**](extensions/MewUI.MewCharts/README.ko.md) | LiveChartsCore 엔진 기반 차트 (Cartesian/Pie/Polar), SkiaSharp 비의존 | `Aprillz.MewUI.MewCharts` |
 | [**Markdown**](extensions/MewUI.Markdown/README.ko.md) | `MarkdownViewer` - Markdig 기반 네이티브 Markdown 렌더링: 표, 각주, 작업 목록, 복사 버튼이 있는 코드 블록, 링크, 이미지, 텍스트 선택 (웹 뷰 비의존) | `Aprillz.MewUI.Markdown` |
+| [**Markdown.Math**](extensions/MewUI.Markdown.Math/README.ko.md) | Markdown 컨트롤용 LaTeX 수식, CSharpMath로 조판해 모든 백엔드에서 벡터 패스로 그림 | `Aprillz.MewUI.Markdown.Math` |
+| [**MewvalonEdit**](extensions/MewUI.MewvalonEdit/README.ko.md) | AvalonEdit API를 따르는 코드 편집기: 구문 강조, 접기, 검색, 코드 완성, 스니펫, 사각 선택 | `Aprillz.MewUI.MewvalonEdit` |
+| **Terminal** | Windows Terminal에서 이식한 VT 파서, 버퍼, 입력 인코딩 기반 터미널 에뮬레이터 컨트롤 | `Aprillz.MewUI.Terminal` |
+| **Geometry** | 기하 연산: 정확한 경계와 선 경계, 평탄화, 히트 테스트, 선 확장과 외곽선 패스, 패스 불리언 연산 | `Aprillz.MewUI.Geometry` |
 | [**WebView2**](extensions/MewUI.WebView2.Win32/README.md) | Win32 WebView2 컨트롤 (Microsoft Edge WebView2 런타임 필요, Windows 전용) | `Aprillz.MewUI.WebView2.Win32` |
 
 **Skia 인터롭** - 사용 중인 백엔드에 맞는 zero-copy 브리지를 하나 추가하면 GPU 직행 경로가 켜집니다.
@@ -273,7 +277,7 @@ var first = new TextBlock().Bind(TextBlock.TextProperty, order, x => x.Lines[0].
 
 > 인터롭 없이도 Skia 콘텐츠는 CPU 업로드 폴백으로 렌더링됩니다. Skia는 메타패키지 `Aprillz.MewUI.Skia.Windows` / `.Linux` / `.MacOS` / `.All`로도 묶여 있습니다.
 
-> **MewDock**은 [FlexLayout](https://github.com/caplin/FlexLayout)(MIT)의 C# 포팅입니다. **Markdown**은 [Markdig](https://github.com/xoofx/markdig)(BSD-2-Clause)로 파싱합니다. 라이선스 고지는 `THIRD_PARTY_NOTICES.md` 참고.
+> **MewDock**은 [FlexLayout](https://github.com/caplin/FlexLayout)(MIT)의 C# 포팅입니다. **Markdown**은 [Markdig](https://github.com/xoofx/markdig)(BSD-2-Clause)로 파싱합니다. **Markdown.Math**는 [CSharpMath](https://github.com/verybadcat/CSharpMath)(MIT)로 조판합니다. **MewvalonEdit**은 [AvalonEdit](https://github.com/icsharpcode/AvalonEdit)(MIT)를 본떴습니다. **Terminal**은 [Windows Terminal](https://github.com/microsoft/terminal)(MIT)의 일부를 이식했습니다. **Geometry**는 WPF WpfGfx(MIT)의 알고리즘을 옮기고 [Clipper2](https://github.com/AngusJohnson/Clipper2)(BSL-1.0)를 포함합니다. 라이선스 고지는 `THIRD_PARTY_NOTICES.md` 참고.
 
 ---
 ## 🎨 테마(Theme)
@@ -301,8 +305,9 @@ MewUI는 `Theme` 객체(색상 + 메트릭)와 `ThemeManager`를 사용하여 �
 | **MewVG** | Linux/X11 | `Aprillz.MewUI.Backend.MewVG.X11` |
 | **MewVG** | macOS | `Aprillz.MewUI.Backend.MewVG.MacOS` |
 | **MewVG** | 브라우저 (WebAssembly) | `Aprillz.MewUI.Backend.MewVG.Browser` |
+| **MewVG** | Linux 프레임버퍼 (DRM/KMS) | `Aprillz.MewUI.Backend.MewVG.Framebuffer` |
 
-> **[MewVG](https://github.com/aprillz/MewVG)**는 [NanoVG](https://github.com/memononen/nanovg)의 Managed 포트로, Windows/Linux에서는 OpenGL, macOS에서는 Metal, 브라우저에서는 WebGL2를 사용합니다.
+> **[MewVG](https://github.com/aprillz/MewVG)**는 [NanoVG](https://github.com/memononen/nanovg)의 Managed 포트로, Windows/Linux에서는 OpenGL, Linux 프레임버퍼에서는 EGL 위의 OpenGL ES, macOS에서는 Metal, 브라우저에서는 WebGL2를 사용합니다.
 
 백엔드는 참조된 백엔드 패키지에 의해 등록됩니다 (Trim/AOT 친화적 구조).
 
@@ -322,6 +327,7 @@ MewUI는 `Theme` 객체(색상 + 메트릭)와 `ThemeManager`를 사용하여 �
 - Linux/X11 (`Aprillz.MewUI.Platform.X11`)
 - macOS (`Aprillz.MewUI.Platform.MacOS`)
 - 브라우저/WebAssembly (`Aprillz.MewUI.Platform.Browser`) - 캔버스에 렌더링합니다. [라이브 갤러리](https://www.aprillz.net/MewUI/Gallery/) 참고
+- Linux 프레임버퍼 (`Aprillz.MewUI.Platform.Framebuffer`) - 데스크톱 세션 없이 DRM/KMS 또는 fbdev에서 전체 화면 앱을 실행하며, 키보드·마우스·터치는 libinput으로 받습니다. `Aprillz.MewUI.Framebuffer` 메타패키지가 백엔드와 함께 묶습니다.
 
 ### 대화상자 통합
 
@@ -343,14 +349,18 @@ Windows, Linux/X11, macOS에서는 다른 앱의 드롭도 앱 안의 드래그�
 ## 📄 문서
 
 - [설치 및 패키지 구성](docs/Installation.ko.md)
+- [브라우저 부트스트랩 (WebAssembly)](docs/BrowserBootstrap.ko.md)
 - [빌드 스위치](docs/BuildSwitches.ko.md)
 - [C# 마크업](docs/CSharpMarkup.ko.md)
 - [명령 시스템](docs/CommandSystem.ko.md)
 - [드래그 앤 드롭](docs/DragAndDrop.ko.md)
+- [포커스와 Tab 내비게이션](docs/FocusAndTabNavigation.ko.md)
 - [트레이 아이콘](docs/TrayIcon.ko.md)
 - [백드롭](docs/Backdrop.ko.md)
+- [프로퍼티 시스템](docs/PropertySystem.ko.md)
 - [바인딩](docs/Binding.ko.md)
 - [아이템과 템플릿](docs/ItemsAndTemplates.ko.md)
+- [스타일링](docs/Styling.ko.md)
 - [테마](docs/Theme.ko.md)
 - [애플리케이션 수명 주기](docs/ApplicationLifecycle.ko.md)
 - [레이아웃](docs/Layout.ko.md)
@@ -358,6 +368,7 @@ Windows, Linux/X11, macOS에서는 다른 앱의 드롭도 앱 안의 드래그�
 - [렌더 루프](docs/RenderLoop.ko.md)
 - [Hot Reload](docs/HotReload.ko.md)
 - [DevTools](docs/DevTools.ko.md)
+- [헤드리스 테스트](docs/Headless.ko.md)
 - [에디터 프리뷰](docs/Preview.ko.md)
 - [커스텀 컨트롤](docs/CustomControls.ko.md)
 - [컨트롤 템플릿](docs/ControlTemplate.ko.md)
@@ -377,8 +388,8 @@ Windows, Linux/X11, macOS에서는 다른 앱의 드롭도 앱 안의 드래그�
 
 **플랫폼**
 - [ ] Linux/Wayland
-- [ ] Linux 프레임버퍼 (DRM/KMS)
-- [ ] 터치 지원 (데스크톱 백엔드; 브라우저는 이미 지원)
+- [x] Linux 프레임버퍼 (DRM/KMS)
+- [x] Windows, Linux/X11, Linux 프레임버퍼 터치 지원 (`MewUITouch` [빌드 스위치](docs/BuildSwitches.ko.md)로 켬; 브라우저는 이미 지원)
 
 ---
 ## 라이선스

@@ -11,7 +11,7 @@ function normalizeBase(value) {
 
 // Sidebar groups follow agent/documentation/plan.md section 3. English labels are the default
 // locale; `translations.ko` carries the Korean group labels.
-const getStarted = ['installation', 'preview', 'hotreload', 'devtools', 'buildswitches'];
+const getStarted = ['installation', 'browserbootstrap', 'preview', 'hotreload', 'devtools', 'headless', 'buildswitches'];
 const guides = [
   'csharpmarkup',
   'binding',
@@ -33,6 +33,7 @@ const architecture = [
   'propertysystem',
   'renderloop',
   'controltemplate',
+  'referencetemplates',
   'customcontrols',
   'textengine',
 ];
