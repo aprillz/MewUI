@@ -98,14 +98,7 @@ public sealed class SystemBackdropElement : FrameworkElement, IVisualTreeHost, I
     {
         UpdateHoleCount();
         OwnerWindow?.RefreshElementBackdrop();
-        // A control above that fills its bounds opaquely decides from this whether to open a scope of its own.
-        for (var current = Parent; current != null; current = current.Parent)
-        {
-            if (current is Control { FillsBoundsOpaquely: true } control)
-            {
-                control.InvalidateVisual();
-            }
-        }
+        InvalidateOpaqueControlsAbove();
     }
 
     private void UpdateHoleCount()

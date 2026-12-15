@@ -179,7 +179,10 @@ public abstract partial class UIElement : Element
             InvalidateVisual();
 
         if (property == BackdropFilterProperty)
+        {
             NoteBackdropChanged();
+            InvalidateOpaqueControlsAbove();
+        }
 
         if (property.AffectsVisualState)
             InvalidateVisualState();
@@ -698,8 +701,20 @@ public abstract partial class UIElement : Element
         return found;
     }
 
-    /// <summary>Whether a visual under this one has a backdrop, which reads the group this one draws into.</summary>
-    private bool HasBackdropBelow() => _backdropElementCount > 0 && AnyBackdropUnder(this);
+    /// <summary>Whether a visual under this one has a backdrop, which reads what this one has drawn so far.</summary>
+    internal bool HasBackdropBelow() => _backdropElementCount > 0 && AnyBackdropUnder(this);
+
+    /// <summary>Redraws the controls above that fill their bounds opaquely, which decide from what is under them whether to open a scope.</summary>
+    internal void InvalidateOpaqueControlsAbove()
+    {
+        for (var current = Parent; current != null; current = current.Parent)
+        {
+            if (current is Control { FillsBoundsOpaquely: true } control)
+            {
+                control.InvalidateVisual();
+            }
+        }
+    }
 
     private static bool AnyBackdropUnder(Element element)
     {
