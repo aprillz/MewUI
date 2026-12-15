@@ -864,7 +864,19 @@ public abstract partial class UIElement : Element
         => PropertyStore.SetLocal(IsMouseOverProperty, mouseOver);
 
     internal void SetMouseCaptured(bool captured)
-        => PropertyStore.SetLocal(IsMouseCapturedProperty, captured);
+    {
+        PropertyStore.SetLocal(IsMouseCapturedProperty, captured);
+
+        // The elements this one is part of are hot while it holds the mouse, so their state follows the capture.
+        for (var parent = Parent; parent != null; parent = parent.Parent)
+        {
+            (parent as UIElement)?.InvalidateVisualState();
+        }
+    }
+
+    /// <summary>Whether an element inside this one holds the mouse.</summary>
+    private protected bool HoldsMouseCaptureWithin()
+        => FindVisualRoot() is Window window && window.CapturedElement is { } captured && IsAncestorOf(captured);
 
     /// <summary>
     /// Converts a point from element coordinates in DIPs to screen coordinates in device pixels.
