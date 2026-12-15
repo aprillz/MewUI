@@ -51,7 +51,7 @@ set PROJECTS=^
   src\MewUI.Backend.MewVG.X11\MewUI.Backend.MewVG.X11.csproj^
   src\MewUI.Backend.MewVG.MacOS\MewUI.Backend.MewVG.MacOS.csproj
 
-REM --- Linux framebuffer pair and the headless test host (no metapackage includes them) ---
+REM --- Linux framebuffer pair (Aprillz.MewUI.Framebuffer includes them) and the headless test host ---
 set PROJECTS=%PROJECTS%^
   src\MewUI.Platform.Framebuffer\MewUI.Platform.Framebuffer.csproj^
   src\MewUI.Backend.MewVG.Framebuffer\MewUI.Backend.MewVG.Framebuffer.csproj^
@@ -67,6 +67,7 @@ set PROJECTS=%PROJECTS%^
   meta\MewUI.Windows\MewUI.Windows.csproj^
   meta\MewUI.Linux\MewUI.Linux.csproj^
   meta\MewUI.MacOS\MewUI.MacOS.csproj^
+  meta\MewUI.Framebuffer\MewUI.Framebuffer.csproj^
   meta\MewUI.All\MewUI.All.csproj^
   meta\MewUI.Skia.Windows\MewUI.Skia.Windows.csproj^
   meta\MewUI.Skia.Linux\MewUI.Skia.Linux.csproj^

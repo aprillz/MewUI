@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\..\build\MewUI.Meta.props" />
+
+  <PropertyGroup>
+    <PackageId>$(MewUITitle).Framebuffer</PackageId>
+    <Description>MewUI metapackage for the Linux framebuffer - includes Core, the framebuffer platform host (DRM/KMS or fbdev, libinput), and the MewVG (NanoVG/EGL) rendering backend.</Description>
+    <PackageTags>mewui;linux;framebuffer;drm;kms;embedded;mewvg;gui;nativeaot;metapackage</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\MewUI\MewUI.csproj" PrivateAssets="none" />
+    <ProjectReference Include="..\..\src\MewUI.Platform.Framebuffer\MewUI.Platform.Framebuffer.csproj" />
+    <ProjectReference Include="..\..\src\MewUI.Backend.MewVG.Framebuffer\MewUI.Backend.MewVG.Framebuffer.csproj" />
+  </ItemGroup>
+
+</Project>
