@@ -8,7 +8,7 @@ namespace Aprillz.MewUI.Controls;
 /// A hierarchical tree view control with expand/collapse functionality.
 /// </summary>
 [TemplatePart(PART_ITEMS_HOST, typeof(Border), IsRequired = true)]
-public partial class TreeView : Control, IItemStyleSource, ISubtreeInvalidationHost, IFocusIntoViewHost, IVirtualizedTabNavigationHost, ISelector, IMultiSelector
+public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidationHost, IFocusIntoViewHost, IVirtualizedTabNavigationHost, ISelector, IMultiSelector
 {
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<TreeView>(DefaultStyles.CreateTreeViewStyle);
@@ -1148,8 +1148,10 @@ public partial class TreeView : Control, IItemStyleSource, ISubtreeInvalidationH
     private readonly ItemStyleCache _itemStyles = new();
 
     // A row whose style the application named keeps its own corner.
-    Style? IItemStyleSource.GetItemDefaultStyle(ItemContainer container, bool overridden)
-        => _itemStyles.Get(container.GetType(), overridden, ItemPadding, ItemContainerStyleName == null ? _presenter.ItemRadius : null);
+    string? IOwnerStyleSource.GetStyleName(FrameworkElement element) => null;
+
+    Style? IOwnerStyleSource.GetDefaultStyle(FrameworkElement container, DefaultStyleLayers layers)
+        => _itemStyles.Get(container.GetType(), layers, ItemPadding, ItemContainerStyleName == null ? _presenter.ItemRadius : null);
 
     /// <summary>
     /// The padding of a row, for measuring a node's text without its row: the tree's own, else that of a realized

@@ -6,22 +6,30 @@ namespace Aprillz.MewUI.Controls;
 /// </summary>
 internal sealed class ItemStyleCache
 {
-    // By whether the default look lies under them, whether they carry the padding and whether they carry the radius.
-    private readonly Style?[] _styles = new Style?[8];
+    // By the layers of the default style under them, whether they carry the padding and whether they carry the radius.
+    private readonly Style?[] _styles = new Style?[16];
 
     /// <summary>
     /// The style that states <paramref name="padding"/> and <paramref name="radius"/> for a container of
-    /// <paramref name="containerType"/>, over its default look unless <paramref name="overridden"/>; null when
-    /// neither is stated.
+    /// <paramref name="containerType"/>, over the default style of its type unless <paramref name="layers"/> leaves
+    /// none; null when neither is stated.
     /// </summary>
-    public Style? Get(Type containerType, bool overridden, Thickness? padding, double? radius)
+    public Style? Get(Type containerType, DefaultStyleLayers layers, Thickness? padding, double? radius)
+        => Get(containerType, layers, layers == DefaultStyleLayers.None ? null : DefaultStyles.GetStyleForTypeChain(containerType), padding, radius);
+
+    /// <summary>
+    /// The style that states <paramref name="padding"/> and <paramref name="radius"/> over
+    /// <paramref name="basedOn"/>, the default style <paramref name="layers"/> leaves; <paramref name="basedOn"/>
+    /// itself when neither is stated.
+    /// </summary>
+    public Style? Get(Type containerType, DefaultStyleLayers layers, Style? basedOn, Thickness? padding, double? radius)
     {
         if (padding == null && radius == null)
         {
-            return null;
+            return basedOn;
         }
 
-        int slot = (overridden ? 1 : 0) | (padding.HasValue ? 2 : 0) | (radius.HasValue ? 4 : 0);
+        int slot = (int)layers | (padding.HasValue ? 4 : 0) | (radius.HasValue ? 8 : 0);
         if (_styles[slot] is { } cached && cached.TargetType == containerType)
         {
             return cached;
@@ -40,7 +48,7 @@ internal sealed class ItemStyleCache
 
         var style = new Style(containerType)
         {
-            BasedOn = overridden ? null : DefaultStyles.GetStyleForTypeChain(containerType),
+            BasedOn = basedOn,
             Setters = setters,
         };
         style.MarkAsDefaultStyle();

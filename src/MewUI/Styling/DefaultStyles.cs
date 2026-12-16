@@ -96,6 +96,21 @@ public static class DefaultStyles
         }
     }
 
+    /// <summary>
+    /// The style <paramref name="factory"/> builds, kept in <paramref name="style"/> after the first call and
+    /// marked as a default style, for an owner to lay under the style an element it owns selects.
+    /// </summary>
+    internal static Style OwnerDefaultStyle(ref Style? style, Func<Style> factory)
+    {
+        if (style == null)
+        {
+            style = factory();
+            style.MarkAsDefaultStyle();
+        }
+
+        return style;
+    }
+
     private static void NoteTargetNoLock(Type targetType)
     {
         if (!typeof(Control).IsAssignableFrom(targetType))

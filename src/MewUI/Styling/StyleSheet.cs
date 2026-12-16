@@ -16,6 +16,9 @@ public sealed class StyleSheet
     private readonly Dictionary<string, Func<Style>> _namedStyleFactories = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ExceptionDispatchInfo> _factoryFailures = new(StringComparer.Ordinal);
     private readonly HashSet<string> _materializingNames = new(StringComparer.Ordinal);
+
+    // The names whose definition here is the framework's own, put in by its registration rather than by the application.
+    private HashSet<string>? _frameworkNames;
     private List<(Type Type, Style Style)>? _typeRules;
     private (Type Type, Style Style)[]? _frozenTypeRules;
     private List<(Type Type, string Name)>? _typeRuleNames;
@@ -63,6 +66,31 @@ public sealed class StyleSheet
             _namedStyles.Remove(name);
             _factoryFailures.Remove(name);
             _namedStyleFactories[name] = factory;
+            _frameworkNames?.Remove(name);
+        }
+    }
+
+    /// <summary>Defines a style of the framework under its name; a later <see cref="Define(string, Func{Style})"/> makes the name the application's.</summary>
+    internal void DefineFrameworkStyle(string name, Func<Style> factory)
+    {
+        lock (_sync)
+        {
+            Define(name, factory);
+            (_frameworkNames ??= new(StringComparer.Ordinal)).Add(name);
+        }
+    }
+
+    /// <summary>The style the application defined here under <paramref name="name"/>; null when it defined none, whatever the framework defines.</summary>
+    internal Style? GetApplicationDefined(string name, bool live)
+    {
+        lock (_sync)
+        {
+            if (!_namedStyleFactories.ContainsKey(name) || _frameworkNames?.Contains(name) == true)
+            {
+                return null;
+            }
+
+            return live ? GetLive(name) : Get(name);
         }
     }
 

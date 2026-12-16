@@ -81,7 +81,7 @@ public static class BuiltInStyles
     {
         foreach (var (name, factory) in _all)
         {
-            sheet.Define(name, factory);
+            sheet.DefineFrameworkStyle(name, factory);
         }
     }
 

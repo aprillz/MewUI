@@ -20,9 +20,48 @@ internal static class StyleScopeResolver
         string? styleName,
         StyleSheet? applicationStyleSheet,
         out string? unresolvedName)
+        => Resolve(control, styleName, applicationStyleSheet, out unresolvedName, out _);
+
+    /// <param name="resolvedName">The name the style was found under; null for a type rule that holds its style.</param>
+    internal static Style? Resolve(
+        FrameworkElement control,
+        string? styleName,
+        StyleSheet? applicationStyleSheet,
+        out string? unresolvedName,
+        out string? resolvedName)
     {
         unresolvedName = null;
-        return Resolve(control, styleName, applicationStyleSheet, allowNamedTypeRules: true, ref unresolvedName);
+        resolvedName = null;
+        var style = Resolve(
+            control, styleName, applicationStyleSheet, allowNamedTypeRules: true, ref unresolvedName, ref resolvedName);
+        if (style != null && styleName != null)
+        {
+            resolvedName = styleName;
+        }
+
+        return style;
+    }
+
+    /// <summary>
+    /// The style an application defined under <paramref name="name"/>, from the nearest sheet that defines it;
+    /// null when only the framework defines the name.
+    /// </summary>
+    internal static Style? ResolveApplicationDefined(
+        FrameworkElement control,
+        string name,
+        StyleSheet? applicationStyleSheet)
+    {
+        bool liveLookup = control.FindVisualRoot() is Window;
+        for (Element? current = control; current != null; current = current.ContextParent)
+        {
+            if (current is FrameworkElement { StyleSheet: { } sheet } &&
+                sheet.GetApplicationDefined(name, liveLookup) is Style style)
+            {
+                return style;
+            }
+        }
+
+        return applicationStyleSheet?.GetApplicationDefined(name, liveLookup);
     }
 
     private static Style? Resolve(
@@ -30,7 +69,8 @@ internal static class StyleScopeResolver
         string? styleName,
         StyleSheet? applicationStyleSheet,
         bool allowNamedTypeRules,
-        ref string? unresolvedName)
+        ref string? unresolvedName,
+        ref string? resolvedName)
     {
         ArgumentNullException.ThrowIfNull(control);
 
@@ -87,9 +127,10 @@ internal static class StyleScopeResolver
             }
 
             var named = Resolve(
-                control, ruleName, applicationStyleSheet, allowNamedTypeRules: false, ref unresolvedName);
+                control, ruleName, applicationStyleSheet, allowNamedTypeRules: false, ref unresolvedName, ref resolvedName);
             if (named != null)
             {
+                resolvedName = ruleName;
                 return named;
             }
 
