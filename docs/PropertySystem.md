@@ -332,7 +332,8 @@ Rules:
 - The default mode is `property.BindsTwoWayByDefault ? TwoWay : OneWay`.
 - Conversion bindings are downgraded to `OneWay` when the requested mode is `TwoWay` but `convertBack` is missing.
 - Rebinding the same property disposes the previous binding first.
-- `ClearBinding(property)` removes only the binding and preserves the current value.
+- `ClearBinding(property)` removes the binding and the value it supplied, revealing the next lower value source.
+- `SetValue(property, value)` on a bound property removes the binding, and `SetBinding` removes an existing local value.
 - Read-only properties cannot be binding targets.
 - In property-to-property binding, source changes are written to the target's **Style** tier. If the target has a local value, the local value still wins.
 

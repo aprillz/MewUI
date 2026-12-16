@@ -423,7 +423,9 @@ overlay rather than another persistent candidate in the table.
 
 ### Local values and triggers
 
-When a property has a `Local` value, element triggers, bindings, and style candidates are retained but shadowed for that property. Clearing the local value reveals the next candidate.
+When a property has a `Local` value, element trigger and style candidates are retained but shadowed for that property. `ClearLocalValue` removes the local value and reveals the next candidate.
+
+Bindings follow a different rule. A binding and a local value do not coexist on one property: `SetValue` (and the CLR property setter) removes the binding on that property, and `SetBinding` removes the local value. `ClearLocalValue` therefore does not bring a binding back; call `SetBinding` again to restore it.
 
 ```csharp
 var btn = new Button().Content("Red Button");

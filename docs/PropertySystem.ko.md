@@ -342,7 +342,8 @@ child.SetBinding(PaddingProperty, parent, PaddingProperty);
 - 기본 모드는 `property.BindsTwoWayByDefault ? TwoWay : OneWay`.
 - 변환 바인딩에서 `TwoWay`인데 `convertBack`이 없으면 `OneWay`로 강등됩니다.
 - 같은 프로퍼티에 재바인딩하면 기존 바인딩이 먼저 Dispose됩니다.
-- `ClearBinding(property)`은 바인딩만 제거하고 현재 값은 보존합니다.
+- `ClearBinding(property)`은 바인딩과 그 바인딩이 준 값을 함께 제거하고, 다음 하위 값 소스를 드러냅니다.
+- 바인딩된 프로퍼티에 `SetValue(property, value)`를 호출하면 바인딩이 제거되고, `SetBinding`은 기존 Local 값을 제거합니다.
 - 읽기전용 프로퍼티는 바인딩 대상이 될 수 없습니다.
 - 프로퍼티-to-프로퍼티 바인딩에서 소스 변경은 대상의 **스타일(target) 계층**에
   기록됩니다. 대상에 로컬 값이 있으면 로컬이 계속 이깁니다.
