@@ -246,6 +246,9 @@ public sealed class ToolBarHost : ToolBarEntry
         get => GetValue(ContentProperty);
         set => SetValue(ContentProperty, value);
     }
+
+    // Whether the toolbar gives the hosted control the style of its kind of entry, as it does for one added through the Items markup.
+    internal bool TakesToolBarStyle { get; init; }
 }
 
 /// <summary>

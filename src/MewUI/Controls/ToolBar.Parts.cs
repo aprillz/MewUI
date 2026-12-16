@@ -150,6 +150,12 @@ public sealed partial class ToolBar
             {
                 element.Parent = null;
             }
+
+            // A control the application hosts takes its own style back when it leaves the toolbar.
+            if (element is FrameworkElement framework && ReferenceEquals(framework.StyleSource, owner))
+            {
+                framework.StyleSource = null;
+            }
         }
 
         /// <summary>Opens the popup if it is closed and closes it if it is open, as the overflow button does.</summary>
