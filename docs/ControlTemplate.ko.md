@@ -154,6 +154,8 @@ nud.Template = new DelegateControlTemplate<NumericUpDown>((owner, ctx) =>
 | `NavigationView.ItemStyleName` | pane의 선택 가능한 행 | `ItemContainer` |
 | `NavigationList.ItemStyleName` | `ItemContainerStyleName`이 없을 때의 선택 가능한 행 | `ItemContainer` |
 
+`ButtonGroup`과 `ToolBar`는 담은 컨트롤의 `StyleName`을 지정하지 않습니다. 스타일 이름이 없는 그룹 버튼과 툴바 항목은 그 자리의 스타일을 기본 스타일로 받으므로, 앱의 타입 규칙이 그 컨트롤에도 닿고 규칙이 정한 값이 우선합니다. `ButtonGroup.ButtonStyleName`이나 `ToolBar.ButtonStyleName`처럼 그 자리의 이름으로 정의한 스타일은 타입 규칙보다 먼저 선택되어 프레임워크 스타일을 대신하며, 그룹의 `ItemPadding`은 그 아래에서 계속 적용됩니다. `Items`로 툴바 그룹에 넣은 컨트롤은 자기 스타일 이름이 없으면 툴바 스타일을 받습니다.
+
 ```csharp
 window.StyleSheet.Define(ComboBox.PopupStyleName, () => Style.DeriveFromDefault<ListBox>(
     setters: [Setter.Create(Control.CornerRadiusProperty, 8.0)]));
