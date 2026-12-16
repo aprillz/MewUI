@@ -158,6 +158,8 @@ The style name a control gives one of its inner elements is a public `...StyleNa
 | `NavigationView.ItemStyleName` | A selectable row of the pane | `ItemContainer` |
 | `NavigationList.ItemStyleName` | A selectable row when `ItemContainerStyleName` is not set | `ItemContainer` |
 
+`ButtonGroup` and `ToolBar` do not set the `StyleName` of the controls they hold. A group button or a toolbar entry that names no style takes the style of its place as its default style, so a type rule of the application reaches it and wins for what it states. A style defined under the name of the place, such as `ButtonGroup.ButtonStyleName` or `ToolBar.ButtonStyleName`, is chosen ahead of a type rule and stands in for the framework's style; the `ItemPadding` of a group still applies under it. A control added to a toolbar group with `Items` takes the toolbar style unless it names its own.
+
 ```csharp
 window.StyleSheet.Define(ComboBox.PopupStyleName, () => Style.DeriveFromDefault<ListBox>(
     setters: [Setter.Create(Control.CornerRadiusProperty, 8.0)]));
