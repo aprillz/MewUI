@@ -9,6 +9,8 @@ public abstract partial class FrameworkElement
     {
         public string? StyleName { get; set; }
 
+        public IOwnerStyleSource? StyleSource { get; set; }
+
         public bool ForceApply { get; set; }
 
         public bool NameResolved { get; set; }
@@ -78,6 +80,23 @@ public abstract partial class FrameworkElement
                 {
                     ResolveAndApplyStyle(animate: true);
                 }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The control that owns this element and lays its settings for it, and the style it gives it, under the style
+    /// the element selects.
+    /// </summary>
+    internal IOwnerStyleSource? StyleSource
+    {
+        get => _styleState?.StyleSource;
+        set
+        {
+            if (!ReferenceEquals(_styleState?.StyleSource, value))
+            {
+                (_styleState ??= new StyleState()).StyleSource = value;
+                ResolveAndApplyStyle();
             }
         }
     }
@@ -185,18 +204,23 @@ public abstract partial class FrameworkElement
     }
 
     /// <summary>
-    /// The style layered under the selected one: the default style of the type, or none when the selected
-    /// style replaces the default look.
+    /// The style layered under the selected one: the default style of the type with what the owner of the
+    /// element lays over it, as far as <paramref name="layers"/> leaves them.
     /// </summary>
-    private protected virtual Style? ResolveDefaultStyle(bool overridden)
-        => overridden ? null : DefaultStyles.GetStyleForTypeChain(GetType());
+    private Style? ResolveDefaultStyle(DefaultStyleLayers layers)
+        => _styleState?.StyleSource?.GetDefaultStyle(this, layers)
+            ?? (layers == DefaultStyleLayers.None ? null : DefaultStyles.GetStyleForTypeChain(GetType()));
 
-    internal void SetStyle(Style? style, bool snap = true)
+    /// <param name="isOwnerStyle">Whether <paramref name="style"/> is the application's own style for the place the element has in its owner.</param>
+    internal void SetStyle(Style? style, bool snap = true, bool isOwnerStyle = false)
     {
         style?.Freeze();
         ValidateStyleTarget(style);
 
-        var defaultStyle = ResolveDefaultStyle(style?.OverridesDefaultStyle == true);
+        var defaultStyle = ResolveDefaultStyle(
+            style?.OverridesDefaultStyle == true ? DefaultStyleLayers.None
+            : isOwnerStyle ? DefaultStyleLayers.WithoutOwnerStyle
+            : DefaultStyleLayers.Full);
         defaultStyle?.Freeze();
         ValidateStyleTarget(defaultStyle);
 
@@ -351,8 +375,21 @@ public abstract partial class FrameworkElement
         // 1. StyleName → walk StyleSheet chain
         // 2. StyleSheet type rule → nearest container type-matched rule, which may name its style rather
         //    than hold it. Either way an unresolved name is the same situation, so it is handled once.
-        var resolved = StyleScopeResolver.Resolve(
-            this, styleName, applicationStyleSheet, out string? unresolvedName);
+        // An element its owner gives a style, and that names no style, first takes the application's own
+        // definition of that style name, ahead of a type rule; the definition then stands in for the owner's style.
+        string? ownerStyleName = state?.StyleSource?.GetStyleName(this);
+        string? unresolvedName = null;
+        var resolved = styleName == null && ownerStyleName != null
+            ? StyleScopeResolver.ResolveApplicationDefined(this, ownerStyleName, applicationStyleSheet)
+            : null;
+        bool isOwnerStyle = resolved != null;
+        if (resolved == null)
+        {
+            resolved = StyleScopeResolver.Resolve(
+                this, styleName, applicationStyleSheet, out unresolvedName, out string? resolvedName);
+            // An element that names the style its owner gives it wears that style alone, not the owner's style under it as well.
+            isOwnerStyle = ownerStyleName != null && resolvedName == ownerStyleName;
+        }
 
         if (styleName != null && resolved == null)
         {
@@ -383,7 +420,7 @@ public abstract partial class FrameworkElement
         // Transitions only make sense for a runtime swap on an attached, already-styled
         // element; initial attach, theme change, and detached resolution snap.
         bool snap = !animate || (state.Style == null && state.DefaultStyle == null) || FindVisualRoot() is not Window;
-        SetStyle(resolved, snap);
+        SetStyle(resolved, snap, isOwnerStyle);
     }
 
     protected sealed override void ResolveVisualState(bool snap)

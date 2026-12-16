@@ -7,7 +7,7 @@ namespace Aprillz.MewUI.Controls;
 /// A scrollable items host without built-in selection semantics.
 /// </summary>
 [TemplatePart(PART_ITEMS_HOST, typeof(Border), IsRequired = true)]
-public partial class ItemsControl : ScrollableItemsBase, IItemStyleSource
+public partial class ItemsControl : ScrollableItemsBase, IOwnerStyleSource
 {
     static ItemsControl() { }
 
@@ -605,18 +605,37 @@ public partial class ItemsControl : ScrollableItemsBase, IItemStyleSource
     /// <summary>The corner radius this control gives a container, or null when its style keeps its own.</summary>
     private protected virtual double? ItemCornerRadiusFor(ItemContainer container) => null;
 
-    Style? IItemStyleSource.GetItemDefaultStyle(ItemContainer container, bool overridden)
-        => _itemStyles.Get(container.GetType(), overridden, ItemPaddingFor(container), ItemCornerRadiusFor(container));
+    Style? IOwnerStyleSource.GetDefaultStyle(FrameworkElement element, DefaultStyleLayers layers)
+        => element is ItemContainer container
+            ? _itemStyles.Get(container.GetType(), layers, ItemPaddingFor(container), ItemCornerRadiusFor(container))
+            : GetItemContentDefaultStyle(element, layers);
+
+    string? IOwnerStyleSource.GetStyleName(FrameworkElement element)
+        => element is ItemContainer ? null : GetItemContentStyleName(element);
+
+    /// <summary>The style this control lays under the style of an element its items show; null for the default style of its type.</summary>
+    private protected virtual Style? GetItemContentDefaultStyle(FrameworkElement element, DefaultStyleLayers layers) => null;
+
+    /// <summary>The name of the style this control gives an element its items show; null for none.</summary>
+    private protected virtual string? GetItemContentStyleName(FrameworkElement element) => null;
+
+    /// <summary>Drops the styles a derived control built for the elements its items show.</summary>
+    private protected virtual void ClearItemContentStyles() { }
 
     /// <summary>Drops the item styles after a setting they carry changed, and restyles the realized containers.</summary>
     private protected void InvalidateItemStyles()
     {
         _itemStyles.Clear();
+        ClearItemContentStyles();
         ContainerPresenter?.VisitRealized((int _, FrameworkElement element) =>
         {
             if (element is ItemContainer container && ReferenceEquals(container.StyleSource, this))
             {
                 container.ResolveAndApplyStyle();
+                if (container.Content is FrameworkElement content && ReferenceEquals(content.StyleSource, this))
+                {
+                    content.ResolveAndApplyStyle();
+                }
             }
         });
     }
