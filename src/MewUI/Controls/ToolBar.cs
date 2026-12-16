@@ -8,22 +8,22 @@ namespace Aprillz.MewUI.Controls;
 /// toolbar's height is what the application asked for and does not change as the window resizes.
 /// </summary>
 [TemplatePart(PART_ITEMS_HOST, typeof(Border), IsRequired = true)]
-public sealed partial class ToolBar : Control, IVisualTreeHost
+public sealed partial class ToolBar : Control, IVisualTreeHost, IOwnerStyleSource
 {
     static ToolBar() { }
 
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<ToolBar>(DefaultStyles.CreateToolBarStyle);
 
-    /// <summary>Name of the style a button entry wears; a button the application hosts can name it too.</summary>
+    /// <summary>Name of the style of a button entry: a style the application defines under it replaces the framework's for a button entry that names no style.</summary>
     public static readonly string ButtonStyleName =
         FrameworkNamedStyles.RegisterName("toolbar-button", DefaultStyles.CreateToolBarButtonStyle);
 
-    /// <summary>Name of the style a toggle entry wears; a toggle button the application hosts can name it too.</summary>
+    /// <summary>Name of the style of a toggle entry: a style the application defines under it replaces the framework's for a toggle entry that names no style.</summary>
     public static readonly string ToggleButtonStyleName =
         FrameworkNamedStyles.RegisterName("toolbar-toggle-button", DefaultStyles.CreateToolBarToggleButtonStyle);
 
-    /// <summary>Name of the style a label entry wears; a label the application hosts can name it too.</summary>
+    /// <summary>Name of the style of a label entry: a style the application defines under it replaces the framework's for a label entry that names no style.</summary>
     public static readonly string LabelStyleName =
         FrameworkNamedStyles.RegisterName("toolbar-label", DefaultStyles.CreateToolBarLabelStyle);
 
@@ -352,7 +352,7 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
                 // materialized here from the same command presentation a button would have used.
                 var toggleButton = new ToggleButton
                 {
-                    StyleName = ToggleButtonStyleName,
+                    StyleSource = this,
                     Command = toggle.Command,
                     CommandData = toggle.CommandData,
                     Content = BuildCommandContent(toggle),
@@ -382,7 +382,7 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
                 // from the entry or the toolbar, and an entry with no icon has to fall back to text.
                 return new Button
                 {
-                    StyleName = ButtonStyleName,
+                    StyleSource = this,
                     Command = item.Command,
                     CommandData = item.CommandData,
                     Content = BuildCommandContent(item),
@@ -394,7 +394,7 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
             case ToolBarLabelItem label:
                 return new Label
                 {
-                    StyleName = LabelStyleName,
+                    StyleSource = this,
                     Text = label.Text,
 
                     // A label runs nothing, so a press on it belongs to the group under it: that is what
@@ -403,12 +403,49 @@ public sealed partial class ToolBar : Control, IVisualTreeHost
                 };
 
             case ToolBarHost host:
+                if (host.TakesToolBarStyle && host.Content is FrameworkElement hosted)
+                {
+                    hosted.StyleSource = this;
+                }
+
                 return host.Content ?? new Border();
 
             default:
                 return new Border();
         }
     }
+
+    // The style of each kind of entry, as the default style it is: apart from the style of the same name, which a
+    // control selects.
+    private static Style? _buttonDefaultStyle;
+    private static Style? _toggleButtonDefaultStyle;
+    private static Style? _labelDefaultStyle;
+
+    Style? IOwnerStyleSource.GetDefaultStyle(FrameworkElement element, DefaultStyleLayers layers)
+    {
+        if (layers == DefaultStyleLayers.Full)
+        {
+            return element switch
+            {
+                ToggleButton => DefaultStyles.OwnerDefaultStyle(ref _toggleButtonDefaultStyle, DefaultStyles.CreateToolBarToggleButtonStyle),
+                Button => DefaultStyles.OwnerDefaultStyle(ref _buttonDefaultStyle, DefaultStyles.CreateToolBarButtonStyle),
+                Label => DefaultStyles.OwnerDefaultStyle(ref _labelDefaultStyle, DefaultStyles.CreateToolBarLabelStyle),
+                _ => DefaultStyles.GetStyleForTypeChain(element.GetType()),
+            };
+        }
+        else
+        {
+            return layers == DefaultStyleLayers.None ? null : DefaultStyles.GetStyleForTypeChain(element.GetType());
+        }
+    }
+
+    string? IOwnerStyleSource.GetStyleName(FrameworkElement element) => element switch
+    {
+        ToggleButton => ToggleButtonStyleName,
+        Button => ButtonStyleName,
+        Label => LabelStyleName,
+        _ => null,
+    };
 
     private Element? BuildCommandContent(ToolBarItem item)
     {

@@ -192,33 +192,12 @@ public static class ToolBarExtensions
 
         foreach (var element in elements)
         {
-            ApplyToolBarLook(element);
-            group.Items.Add(new ToolBarHost(element));
+            // A control added here looks like an entry unless it names its own style; Host leaves everything alone.
+            bool takesToolBarStyle = element is Control { StyleName: null };
+            group.Items.Add(new ToolBarHost(element) { TakesToolBarStyle = takesToolBarStyle });
         }
 
         return group;
-    }
-
-    /// <summary>
-    /// Names the toolbar style for the kinds of control a toolbar has a look for. Only <see cref="Items"/>
-    /// does this: it is the entry point an application chooses when it wants a toolbar built from
-    /// controls, so what goes through it should look like one. A control that already names a style keeps
-    /// it, and <see cref="Host"/> leaves everything alone.
-    /// </summary>
-    private static void ApplyToolBarLook(Element element)
-    {
-        if (element is not Control control || control.StyleName != null)
-        {
-            return;
-        }
-
-        control.StyleName = control switch
-        {
-            Controls.ToggleButton => ToolBar.ToggleButtonStyleName,
-            Controls.Button => ToolBar.ButtonStyleName,
-            Controls.Label => ToolBar.LabelStyleName,
-            _ => null,
-        };
     }
 
     /// <summary>
