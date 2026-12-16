@@ -3959,6 +3959,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
             return clientRegion;
         }
 
+        workAreaPx = GetPopupWorkArea(workAreaPx);
         var topLeft = PopupScreenToClient(new Point(workAreaPx.X, workAreaPx.Y), pinnedOrigin);
         var bottomRight = PopupScreenToClient(new Point(workAreaPx.Right, workAreaPx.Bottom), pinnedOrigin);
         return new Rect(
@@ -3967,6 +3968,14 @@ public partial class Window : ContentControl, ILayoutRoundingHost
             Math.Max(0, bottomRight.X - topLeft.X),
             Math.Max(0, bottomRight.Y - topLeft.Y));
     }
+
+    /// <summary>
+    /// The area, in screen pixels, that natively hosted popups of this window may use on a monitor, given that
+    /// monitor's work area; by default the work area itself. Override to let popups reach over a part of the screen
+    /// the work area leaves out, such as a strip the application keeps for itself.
+    /// </summary>
+    /// <param name="workAreaPx">The work area of the monitor the popup's anchor is on, in screen pixels.</param>
+    protected virtual Rect GetPopupWorkArea(Rect workAreaPx) => workAreaPx;
 
     /// <summary>
     /// <see cref="ClientToScreen"/> for a popup placed against <paramref name="pinnedClientOrigin"/>, as
