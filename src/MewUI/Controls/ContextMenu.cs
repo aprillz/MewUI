@@ -181,6 +181,8 @@ public sealed partial class ContextMenu : Control, ICommandSource, IVisualTreeHo
 
     private Popup? _rootPopup;
     private ContextMenu? _subMenuOwner;
+    // The style this menu gives the submenus it opens, rebuilt when its item metrics change.
+    private MenuStyleSource? _subMenuStyleSource;
     private Func<Window, Rect>? _subMenuPlacement;
     private Rect? _explicitAnchor;
     private MenuPlacement _activePlacement;
@@ -379,8 +381,77 @@ public sealed partial class ContextMenu : Control, ICommandSource, IVisualTreeHo
         _presetCommandTarget = target;
     }
 
-    /// <summary>Marks the menu as the drop-down of a menu bar item.</summary>
-    internal void SetDropDownOwner(MenuBar menuBar) => _dropDownOwner = menuBar;
+    /// <summary>Marks the menu as the drop-down of a menu bar item, which takes the font of the bar.</summary>
+    internal void SetDropDownOwner(MenuBar menuBar)
+    {
+        _dropDownOwner = menuBar;
+        StyleSource = MenuStyleSource.DropDown;
+    }
+
+    /// <summary>
+    /// The default style of a menu opened from a menu bar or from another menu: the menu style with the theme font
+    /// taken out, so the font comes from the owner, and for a submenu also the foreground of its menu and over it
+    /// the item metrics of that menu. An application rule for menus goes over both, and a menu opened on any
+    /// other element keeps the theme font whatever the font of that element.
+    /// </summary>
+    private sealed class MenuStyleSource : IOwnerStyleSource
+    {
+        public static readonly MenuStyleSource DropDown = new(null);
+
+        // The menu whose submenus take its foreground and item metrics; null for a menu bar drop-down.
+        private readonly ContextMenu? _menu;
+        // By the layers of the default style that lie under them.
+        private readonly Style?[] _styles = new Style?[3];
+
+        public MenuStyleSource(ContextMenu? menu) => _menu = menu;
+
+        public Style? GetDefaultStyle(FrameworkElement element, DefaultStyleLayers layers)
+        {
+            var basedOn = layers == DefaultStyleLayers.None ? null : DefaultStyles.GetStyleForTypeChain(element.GetType());
+            if (_menu == null && layers != DefaultStyleLayers.Full)
+            {
+                return basedOn;
+            }
+
+            var cached = _styles[(int)layers];
+            if (cached != null && cached.BasedOn == basedOn)
+            {
+                return cached;
+            }
+
+            var setters = new List<SetterBase>(7);
+            if (layers == DefaultStyleLayers.Full)
+            {
+                setters.Add(Setter.Unset(TextElement.FontFamilyProperty));
+                setters.Add(Setter.Unset(TextElement.FontSizeProperty));
+                setters.Add(Setter.Unset(TextElement.FontWeightProperty));
+                if (_menu != null)
+                {
+                    // A submenu shares the background of its menu, so it takes the foreground that pairs with it.
+                    setters.Add(Setter.Unset(TextElement.ForegroundProperty));
+                }
+            }
+
+            if (_menu != null)
+            {
+                setters.Add(Setter.Create(ItemHeightProperty, _menu.ItemHeight));
+                setters.Add(Setter.Create(ItemPaddingProperty, _menu.ItemPadding));
+                setters.Add(Setter.Create(MaxMenuHeightProperty, _menu.MaxMenuHeight));
+            }
+
+            var style = new Style(typeof(ContextMenu))
+            {
+                BasedOn = basedOn,
+                Setters = setters,
+            };
+            style.MarkAsDefaultStyle();
+            return _styles[(int)layers] = style;
+        }
+
+        public string? GetStyleName(FrameworkElement element) => null;
+
+        public void Clear() => Array.Clear(_styles);
+    }
 
     /// <summary>Makes the menu and its submenus resolve commands through <paramref name="router"/> instead of the hosting window's.</summary>
     internal void SetCommandRouter(CommandRouter router) => _presetCommandRouter = router;
@@ -1730,24 +1801,8 @@ public sealed partial class ContextMenu : Control, ICommandSource, IVisualTreeHo
 
         CloseSubMenu();
 
-        var subMenuPopup = new ContextMenu(subMenu)
-        {
-            ItemHeight = ItemHeight,
-            MaxMenuHeight = MaxMenuHeight,
-            Foreground = Foreground,
-            ItemPadding = ItemPadding,
-            FontFamily = FontFamily,
-            FontSize = FontSize,
-            FontWeight = FontWeight,
-        };
-        if (!double.IsNaN(subMenu.ItemHeight) && subMenu.ItemHeight > 0)
-        {
-            subMenuPopup.ItemHeight = subMenu.ItemHeight;
-        }
-        if (subMenu.ItemPadding is Thickness subPadding)
-        {
-            subMenuPopup.ItemPadding = subPadding;
-        }
+        // The submenu's own item metrics, set from its model, go over those of this menu.
+        var subMenuPopup = new ContextMenu(subMenu) { StyleSource = _subMenuStyleSource ??= new MenuStyleSource(this) };
         CopyBackdropLookTo(subMenuPopup);
         subMenuPopup._parentMenu = this;
 
@@ -2001,6 +2056,14 @@ public sealed partial class ContextMenu : Control, ICommandSource, IVisualTreeHo
             property.Id == FontWeightProperty.Id)
         {
             _textLayouts.Invalidate();
+        }
+        else if (_subMenuStyleSource != null &&
+            (property.Id == ItemHeightProperty.Id ||
+             property.Id == ItemPaddingProperty.Id ||
+             property.Id == MaxMenuHeightProperty.Id))
+        {
+            _subMenuStyleSource.Clear();
+            _openSubMenu?.ResolveAndApplyStyle();
         }
 
         base.OnMewPropertyChanged(property);
