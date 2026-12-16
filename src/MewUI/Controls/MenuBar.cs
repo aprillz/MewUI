@@ -513,9 +513,6 @@ public sealed partial class MenuBar : Control, IVisualTreeHost
         SetOpenIndex(index);
 
         var popup = new ContextMenu(item.SubMenu);
-        popup.FontFamily = FontFamily;
-        popup.FontSize = FontSize;
-        popup.FontWeight = FontWeight;
         popup.SetCommandTarget(target);
         popup.SetDropDownOwner(this);
         popup.SystemBackdrop = PopupSystemBackdrop;
