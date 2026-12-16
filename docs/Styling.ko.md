@@ -422,7 +422,9 @@ Animation은 현재 유효한 소스 위에 값을 일시적으로 표시합니�
 
 ### Local 값과 트리거
 
-속성에 `Local` 값이 있으면 element trigger, binding, 스타일 후보는 유지되지만 가려집니다. Local 값을 지우면 다음 후보가 다시 드러납니다.
+속성에 `Local` 값이 있으면 element trigger와 스타일 후보는 유지되지만 가려집니다. `ClearLocalValue`로 Local 값을 지우면 다음 후보가 다시 드러납니다.
+
+바인딩은 규칙이 다릅니다. 한 속성에 바인딩과 Local 값은 함께 있을 수 없습니다. `SetValue`(CLR 속성 setter 포함)는 그 속성의 바인딩을 제거하고, `SetBinding`은 Local 값을 제거합니다. 따라서 `ClearLocalValue`로는 바인딩이 돌아오지 않으며, 바인딩을 되살리려면 `SetBinding`을 다시 호출합니다.
 
 ```csharp
 var btn = new Button().Content("빨간 버튼");
