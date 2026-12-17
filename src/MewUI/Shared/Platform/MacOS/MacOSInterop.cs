@@ -1107,6 +1107,29 @@ internal static unsafe class MacOSInterop
         return ObjC.MsgSend_nint(_nsApp, SelKeyWindow);
     }
 
+    /// <summary>Adds the application's windows to <paramref name="windows"/>, front to back.</summary>
+    public static void GetOrderedWindows(List<nint> windows)
+    {
+        EnsureApplicationInitialized();
+        if (_nsApp == 0)
+        {
+            return;
+        }
+
+        nint ordered = ObjC.MsgSend_nint(_nsApp, ObjC.Sel("orderedWindows"));
+        if (ordered == 0)
+        {
+            return;
+        }
+
+        ulong count = ObjC.MsgSend_ulong(ordered, ObjC.Sel("count"));
+        nint objectAtIndex = ObjC.Sel("objectAtIndex:");
+        for (ulong index = 0; index < count; index++)
+        {
+            windows.Add(ObjC.MsgSend_nint_ulong(ordered, objectAtIndex, index));
+        }
+    }
+
     private static nint CreateWakeEvent()
     {
         // NSEventTypeApplicationDefined = 15 (historical), but for "other" events we can use subtype and data.

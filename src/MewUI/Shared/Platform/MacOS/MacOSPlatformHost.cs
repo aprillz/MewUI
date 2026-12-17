@@ -684,13 +684,80 @@ public sealed class MacOSPlatformHost : IPlatformHost
             return;
         }
 
+        bool keyClosed = false;
+        Window? keyOwner = null;
         for (int i = 0; i < closed.Count; i++)
         {
             if (_windows.TryGetValue(closed[i], out var backend))
             {
+                if (backend.WasKeyWhenClosed)
+                {
+                    keyClosed = true;
+                    keyOwner = backend.OwnerWhenClosed;
+                }
+
                 backend.Dispose();
             }
         }
+
+        if (keyClosed)
+        {
+            PassKeyToRemainingWindow(keyOwner);
+        }
+    }
+
+    /// <summary>Makes the owner, or else the frontmost remaining window, key after the key window closed.</summary>
+    private void PassKeyToRemainingWindow(Window? owner)
+    {
+        // AppKit leaves the application without a key window here, unlike under [NSApp run].
+        if (!_running || !MacOSInterop.IsApplicationActive() || MacOSInterop.GetKeyWindow() != 0)
+        {
+            return;
+        }
+
+        Window? target = null;
+        if (owner != null && CanTakeKey(owner, requireNormalKind: false))
+        {
+            target = owner;
+        }
+        else
+        {
+            var ordered = new List<nint>();
+            MacOSInterop.GetOrderedWindows(ordered);
+            foreach (var handle in ordered)
+            {
+                if (_windows.TryGetValue(handle, out var candidate) && CanTakeKey(candidate.Window, requireNormalKind: true))
+                {
+                    target = candidate.Window;
+                    break;
+                }
+            }
+        }
+
+        if (target != null)
+        {
+            (target.GetTopModalChild() ?? target).Activate();
+        }
+    }
+
+    private bool CanTakeKey(Window window, bool requireNormalKind)
+    {
+        if (requireNormalKind && window.Kind != Controls.WindowKind.Normal)
+        {
+            return false;
+        }
+
+        foreach (var backend in _windows.Values)
+        {
+            if (ReferenceEquals(backend.Window, window))
+            {
+                return !backend.IsHidden
+                    && MacOSInterop.IsWindowVisible(backend.NsWindow)
+                    && !MacOSInterop.IsWindowMiniaturized(backend.NsWindow);
+            }
+        }
+
+        return false;
     }
 
     private void TryUpdateSystemTheme()

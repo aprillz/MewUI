@@ -65,6 +65,8 @@ internal sealed class MacOSWindowBackend : IWindowBackend, IWindowSystemBackdrop
     private readonly Dictionary<int, Key> _raisedKeyDowns = new();
     private bool _enabled = true;
     private bool _closedRaised;
+    private bool _keyWhenClosed;
+    private Window? _ownerWhenClosed;
     private readonly int[] _lastPressClickCounts = new int[5];
     private int _reshapeRendering;
     private long _defaultWindowLevel;
@@ -799,6 +801,12 @@ internal sealed class MacOSWindowBackend : IWindowBackend, IWindowSystemBackdrop
     /// <summary>Whether <see cref="Hide"/> ordered the window out; such a window is off screen but not closed.</summary>
     internal bool IsHidden => _hidden;
 
+    /// <summary>Whether the window was key when it closed.</summary>
+    internal bool WasKeyWhenClosed => _keyWhenClosed;
+
+    /// <summary>The window's owner at the time it closed.</summary>
+    internal Window? OwnerWhenClosed => _ownerWhenClosed;
+
     /// <summary>
     /// The level AppKit gives this kind of window. Window levels order windows across every application, so
     /// only an active application's windows may sit above the normal level, except a window the app keeps on top.
@@ -1314,6 +1322,9 @@ internal sealed class MacOSWindowBackend : IWindowBackend, IWindowSystemBackdrop
         _closedRaised = true;
         // A window closed while hidden is gone for good, so the host's cleanup must dispose it.
         _hidden = false;
+        // windowWillClose runs while the window is still key; AppKit picks no successor under this loop.
+        _keyWhenClosed = _nsWindow != 0 && ObjC.MsgSend_bool(_nsWindow, ObjC.Sel("isKeyWindow"));
+        _ownerWhenClosed = _window.Owner;
         try
         {
             _window.RaiseClosed();
