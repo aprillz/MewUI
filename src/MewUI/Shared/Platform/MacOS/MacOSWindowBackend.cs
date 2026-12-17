@@ -159,19 +159,7 @@ internal sealed class MacOSWindowBackend : IWindowBackend, IWindowSystemBackdrop
             return;
         }
 
-        const ulong NSWindowStyleMaskResizable = 8ul;
-        ulong mask = MacOSWindowInterop.GetWindowStyleMask(_nsWindow);
-
-        if (resizable)
-        {
-            mask |= NSWindowStyleMaskResizable;
-        }
-        else
-        {
-            mask &= ~NSWindowStyleMaskResizable;
-        }
-
-        MacOSWindowInterop.SetWindowStyleMask(_nsWindow, mask);
+        ApplyNativeChromeCapabilities();
 
         MacOSWindowInterop.ApplyContentSizeConstraints(_nsWindow, _window);
 
@@ -355,6 +343,7 @@ internal sealed class MacOSWindowBackend : IWindowBackend, IWindowSystemBackdrop
         }
 
         const ulong NSWindowStyleMaskMiniaturizable = 4;
+        const ulong NSWindowStyleMaskResizable = 8;
 
         ulong mask = MacOSWindowInterop.GetWindowStyleMask(_nsWindow);
         if (mask != 0)
@@ -364,6 +353,10 @@ internal sealed class MacOSWindowBackend : IWindowBackend, IWindowSystemBackdrop
             ulong updated = _window.CanMinimize
                 ? mask | NSWindowStyleMaskMiniaturizable
                 : mask & ~NSWindowStyleMaskMiniaturizable;
+            // Every style mask change starts from a preset that includes Resizable.
+            updated = _window.WindowSize.IsResizable
+                ? updated | NSWindowStyleMaskResizable
+                : updated & ~NSWindowStyleMaskResizable;
             if (updated != mask)
             {
                 MacOSWindowInterop.SetWindowStyleMask(_nsWindow, updated);
@@ -529,6 +522,8 @@ internal sealed class MacOSWindowBackend : IWindowBackend, IWindowSystemBackdrop
         {
             MacOSWindowInterop.SetWindowStyleMask(_nsWindow, value ? 0 : _defaultStyleMask);
         }
+
+        ApplyNativeChromeCapabilities();
     }
 
     private void ApplyTransparentStyleMask()
