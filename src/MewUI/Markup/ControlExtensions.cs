@@ -3564,6 +3564,210 @@ public static class ControlExtensions
     }
 
     #endregion
+
+    #region Obsolete item heights, presenters and mouse handlers
+
+    /// <summary>Sets the height of each item; obsolete form of <see cref="ItemsControl.ItemsLayout"/>.</summary>
+    [Obsolete("Use ItemsLayout(new RowsLayout { ItemHeight = ... }).")]
+    public static ListBox ItemHeight(this ListBox listBox, double itemHeight)
+    {
+        ArgumentNullException.ThrowIfNull(listBox);
+        listBox.ItemHeight = itemHeight;
+        return listBox;
+    }
+
+    /// <summary>Sets the height of each item; obsolete form of <see cref="ItemsControl.ItemsLayout"/>.</summary>
+    [Obsolete("Use ItemsLayout(new RowsLayout { ItemHeight = ... }).")]
+    public static ItemsControl ItemHeight(this ItemsControl itemsControl, double itemHeight)
+    {
+        ArgumentNullException.ThrowIfNull(itemsControl);
+        itemsControl.ItemHeight = itemHeight;
+        return itemsControl;
+    }
+
+    /// <summary>Sets the height of each row; obsolete form of <see cref="TreeView.ItemsLayout"/>.</summary>
+    [Obsolete("Use ItemsLayout(new RowsLayout { ItemHeight = ... }).")]
+    public static TreeView ItemHeight(this TreeView treeView, double itemHeight)
+    {
+        ArgumentNullException.ThrowIfNull(treeView);
+        treeView.ItemHeight = itemHeight;
+        return treeView;
+    }
+
+    /// <summary>Sets the height of each item of the drop-down list; obsolete form of <see cref="ComboBox.ItemsLayout"/>.</summary>
+    [Obsolete("Use ItemsLayout(new RowsLayout { ItemHeight = ... }).")]
+    public static ComboBox ItemHeight(this ComboBox comboBox, double value)
+    {
+        ArgumentNullException.ThrowIfNull(comboBox);
+        comboBox.ItemHeight = value;
+        return comboBox;
+    }
+
+    /// <summary>Lays the items out in rows of the height the list has, at the top; obsolete form of <see cref="RowsLayout"/>.</summary>
+    [Obsolete("Use ItemsLayout(new RowsLayout { ItemHeight = ... }).")]
+    public static ListBox FixedHeightPresenter(this ListBox listBox)
+    {
+        ArgumentNullException.ThrowIfNull(listBox);
+        listBox.UseFixedRows(double.NaN, ItemsAnchor.Top);
+        return listBox;
+    }
+
+    /// <summary>Lays the items out in rows of <paramref name="itemHeight"/>, at the top; obsolete form of <see cref="RowsLayout"/>.</summary>
+    [Obsolete("Use ItemsLayout(new RowsLayout { ItemHeight = ... }).")]
+    public static ListBox FixedHeightPresenter(this ListBox listBox, double itemHeight)
+    {
+        ArgumentNullException.ThrowIfNull(listBox);
+        listBox.UseFixedRows(itemHeight, ItemsAnchor.Top);
+        return listBox;
+    }
+
+    /// <summary>Lays the items out in rows of the height the control has, at the top; obsolete form of <see cref="RowsLayout"/>.</summary>
+    [Obsolete("Use ItemsLayout(new RowsLayout { ItemHeight = ... }).")]
+    public static ItemsControl FixedHeightPresenter(this ItemsControl itemsControl)
+    {
+        ArgumentNullException.ThrowIfNull(itemsControl);
+        itemsControl.UseFixedRows(double.NaN, ItemsAnchor.Top);
+        return itemsControl;
+    }
+
+    /// <summary>Lays the items out in rows of the height the control has, against <paramref name="anchor"/>; obsolete form of <see cref="RowsLayout"/>.</summary>
+    [Obsolete("Use ItemsLayout(new RowsLayout { ItemHeight = ..., Anchor = ... }).")]
+    public static ItemsControl FixedHeightPresenter(this ItemsControl itemsControl, ItemsAnchor anchor)
+    {
+        ArgumentNullException.ThrowIfNull(itemsControl);
+        itemsControl.UseFixedRows(double.NaN, anchor);
+        return itemsControl;
+    }
+
+    /// <summary>Lays the items out in rows of <paramref name="itemHeight"/>, keeping the anchor of fixed rows; obsolete form of <see cref="RowsLayout"/>.</summary>
+    [Obsolete("Use ItemsLayout(new RowsLayout { ItemHeight = ... }).")]
+    public static ItemsControl FixedHeightPresenter(this ItemsControl itemsControl, double itemHeight)
+    {
+        ArgumentNullException.ThrowIfNull(itemsControl);
+        itemsControl.UseFixedRows(itemHeight, null);
+        return itemsControl;
+    }
+
+    /// <summary>Lays the items out in rows of <paramref name="itemHeight"/> against <paramref name="anchor"/>; obsolete form of <see cref="RowsLayout"/>.</summary>
+    [Obsolete("Use ItemsLayout(new RowsLayout { ItemHeight = ..., Anchor = ... }).")]
+    public static ItemsControl FixedHeightPresenter(this ItemsControl itemsControl, double itemHeight, ItemsAnchor anchor)
+    {
+        ArgumentNullException.ThrowIfNull(itemsControl);
+        itemsControl.UseFixedRows(itemHeight, anchor);
+        return itemsControl;
+    }
+
+    /// <summary>Lays the rows out at the height the grid has; obsolete form of <see cref="GridView.ItemsLayout"/>.</summary>
+    [Obsolete("Rows of one height are the default; use ItemsLayout(new RowsLayout { ItemHeight = ... }) for another height.")]
+    public static GridView FixedHeightPresenter(this GridView grid)
+    {
+        ArgumentNullException.ThrowIfNull(grid);
+        grid.ItemsLayout = RowsLayout.WithItemHeight(null, RowsLayout.HeightOf(grid.ItemsLayout, double.NaN));
+        return grid;
+    }
+
+    /// <summary>Lays the items out in rows as tall as their content, at the top; obsolete form of <see cref="RowsLayout"/>.</summary>
+    [Obsolete("Use ItemsLayout(new RowsLayout()).")]
+    public static ListBox VariableHeightPresenter(this ListBox listBox)
+    {
+        ArgumentNullException.ThrowIfNull(listBox);
+        listBox.ItemsLayout = new RowsLayout();
+        return listBox;
+    }
+
+    /// <summary>Lays the items out in rows as tall as their content, at the top; obsolete form of <see cref="RowsLayout"/>.</summary>
+    [Obsolete("Use ItemsLayout(new RowsLayout()).")]
+    public static ItemsControl VariableHeightPresenter(this ItemsControl itemsControl)
+    {
+        ArgumentNullException.ThrowIfNull(itemsControl);
+        itemsControl.ItemsLayout = new RowsLayout();
+        return itemsControl;
+    }
+
+    /// <summary>Lays the items out in rows as tall as their content, against <paramref name="anchor"/>; obsolete form of <see cref="RowsLayout"/>.</summary>
+    [Obsolete("Use ItemsLayout(new RowsLayout { Anchor = ... }).")]
+    public static ItemsControl VariableHeightPresenter(this ItemsControl itemsControl, ItemsAnchor anchor)
+    {
+        ArgumentNullException.ThrowIfNull(itemsControl);
+        itemsControl.ItemsLayout = new RowsLayout { Anchor = anchor };
+        return itemsControl;
+    }
+
+    /// <summary>Lays the rows out as tall as their content; obsolete form of <see cref="GridView.ItemsLayout"/>.</summary>
+    [Obsolete("Use ItemsLayout(new RowsLayout()).")]
+    public static GridView VariableHeightPresenter(this GridView grid)
+    {
+        ArgumentNullException.ThrowIfNull(grid);
+        grid.ItemsLayout = new RowsLayout();
+        return grid;
+    }
+
+    /// <summary>Realizes every item at the height of its content, at the top; obsolete form of <see cref="ItemsControl.ItemsLayout"/>.</summary>
+    [Obsolete("Use ItemsLayout(new RowsLayout()) for rows as tall as their content.")]
+    public static ListBox StackPresenter(this ListBox listBox)
+    {
+        ArgumentNullException.ThrowIfNull(listBox);
+        listBox.ItemsLayout = new StackLayout();
+        return listBox;
+    }
+
+    /// <summary>Realizes every item at the height of its content, at the top; obsolete form of <see cref="ItemsControl.ItemsLayout"/>.</summary>
+    [Obsolete("Use ItemsLayout(new RowsLayout()) for rows as tall as their content.")]
+    public static ItemsControl StackPresenter(this ItemsControl itemsControl)
+    {
+        ArgumentNullException.ThrowIfNull(itemsControl);
+        itemsControl.ItemsLayout = new StackLayout();
+        return itemsControl;
+    }
+
+    /// <summary>Realizes every item at the height of its content, against <paramref name="anchor"/>; obsolete form of <see cref="ItemsControl.ItemsLayout"/>.</summary>
+    [Obsolete("Use ItemsLayout(new RowsLayout { Anchor = ... }) for rows as tall as their content.")]
+    public static ItemsControl StackPresenter(this ItemsControl itemsControl, ItemsAnchor anchor)
+    {
+        ArgumentNullException.ThrowIfNull(itemsControl);
+        itemsControl.ItemsLayout = new StackLayout { Anchor = anchor };
+        return itemsControl;
+    }
+
+    /// <summary>Lays the items out in cells of one size filling each line; obsolete form of <see cref="WrapLayout"/>.</summary>
+    [Obsolete("Use ItemsLayout(new WrapLayout { ItemWidth = ..., ItemHeight = ... }).")]
+    public static ListBox WrapPresenter(this ListBox listBox, double itemWidth, double itemHeight)
+    {
+        ArgumentNullException.ThrowIfNull(listBox);
+        listBox.ItemsLayout = new WrapLayout { ItemWidth = itemWidth, ItemHeight = itemHeight };
+        return listBox;
+    }
+
+    /// <summary>Lays the items out in cells of one size filling each line; obsolete form of <see cref="WrapLayout"/>.</summary>
+    [Obsolete("Use ItemsLayout(new WrapLayout { ItemWidth = ..., ItemHeight = ... }).")]
+    public static ItemsControl WrapPresenter(this ItemsControl itemsControl, double itemWidth, double itemHeight)
+    {
+        ArgumentNullException.ThrowIfNull(itemsControl);
+        itemsControl.ItemsLayout = new WrapLayout { ItemWidth = itemWidth, ItemHeight = itemHeight };
+        return itemsControl;
+    }
+
+    /// <summary>Adds a mouse enter handler that takes no argument; obsolete form of the handler that takes the event.</summary>
+    [Obsolete("Use OnMouseEnter(Action<MouseEventArgs>), for example OnMouseEnter(_ => ...).")]
+    public static T OnMouseEnter<T>(this T element, Action handler) where T : UIElement
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        ArgumentNullException.ThrowIfNull(handler);
+        element.MouseEnter += _ => handler();
+        return element;
+    }
+
+    /// <summary>Adds a mouse leave handler that takes no argument; obsolete form of the handler that takes the event.</summary>
+    [Obsolete("Use OnMouseLeave(Action<MouseEventArgs>), for example OnMouseLeave(_ => ...).")]
+    public static T OnMouseLeave<T>(this T element, Action handler) where T : UIElement
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        ArgumentNullException.ThrowIfNull(handler);
+        element.MouseLeave += _ => handler();
+        return element;
+    }
+
+    #endregion
 }
 
 #pragma warning restore CS0618
