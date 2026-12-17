@@ -68,6 +68,26 @@ public sealed record RowsLayout : ItemsLayout
     internal static double HeightOf(ItemsLayout? layout, double defaultHeight)
         => layout is RowsLayout rows && !double.IsNaN(rows.ItemHeight) ? rows.ItemHeight : defaultHeight;
 
+    /// <summary>
+    /// The layout the obsolete item height setters leave: rows of <paramref name="itemHeight"/> keeping the anchor of
+    /// rows already set, or null, the control's own layout, for a height that is not a positive size.
+    /// </summary>
+    internal static RowsLayout? WithItemHeight(ItemsLayout? layout, double itemHeight)
+    {
+        if (!double.IsFinite(itemHeight) || itemHeight <= 0)
+        {
+            return null;
+        }
+        else if (layout is RowsLayout rows)
+        {
+            return rows with { ItemHeight = itemHeight };
+        }
+        else
+        {
+            return new RowsLayout { ItemHeight = itemHeight };
+        }
+    }
+
     /// <summary>The row height a list or a tree takes from the theme, the same so the two line up side by side.</summary>
     internal static double DefaultListRowHeight(Theme theme) => Math.Max(18, theme.Metrics.BaseControlHeight - 2);
 }
@@ -142,7 +162,24 @@ public sealed class ItemsPanelTemplate
 /// <summary>Every item realized at the height of its content.</summary>
 internal sealed record StackLayout : ItemsLayout
 {
-    internal override IItemsPresenter CreatePresenter() => new StackItemsPresenter();
+    /// <summary>Gets the viewport edge the items rest against.</summary>
+    internal ItemsAnchor Anchor { get; init; }
 
-    internal override bool TryApply(IItemsPresenter presenter) => presenter is StackItemsPresenter;
+    internal override IItemsPresenter CreatePresenter()
+    {
+        var presenter = new StackItemsPresenter();
+        TryApply(presenter);
+        return presenter;
+    }
+
+    internal override bool TryApply(IItemsPresenter presenter)
+    {
+        if (presenter is not StackItemsPresenter)
+        {
+            return false;
+        }
+
+        presenter.Anchor = Anchor;
+        return true;
+    }
 }

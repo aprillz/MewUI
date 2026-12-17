@@ -40,6 +40,15 @@ public static class GridViewExtensions
         return gridView;
     }
 
+    /// <summary>Sets the height of each row; obsolete form of <see cref="GridView.ItemsLayout"/>.</summary>
+    [Obsolete("Use ItemsLayout(new RowsLayout { ItemHeight = ... }).")]
+    public static GridView RowHeight(this GridView gridView, double rowHeight)
+    {
+        ArgumentNullException.ThrowIfNull(gridView);
+        gridView.RowHeight = rowHeight;
+        return gridView;
+    }
+
     /// <summary>
     /// Sets <see cref="GridView.ItemsSource"/> to a view over the list.
     /// </summary>
