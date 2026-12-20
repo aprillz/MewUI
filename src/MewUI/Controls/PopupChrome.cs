@@ -29,6 +29,8 @@ internal sealed class PopupChrome : FrameworkElement, IVisualTreeHost
 
     private readonly UIElement _child;
     private SystemBackdrop _material = SystemBackdrop.None;
+    // The content corner the shadow was last drawn around, so a corner change alone redraws it.
+    private double _shadowCornerRadius;
 
     internal PopupChrome(UIElement child)
     {
@@ -132,6 +134,12 @@ internal sealed class PopupChrome : FrameworkElement, IVisualTreeHost
 
         // The popup window is the surface that draws this subtree, so it queues the change as well.
         HostSurface?.NotifyDescendantRenderDirty(ref request);
+
+        // The shadow is recorded here, not in the content, so a new content corner would leave the old outline.
+        if (ResolveShadowCornerRadius() != _shadowCornerRadius)
+        {
+            InvalidateVisual();
+        }
     }
 
     /// <inheritdoc/>
@@ -153,6 +161,12 @@ internal sealed class PopupChrome : FrameworkElement, IVisualTreeHost
     }
 
     private double ShadowOpacity => GetValue(ShadowOpacityProperty);
+
+    /// <summary>The corner of the shadow and of the box it leaves clear: the content's own, or the theme's where the content has no corner to tell.</summary>
+    private double ResolveShadowCornerRadius()
+        => _child is Control or SystemBackdropElement
+            ? _child.BackdropCornerRadius.TopLeft
+            : Theme.Metrics.ControlCornerRadius;
 
     protected override Size MeasureContent(Size availableSize)
     {
@@ -210,8 +224,9 @@ internal sealed class PopupChrome : FrameworkElement, IVisualTreeHost
             return;
         }
 
+        _shadowCornerRadius = ResolveShadowCornerRadius();
         var dpiScale = GetDpi() / 96.0;
-        double radius = LayoutRounding.RoundToPixel(Theme.Metrics.ControlCornerRadius, dpiScale);
+        double radius = LayoutRounding.RoundToPixel(_shadowCornerRadius, dpiScale);
         int strength = Theme.IsDark ? 128 : 64;
         byte alpha = (byte)(strength * opacity);
 

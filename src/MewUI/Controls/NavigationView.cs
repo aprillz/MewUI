@@ -131,6 +131,9 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         _paneLayout.Children(_footerPane.DockBottom(), _pane);
         _paneHost = new Border { Child = _paneLayout, StyleName = _inlinePaneStyleName };
         _paneHost.WithTheme((t, _) => ApplyPaneLook(t));
+        // A style sheet may round the overlay card differently from the theme; its shadow follows.
+        _paneHost.ObserveProperty(CornerRadiusProperty, _ => SyncPaneShadowRadius());
+        _paneHost.ObserveProperty(Border.NonUniformCornerRadiusProperty, _ => SyncPaneShadowRadius());
         RecordTemplatedParent(_paneHost, this);
         _paneHost.Parent = this;
 
@@ -616,8 +619,11 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
             _paneHost.StyleName = _materialPaneStyleName;
         }
 
-        _paneShadow.SetLook(theme.Metrics.ControlCornerRadius, Color.FromArgb(theme.IsDark ? (byte)128 : (byte)64, 0, 0, 0));
+        _paneShadow.SetColor(Color.FromArgb(theme.IsDark ? (byte)128 : (byte)64, 0, 0, 0));
+        SyncPaneShadowRadius();
     }
+
+    private void SyncPaneShadowRadius() => _paneShadow.SetRadius(_paneHost.BackdropCornerRadius.TopLeft);
 
     private static string RegisterPaneListStyle(string name)
     {
@@ -876,14 +882,24 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
     {
         private double _radius;
         private Color _color;
-        internal void SetLook(double radius, Color color)
+        internal void SetRadius(double radius)
         {
-            if (radius == _radius && color == _color)
+            if (radius == _radius)
             {
                 return;
             }
 
             _radius = radius;
+            InvalidateVisual();
+        }
+
+        internal void SetColor(Color color)
+        {
+            if (color == _color)
+            {
+                return;
+            }
+
             _color = color;
             InvalidateVisual();
         }

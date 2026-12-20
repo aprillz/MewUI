@@ -109,7 +109,23 @@ public abstract partial class Control : TextElement
     /// </summary>
     internal bool OpensOpaqueBackdropScope => FillsBoundsOpaquely && !HasSystemBackdropHoleBelow() && !HasBackdropBelow();
 
-    internal override CornerRadius BackdropCornerRadius => new(CornerRadius);
+    internal override CornerRadius BackdropCornerRadius
+    {
+        get
+        {
+            if (TemplateVisualRoot is Control root)
+            {
+                // A clear square root shows no box of its own, so it says nothing about the shape.
+                var corners = root.BackdropCornerRadius;
+                if (corners != default || root.Background.A != 0)
+                {
+                    return corners;
+                }
+            }
+
+            return new(CornerRadius);
+        }
+    }
 
     /// <summary>
     /// Gets or sets the border color.
