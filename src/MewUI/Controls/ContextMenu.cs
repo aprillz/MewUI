@@ -761,7 +761,8 @@ public sealed partial class ContextMenu : Control, ICommandSource, IVisualTreeHo
             }
 
             var popup = EnsureRootPopup();
-            popup.PinToScreen = _pinToScreen;
+            // A submenu stays with the menu it opens from, which may have been left behind by the window.
+            popup.PinToScreen = _subMenuOwner == null && _pinToScreen;
             popup.PlacementTarget = _subMenuOwner ?? PlacementTarget;
             popup.IsOpen = true;
         }

@@ -35,15 +35,21 @@ internal sealed class HeadlessWindowBackend : IWindowBackend, IWindowSystemBackd
 
     public void SetPosition(double leftDip, double topDip) { }
 
-    public void SetPositionPx(int leftPx, int topPx) { }
+    /// <summary>Where the window was last moved to, in screen pixels; null when it was not moved.</summary>
+    public (int X, int Y)? PositionPx { get; private set; }
+
+    public void SetPositionPx(int leftPx, int topPx) => PositionPx = (leftPx, topPx);
 
     public void CaptureMouse() { }
 
     public void ReleaseMouseCapture() { }
 
-    public Point ClientToScreen(Point clientPointDip) => clientPointDip;
+    /// <summary>Where the client area starts on the screen; setting it moves the window.</summary>
+    public Point ClientOrigin { get; set; }
 
-    public Point ScreenToClient(Point screenPointPx) => screenPointPx;
+    public Point ClientToScreen(Point clientPointDip) => new(clientPointDip.X + ClientOrigin.X, clientPointDip.Y + ClientOrigin.Y);
+
+    public Point ScreenToClient(Point screenPointPx) => new(screenPointPx.X - ClientOrigin.X, screenPointPx.Y - ClientOrigin.Y);
 
     public void CenterOnOwner() { }
 
