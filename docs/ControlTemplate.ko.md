@@ -80,6 +80,35 @@ public class Badge : Control
 - 같은 이름을 두 번 등록하면 빌드 시점에 예외가 납니다.
 - 컨트롤은 `[TemplatePart(name, type, IsRequired = ...)]`로 파트를 선언합니다. 없으면 동작할 수 없는 파트는 `GetRequiredTemplateChild<T>`로 읽으며, 템플릿에 없으면 예외가 납니다. 선언과 다른 형식으로 등록한 파트는 `GetTemplateChild<T>`와 `GetRequiredTemplateChild<T>` 모두에서 예외가 납니다.
 
+#### 상태 속성과 파트의 모양
+
+파트의 보임, 투명도, 사용 가능 여부, 배치는 템플릿이 정합니다. 컨트롤은 근거가 되는 상태를 읽기 전용 속성으로 공개하고, 템플릿이 그 속성을 파트에 바인딩합니다. 바인딩을 빠뜨려도 예외는 나지 않고 파트가 상태를 따라가지 않습니다.
+
+| 컨트롤 | 상태 속성 | 바인딩할 곳 |
+|---|---|---|
+| `TextBox`, `PasswordBox`, `MultiLineTextBox` | `TextBase.IsPlaceholderVisible` | `PART_PLACEHOLDER`의 `IsVisible` |
+| `ComboBox`, `DatePicker` | `DropDownBase.IsPlaceholderVisible` | 템플릿이 만든 자리표시 요소의 `IsVisible` |
+| `NumericUpDown` | `IsEditing` | `PART_TEXT_BOX`의 `IsVisible`, 표시 요소의 `Opacity` 또는 `IsVisible` |
+| `SplitButton` | `IsPrimaryEnabled` | `PART_PRIMARY_BUTTON`의 `IsEnabled` |
+| `NavigationView` | `PaneHostWidth`, `PaneHostMargin` | `PART_PANE_HOST`의 `Width`, `Margin` |
+| `NavigationView` | `ContentHostMargin` | `PART_CONTENT_HOST`의 `Margin` |
+| `NavigationView` | `IsPaneToggleButtonVisible` | `PART_PANE_TOGGLE`의 `IsVisible` |
+
+파트에 직접 지정한 값은 바인딩보다 우선합니다. 바인딩할 속성에는 초기값을 지정하지 않습니다.
+
+#### 컨트롤이 쓰는 파트 속성
+
+파트가 맡은 역할 자체인 값은 컨트롤이 직접 씁니다. 템플릿이 같은 속성에 값을 지정하거나 바인딩해도 유지되지 않습니다.
+
+| 파트 | 컨트롤이 쓰는 속성 |
+|---|---|
+| `NumericUpDown.PART_TEXT_BOX` | `Text` |
+| `ScrollViewer`의 스크롤바 파트 | 범위, 값, 뷰포트 크기, 이동 단위, 보임 |
+| `ColorEditor`의 입력 파트 | 색, 알파, 범위, 값, 텍스트 |
+| `PopupOwnerBase.PART_POPUP` | `PlacementTarget`, `SizesToContent`, `CustomPlacement` |
+| `Calendar.PART_HEADER_BUTTON` | `Content` |
+| `PART_*_HOST` 호스트 파트 | `Child` |
+
 #### 파트 상호작용 계약 (PART_*)
 
 단순 조회를 넘어, 컨트롤이 **약속된 이름의 파트에 자기 동작을 배선**하는 계약이
@@ -134,9 +163,9 @@ nud.Template = new DelegateControlTemplate<NumericUpDown>((owner, ctx) =>
 
 - 스크롤바 파트가 없으면 템플릿을 적용한 `ScrollViewer`는 스크롤은 되지만 막대가 보이지 않습니다. 막대 파트는 뷰어의 범위와 값을 받고 오프셋을 움직입니다.
 - 텍스트 상자는 호스트 안에서 자기 `Padding`만큼 글자를 들여 놓습니다. 호스트 `Border`나 그 바깥 요소에 `Padding`을 바인딩하면 글자가 두 번 들어가므로 바인딩하지 않습니다. `MultiLineTextBox`의 스크롤바는 들여 놓지 않고 호스트 가장자리에 둡니다. 템플릿이 만든 자리표시 파트는 `Margin`에 `Padding`을 바인딩해 글자와 같은 자리에 맞춥니다.
-- 텍스트 상자의 자리표시 파트는 텍스트가 비어 있고 `Placeholder`가 지정된 동안만 보입니다. 파트가 있으면 텍스트 상자는 자리표시를 직접 그리지 않습니다.
+- 텍스트 상자의 자리표시 파트는 템플릿이 `IsVisible`을 `TextBase.IsPlaceholderVisible`에 바인딩해 보이고 숨깁니다. 이 속성은 텍스트가 비어 있고 `Placeholder`가 지정된 동안 `true`입니다. 파트가 있으면 텍스트 상자는 자리표시를 직접 그리지 않습니다.
 - 달력의 머리글 버튼 파트는 달력의 제목 `TextBlock`을 내용으로 받고, 이전과 다음 파트는 표시 월을 옮깁니다.
-- `NavigationView`는 세 파트가 `Grid` 같은 한 패널의 왼쪽 위에 겹쳐 놓이기를 기대합니다. 컨트롤이 창 폭, 열림 상태, 겹침 슬라이드에 따라 창 호스트의 `Width`, `Margin`과 내용 호스트의 `Margin`을 씁니다. 창 구분선은 템플릿이 그립니다.
+- `NavigationView`는 세 파트가 `Grid` 같은 한 패널의 왼쪽 위에 겹쳐 놓이기를 기대합니다. 컨트롤은 창 폭, 열림 상태, 겹침 슬라이드에 따라 정한 배치를 `PaneHostWidth`, `PaneHostMargin`, `ContentHostMargin`으로 공개합니다. 템플릿은 창 호스트의 `Width`와 `Margin`, 내용 호스트의 `Margin`을 이 속성들에, 토글의 `IsVisible`을 `IsPaneToggleButtonVisible`에 바인딩합니다. 바인딩이 없으면 파트가 배치되지 않습니다. 창 구분선은 템플릿이 그립니다.
 
 #### 안쪽 요소의 스타일 이름
 
