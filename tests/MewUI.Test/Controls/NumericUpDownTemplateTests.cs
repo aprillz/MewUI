@@ -257,6 +257,45 @@ public sealed class NumericUpDownTemplateTests
     }
 
     [TestMethod]
+    public void Parts_KeepWhatTheTemplateSetsThroughAnEditAndFollowTheDisabledState()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("GDI backend is Windows-only.");
+            return;
+        }
+
+        var display = new TextBlock { Opacity = 0.5 };
+        var editor = new TextBox();
+        var window = HeadlessWindow.Create();
+        var nud = new NumericUpDown
+        {
+            Template = new DelegateControlTemplate<NumericUpDown>((_, ctx) =>
+            {
+                ctx.Register(NumericUpDown.PART_DISPLAY_TEXT, display);
+                ctx.Register(NumericUpDown.PART_TEXT_BOX, editor);
+                ctx.Bind(editor, UIElement.IsVisibleProperty, NumericUpDown.IsEditingProperty);
+                return new Grid().Children(display, editor);
+            }),
+        };
+        window.Content = nud;
+        window.PerformLayout();
+        Assert.IsFalse(editor.IsVisible);
+
+        nud.BeginEdit();
+        Assert.IsTrue(editor.IsVisible);
+        Assert.IsTrue(editor.IsFocused, "the editor was not shown before the control focused it");
+        Assert.AreEqual(0.5, display.Opacity, "the control overwrote what the template set");
+
+        nud.CancelEdit();
+        Assert.IsFalse(editor.IsVisible);
+        Assert.AreEqual(0.5, display.Opacity, "the control overwrote what the template set");
+
+        nud.IsEnabled = false;
+        Assert.IsFalse(editor.IsEffectivelyEnabled, "the editor stays enabled in a disabled control");
+    }
+
+    [TestMethod]
     public void SpinnerHit_ResolvesToRepeatButtonAndStepsOnPress()
     {
         if (!OperatingSystem.IsWindows())

@@ -38,10 +38,15 @@ public sealed partial class SplitButton : Button
         MewProperty<SystemBackdrop?>.Register<SplitButton>(nameof(PopupSystemBackdrop), null, MewPropertyOptions.None,
             static (self, _, newValue) => self._menu.SetBackdrop(newValue));
 
+    private static readonly MewPropertyKey<bool> IsPrimaryEnabledPropertyKey =
+        MewProperty<bool>.RegisterReadOnly<SplitButton>(nameof(IsPrimaryEnabled), true);
+
+    /// <summary>Identifies the <see cref="IsPrimaryEnabled"/> property.</summary>
+    public static readonly MewProperty<bool> IsPrimaryEnabledProperty = IsPrimaryEnabledPropertyKey.Property;
+
     private readonly DropDownMenuController _menu;
     private Button? _primaryPart;
     private Button? _dropDownPart;
-    private bool _isPrimaryEnabled = true;
 
     // Removes beforefieldinit so the registration above runs on first instantiation rather than on
     // first static field access, which instantiating alone does not guarantee.
@@ -67,6 +72,12 @@ public sealed partial class SplitButton : Button
         get => GetValue(PopupSystemBackdropProperty);
         set => SetValue(PopupSystemBackdropProperty, value);
     }
+
+    /// <summary>
+    /// Gets whether the primary action can run: false while the command cannot execute. A template binds the enabled
+    /// state of the primary part to it.
+    /// </summary>
+    public bool IsPrimaryEnabled => GetValue(IsPrimaryEnabledProperty);
 
     /// <summary>Gets or sets the menu the drop-down face opens.</summary>
     public Menu? DropDownMenu
@@ -110,7 +121,6 @@ public sealed partial class SplitButton : Button
 
         _primaryPart.Click += OnPrimaryPartClick;
         _dropDownPart.Click += OnDropDownPartClick;
-        UpdatePrimaryPartEnabled();
     }
 
     protected override void OnTemplateDetached()
@@ -151,7 +161,7 @@ public sealed partial class SplitButton : Button
     /// </summary>
     protected override void OnClick()
     {
-        if (!_isPrimaryEnabled)
+        if (!IsPrimaryEnabled)
         {
             return;
         }
@@ -162,18 +172,9 @@ public sealed partial class SplitButton : Button
     protected override bool ComputeIsEnabledSuggestion()
     {
         // Button promotes CanExecute to the whole control; a split button keeps the drop-down
-        // reachable and applies the same answer to the primary face only.
-        _isPrimaryEnabled = QueryCommandCanExecute();
-        UpdatePrimaryPartEnabled();
+        // reachable and reports the same answer for the primary face only.
+        SetValue(IsPrimaryEnabledPropertyKey, QueryCommandCanExecute());
         return true;
-    }
-
-    private void UpdatePrimaryPartEnabled()
-    {
-        if (_primaryPart != null)
-        {
-            _primaryPart.IsEnabled = _isPrimaryEnabled;
-        }
     }
 
     private void OnIsDropDownOpenChanged(bool newValue)

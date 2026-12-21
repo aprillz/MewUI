@@ -36,7 +36,13 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
     public static readonly MewProperty<string> PlaceholderProperty =
         MewProperty<string>.Register<TextBase>(nameof(Placeholder), string.Empty,
             MewPropertyOptions.AffectsLayout | MewPropertyOptions.AffectsRender,
-            static (self, _, _) => self.SyncPlaceholderPart());
+            static (self, _, _) => self.UpdatePlaceholderVisibility());
+
+    private static readonly MewPropertyKey<bool> IsPlaceholderVisiblePropertyKey =
+        MewProperty<bool>.RegisterReadOnly<TextBase>(nameof(IsPlaceholderVisible), false);
+
+    /// <summary>Identifies the <see cref="IsPlaceholderVisible"/> property.</summary>
+    public static readonly MewProperty<bool> IsPlaceholderVisibleProperty = IsPlaceholderVisiblePropertyKey.Property;
 
     /// <summary>
     /// The host part of a template: a <see cref="Border"/> the control puts its text into. The text is drawn and edited
@@ -46,8 +52,8 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
     public const string PART_CONTENT_HOST = "PART_ContentHost";
 
     /// <summary>
-    /// The optional placeholder of a template, which the control shows only while the text is empty. Without it the
-    /// control draws <see cref="Placeholder"/> itself.
+    /// The optional placeholder of a template, which the template shows by binding its visibility to
+    /// <see cref="IsPlaceholderVisible"/>. Without it the control draws <see cref="Placeholder"/> itself.
     /// </summary>
     public const string PART_PLACEHOLDER = "PART_Placeholder";
 
@@ -72,7 +78,6 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
         MoveTextChildrenTo(_textArea);
         _contentHost.Child = _textArea;
         _placeholderPart = GetTemplateChild<UIElement>(PART_PLACEHOLDER);
-        SyncPlaceholderPart();
     }
 
     protected override void OnTemplateDetached()
@@ -99,14 +104,8 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
     /// <summary>Moves the control's child visuals, such as scroll bars, to <paramref name="parent"/>.</summary>
     private protected virtual void MoveTextChildrenTo(Element? parent) { }
 
-    /// <summary>Shows the template's placeholder only while the text is empty.</summary>
-    private void SyncPlaceholderPart()
-    {
-        if (_placeholderPart != null)
-        {
-            _placeholderPart.IsVisible = _document.TextLength == 0 && !string.IsNullOrEmpty(Placeholder);
-        }
-    }
+    private void UpdatePlaceholderVisibility()
+        => SetValue(IsPlaceholderVisiblePropertyKey, _document.TextLength == 0 && !string.IsNullOrEmpty(Placeholder));
 
     /// <summary>The control's border box, or the content host's area under a template, in which the text sits.</summary>
     private protected Rect GetTextFrame()
@@ -284,6 +283,9 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
         get => GetValue(PlaceholderProperty);
         set => SetValue(PlaceholderProperty, value ?? string.Empty);
     }
+
+    /// <summary>Gets whether the text is empty and there is a <see cref="Placeholder"/> to show in its place.</summary>
+    public bool IsPlaceholderVisible => GetValue(IsPlaceholderVisibleProperty);
 
     /// <summary>
     /// Gets or sets whether the text is read-only.
@@ -709,7 +711,7 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
         {
             (AutomationPeerIfCreated as Automation.TextBoxAutomationPeer)?.OnOwnerTextChanged();
         }
-        SyncPlaceholderPart();
+        UpdatePlaceholderVisibility();
         InvalidateMeasure();
         InvalidateVisual();
     }
