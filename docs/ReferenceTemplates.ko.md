@@ -163,6 +163,7 @@ public static class ReferenceTemplates
             Content = new ContentPresenter().CenterVertical(),
         }.Column(0);
         ctx.Register(SplitButton.PART_PRIMARY_BUTTON, primary);
+        ctx.Bind(primary, UIElement.IsEnabledProperty, SplitButton.IsPrimaryEnabledProperty);
         ctx.Bind(primary, Control.PaddingProperty);
         ctx.Bind(primary, Control.CornerRadiusProperty);
 
@@ -201,6 +202,8 @@ public static class ReferenceTemplates
         var displayText = new TextBlock().CenterVertical();
         ctx.Register(NumericUpDown.PART_DISPLAY_TEXT, displayText);
         ctx.Bind(displayText, TextBlock.TextProperty, NumericUpDown.DisplayTextProperty);
+        // Transparent rather than hidden while editing: the control's width keeps following the formatted value, not the edit text.
+        ctx.Bind(displayText, UIElement.OpacityProperty, NumericUpDown.IsEditingProperty, static editing => editing ? 0.0 : 1.0);
 
         var editBox = new TextBox
         {
@@ -210,12 +213,11 @@ public static class ReferenceTemplates
             MinHeight = 0,
             MinWidth = 0,
             VerticalAlignment = VerticalAlignment.Center,
-            IsVisible = false,
-            IsHitTestVisible = false,
             IsTabStop = false,
             ImeMode = ImeMode.Disabled,
         };
         ctx.Register(NumericUpDown.PART_TEXT_BOX, editBox);
+        ctx.Bind(editBox, UIElement.IsVisibleProperty, NumericUpDown.IsEditingProperty);
 
         var textHost = new Border { Child = new Grid().Children(displayText, editBox) }.Column(0);
         ctx.Bind(textHost, Control.PaddingProperty);

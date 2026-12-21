@@ -82,6 +82,35 @@ public class Badge : Control
 - Registering the same name twice throws at build time.
 - Controls declare their parts with `[TemplatePart(name, type, IsRequired = ...)]`. A control reads a part it cannot work without through `GetRequiredTemplateChild<T>`, which throws when the template omits it. Registering a part with a type other than the declared one throws in both `GetTemplateChild<T>` and `GetRequiredTemplateChild<T>`.
 
+#### State properties and the look of parts
+
+The template decides the visibility, opacity, enabled state and placement of its parts. The control publishes the state behind them as read-only properties, and the template binds its parts to those. A missing binding throws nothing; the part just does not follow the state.
+
+| Control | State property | Bind it to |
+|---|---|---|
+| `TextBox`, `PasswordBox`, `MultiLineTextBox` | `TextBase.IsPlaceholderVisible` | `IsVisible` of `PART_PLACEHOLDER` |
+| `ComboBox`, `DatePicker` | `DropDownBase.IsPlaceholderVisible` | `IsVisible` of the placeholder element the template makes |
+| `NumericUpDown` | `IsEditing` | `IsVisible` of `PART_TEXT_BOX`; `Opacity` or `IsVisible` of the display element |
+| `SplitButton` | `IsPrimaryEnabled` | `IsEnabled` of `PART_PRIMARY_BUTTON` |
+| `NavigationView` | `PaneHostWidth`, `PaneHostMargin` | `Width` and `Margin` of `PART_PANE_HOST` |
+| `NavigationView` | `ContentHostMargin` | `Margin` of `PART_CONTENT_HOST` |
+| `NavigationView` | `IsPaneToggleButtonVisible` | `IsVisible` of `PART_PANE_TOGGLE` |
+
+A value set directly on a part wins over a binding, so give a bound property no initial value.
+
+#### Part properties the control writes
+
+The control writes the values that are the part's role itself. A value or binding the template puts on the same property does not last.
+
+| Part | Properties the control writes |
+|---|---|
+| `NumericUpDown.PART_TEXT_BOX` | `Text` |
+| Scroll bar parts of `ScrollViewer` | Range, value, viewport size, step sizes, visibility |
+| Input parts of `ColorEditor` | Color, alpha, range, value, text |
+| `PopupOwnerBase.PART_POPUP` | `PlacementTarget`, `SizesToContent`, `CustomPlacement` |
+| `Calendar.PART_HEADER_BUTTON` | `Content` |
+| `PART_*_HOST` host parts | `Child` |
+
 #### Part interaction contracts (PART_*)
 
 Beyond simple lookup, there are contracts where the control **wires its own behavior onto a
@@ -138,9 +167,9 @@ Controls that lay out their own working elements (rows, text, scroll bars, cells
 
 - Without the scroll bar parts, a templated `ScrollViewer` still scrolls but shows no bars. A bar part gets the viewer's range and value and drives the offset.
 - A text box insets its text by its own `Padding` inside the host. Do not bind `Padding` on the host `Border` or on an element around it, or the text is inset twice. The scroll bars of a `MultiLineTextBox` are not inset and stay at the edge of the host. A placeholder part made by the template binds `Padding` to its `Margin` to line up with the text.
-- The placeholder part of a text box is shown only while the text is empty and `Placeholder` is set; with the part, the text box no longer draws the placeholder itself.
+- A template shows and hides the placeholder part of a text box by binding its `IsVisible` to `TextBase.IsPlaceholderVisible`, which is `true` while the text is empty and `Placeholder` is set. With the part, the text box no longer draws the placeholder itself.
 - The calendar's header button part receives the calendar's title `TextBlock` as its content; the previous and next parts move the displayed month.
-- `NavigationView` expects the three parts overlapped at the top-left of one panel, such as a `Grid`. The control sets the pane host's `Width` and `Margin` and the content host's `Margin` from the window width, the open state and the overlay slide. The pane separator is drawn by the template.
+- `NavigationView` expects the three parts overlapped at the top-left of one panel, such as a `Grid`. The control publishes the placement it works out from the window width, the open state and the overlay slide as `PaneHostWidth`, `PaneHostMargin` and `ContentHostMargin`. The template binds the pane host's `Width` and `Margin` and the content host's `Margin` to them, and the toggle's `IsVisible` to `IsPaneToggleButtonVisible`. Without the bindings the parts are not placed. The pane separator is drawn by the template.
 
 #### Style names of inner elements
 
