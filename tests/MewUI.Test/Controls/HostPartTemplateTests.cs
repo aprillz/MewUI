@@ -203,6 +203,7 @@ public sealed class HostPartTemplateTests
         {
             ctx.Register(TextBase.PART_CONTENT_HOST, host);
             ctx.Register(TextBase.PART_PLACEHOLDER, placeholder);
+            ctx.Bind(placeholder, UIElement.IsVisibleProperty, TextBase.IsPlaceholderVisibleProperty);
             return new Grid().Children(placeholder, host);
         });
         var window = HeadlessWindow.Create();
@@ -225,6 +226,33 @@ public sealed class HostPartTemplateTests
     }
 
     [TestMethod]
+    public void TextBox_ReportsThePlaceholderAndLeavesThePartVisibilityToTheTemplate()
+    {
+        var box = new TextBox { Width = 160 };
+        var placeholder = new TextBlock { IsVisible = false };
+        box.Template = new DelegateControlTemplate<TextBox>((_, ctx) =>
+        {
+            var host = new Border();
+            ctx.Register(TextBase.PART_CONTENT_HOST, host);
+            ctx.Register(TextBase.PART_PLACEHOLDER, placeholder);
+            return new Grid().Children(placeholder, host);
+        });
+        var window = HeadlessWindow.Create();
+        window.Content = box;
+        window.PerformLayout();
+        Assert.IsFalse(box.IsPlaceholderVisible, "there is no placeholder to show");
+
+        box.Placeholder = "Search";
+        Assert.IsTrue(box.IsPlaceholderVisible);
+        Assert.IsFalse(placeholder.IsVisible, "the control overwrote what the template set");
+
+        box.Text = "mew";
+        Assert.IsFalse(box.IsPlaceholderVisible);
+        box.Text = string.Empty;
+        Assert.IsTrue(box.IsPlaceholderVisible);
+    }
+
+    [TestMethod]
     public void NavigationView_PlacesThePaneAndContentPartsAndDrivesTheToggle()
     {
         var view = new NavigationView { Width = 1200, Height = 400, PaneDisplayMode = PaneDisplayMode.Inline };
@@ -236,6 +264,10 @@ public sealed class HostPartTemplateTests
             ctx.Register(NavigationView.PART_PANE_HOST, paneHost);
             ctx.Register(NavigationView.PART_CONTENT_HOST, contentHost);
             ctx.Register(NavigationView.PART_PANE_TOGGLE, toggle);
+            ctx.Bind(paneHost, FrameworkElement.WidthProperty, NavigationView.PaneHostWidthProperty);
+            ctx.Bind(paneHost, FrameworkElement.MarginProperty, NavigationView.PaneHostMarginProperty);
+            ctx.Bind(contentHost, FrameworkElement.MarginProperty, NavigationView.ContentHostMarginProperty);
+            ctx.Bind(toggle, UIElement.IsVisibleProperty, NavigationView.IsPaneToggleButtonVisibleProperty);
             return new Grid().Children(contentHost, paneHost, toggle);
         });
         var window = HeadlessWindow.Create();
@@ -247,6 +279,18 @@ public sealed class HostPartTemplateTests
         Assert.AreEqual(view.PaneWidth, paneHost.Bounds.Width, 0.5, "the pane host does not take the open pane width");
         Assert.AreEqual(paneHost.Bounds.Right, contentHost.Bounds.X, 0.5, "the content host does not start right of the pane");
 
+        view.IsPaneToggleButtonVisible = false;
+        Assert.IsFalse(toggle.IsVisible, "the toggle part does not follow the bound visibility");
+        view.IsPaneToggleButtonVisible = true;
+
+        view.PaneDisplayMode = PaneDisplayMode.Overlay;
+        window.PerformLayout();
+        Assert.AreEqual(view.Bounds.X, paneHost.Bounds.Right, 0.5, "the closed overlay pane does not wait off the left edge");
+        Assert.AreEqual(view.Bounds.X, contentHost.Bounds.X, 0.5, "the overlaid content does not take the full width");
+        Assert.IsTrue(contentHost.Bounds.Y > view.Bounds.Y, "the overlaid content does not sit below the toggle bar");
+        view.PaneDisplayMode = PaneDisplayMode.Inline;
+        window.PerformLayout();
+
         toggle.RaiseClick();
         Assert.IsFalse(view.IsPaneOpen, "the toggle part did not close the pane");
 
@@ -255,6 +299,35 @@ public sealed class HostPartTemplateTests
         Assert.IsNull(paneHost.Child, "the pane lists stayed in the removed template");
         Assert.IsNull(contentHost.Child, "the content stayed in the removed template");
         Assert.IsTrue(CountVisuals(view) > 3, "the navigation view did not take its own visuals back");
+    }
+
+    [TestMethod]
+    public void NavigationView_LeavesWhatTheTemplateSetsOnItsParts()
+    {
+        var view = new NavigationView { Width = 1200, Height = 400, PaneDisplayMode = PaneDisplayMode.Inline };
+        var paneHost = new Border { HorizontalAlignment = HorizontalAlignment.Left, Width = 300 };
+        var contentHost = new Border();
+        var toggle = new Button { IsVisible = false };
+        view.Template = new DelegateControlTemplate<NavigationView>((_, ctx) =>
+        {
+            ctx.Register(NavigationView.PART_PANE_HOST, paneHost);
+            ctx.Register(NavigationView.PART_CONTENT_HOST, contentHost);
+            ctx.Register(NavigationView.PART_PANE_TOGGLE, toggle);
+            ctx.Bind(contentHost, FrameworkElement.MarginProperty, NavigationView.ContentHostMarginProperty,
+                static margin => new Thickness(margin.Left + 10, margin.Top, 0, 0));
+            return new Grid().Children(contentHost, paneHost, toggle);
+        });
+        var window = HeadlessWindow.Create();
+        window.Content = view;
+        window.PerformLayout();
+
+        Assert.AreEqual(300, paneHost.Bounds.Width, 0.5, "the control overwrote the pane host width the template set");
+        Assert.IsFalse(toggle.IsVisible, "the control overwrote the toggle visibility the template set");
+        Assert.AreEqual(view.PaneWidth + 10, contentHost.Bounds.X - paneHost.Bounds.X, 0.5, "the template's margin binding did not survive measure");
+
+        view.PaneWidth = 260;
+        window.PerformLayout();
+        Assert.AreEqual(270, contentHost.Bounds.X - paneHost.Bounds.X, 0.5, "the template's margin binding stopped following the pane");
     }
 
     private static void AssertHostRoundTrip(Control control, string partName)

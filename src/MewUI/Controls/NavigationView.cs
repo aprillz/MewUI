@@ -12,8 +12,9 @@ namespace Aprillz.MewUI.Controls;
 /// the pane as an overlay flyout (item pick or outside click dismisses it).
 /// </summary>
 /// <remarks>
-/// Under a template the control sets the pane host's width and margin and the content host's margin, so
-/// the template overlaps the three parts at the top-left of one panel.
+/// A template places its parts by binding the pane host's width and margin to <see cref="PaneHostWidth"/> and
+/// <see cref="PaneHostMargin"/>, the content host's margin to <see cref="ContentHostMargin"/>, and the toggle's
+/// visibility to <see cref="IsPaneToggleButtonVisible"/>, with the parts overlapping at the top-left of one panel.
 /// </remarks>
 [TemplatePart(PART_PANE_HOST, typeof(Border), IsRequired = true)]
 [TemplatePart(PART_CONTENT_HOST, typeof(Border), IsRequired = true)]
@@ -100,6 +101,24 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         MewProperty<bool>.Register<NavigationView>(nameof(IsPaneToggleButtonVisible), true,
             MewPropertyOptions.AffectsLayout, static (self, _, _) => self.SyncToggleVisibility());
 
+    private static readonly MewPropertyKey<double> PaneHostWidthPropertyKey =
+        MewProperty<double>.RegisterReadOnly<NavigationView>(nameof(PaneHostWidth), 0.0);
+
+    /// <summary>Identifies the <see cref="PaneHostWidth"/> property.</summary>
+    public static readonly MewProperty<double> PaneHostWidthProperty = PaneHostWidthPropertyKey.Property;
+
+    private static readonly MewPropertyKey<Thickness> PaneHostMarginPropertyKey =
+        MewProperty<Thickness>.RegisterReadOnly<NavigationView>(nameof(PaneHostMargin), Thickness.Zero);
+
+    /// <summary>Identifies the <see cref="PaneHostMargin"/> property.</summary>
+    public static readonly MewProperty<Thickness> PaneHostMarginProperty = PaneHostMarginPropertyKey.Property;
+
+    private static readonly MewPropertyKey<Thickness> ContentHostMarginPropertyKey =
+        MewProperty<Thickness>.RegisterReadOnly<NavigationView>(nameof(ContentHostMargin), Thickness.Zero);
+
+    /// <summary>Identifies the <see cref="ContentHostMargin"/> property.</summary>
+    public static readonly MewProperty<Thickness> ContentHostMarginProperty = ContentHostMarginPropertyKey.Property;
+
     /// <summary>Name of the style a selectable row of the pane wears, which an application style sheet can redefine.</summary>
     public static readonly string ItemStyleName = NavigationList.RegisterItemStyle("navigation-view-item", static _ => CompactSlot, statesCornerRadius: true);
 
@@ -159,7 +178,6 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
             _paneTogglePart.Click += OnToggle;
         }
 
-        SyncToggleVisibility();
     }
 
     protected override void OnTemplateDetached()
@@ -193,15 +211,7 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         InvalidateMeasure();
     }
 
-    private void SyncToggleVisibility()
-    {
-        bool visible = IsPaneToggleButtonVisible;
-        _paneToggle.IsVisible = visible;
-        if (_paneTogglePart != null)
-        {
-            _paneTogglePart.IsVisible = visible;
-        }
-    }
+    private void SyncToggleVisibility() => _paneToggle.IsVisible = IsPaneToggleButtonVisible;
 
     private Button MakeToggle()
     {
@@ -272,6 +282,15 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         get => GetValue(IsPaneToggleButtonVisibleProperty);
         set => SetValue(IsPaneToggleButtonVisibleProperty, value);
     }
+
+    /// <summary>Gets the width a template gives its pane host: the animated inline width, or the open width when overlaid.</summary>
+    public double PaneHostWidth => GetValue(PaneHostWidthProperty);
+
+    /// <summary>Gets the margin a template gives its pane host, which carries the overlay's slide from the left.</summary>
+    public Thickness PaneHostMargin => GetValue(PaneHostMarginProperty);
+
+    /// <summary>Gets the margin a template gives its content host: the inline pane width, or the toggle bar height when overlaid.</summary>
+    public Thickness ContentHostMargin => GetValue(ContentHostMarginProperty);
 
     /// <summary>
     /// Occurs after <see cref="EffectivePaneDisplayMode"/> changes, once the layout pass that
@@ -516,7 +535,7 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         clock.TickCallback = progress =>
         {
             _overlayProgress = _overlayFrom + (_overlayTo - _overlayFrom) * progress;
-            // Under a template the slide is the pane host's margin, which takes a measure.
+            // Under a template the slide is the pane host's margin, which measure recomputes.
             if (_paneHostPart != null)
             {
                 InvalidateMeasure();
@@ -665,17 +684,15 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         return name;
     }
 
-    // Lays out the template's parts through their size and margin, the same geometry ArrangeContent produces.
-    private void PlaceParts(Border paneHost, Border contentHost, double width)
+    private void UpdatePartLayout(double width)
     {
+        // Set before the template is measured, so its bindings carry the new geometry into this same pass.
         double inlinePane = double.IsPositiveInfinity(width) ? _inlineWidth : Math.Min(_inlineWidth, width);
         bool minimal = _effectiveMode == PaneDisplayMode.Overlay;
-        double paneWidth = minimal ? PaneWidth : Math.Max(0, inlinePane);
         double paneX = minimal ? -(1 - _overlayProgress) * PaneWidth : 0;
-        paneHost.Width = paneWidth;
-        paneHost.Margin = new Thickness(paneX, 0, 0, 0);
-        paneHost.IsHeldOutOfView = !IsPaneDrawn;
-        contentHost.Margin = new Thickness(minimal ? 0 : inlinePane, minimal ? MinimalBarHeight : 0, 0, 0);
+        SetValue(PaneHostWidthPropertyKey, minimal ? PaneWidth : Math.Max(0, inlinePane));
+        SetValue(PaneHostMarginPropertyKey, new Thickness(paneX, 0, 0, 0));
+        SetValue(ContentHostMarginPropertyKey, new Thickness(minimal ? 0 : inlinePane, minimal ? MinimalBarHeight : 0, 0, 0));
     }
 
     protected override Size MeasureContent(Size availableSize)
@@ -683,7 +700,7 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         if (_paneHostPart != null && _contentHostPart != null)
         {
             ResolveLayoutMode(availableSize.Width);
-            PlaceParts(_paneHostPart, _contentHostPart, availableSize.Width);
+            UpdatePartLayout(availableSize.Width);
             return base.MeasureContent(availableSize);
         }
 

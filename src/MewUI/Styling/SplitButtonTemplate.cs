@@ -28,6 +28,7 @@ internal static class SplitButtonTemplate
             Content = new ContentPresenter().CenterVertical(),
         }.Column(0);
         ctx.Register(SplitButton.PART_PRIMARY_BUTTON, primary);
+        ctx.Bind(primary, UIElement.IsEnabledProperty, SplitButton.IsPrimaryEnabledProperty);
         ctx.Bind(primary, Control.PaddingProperty);
         ctx.Bind(primary, Control.CornerRadiusProperty);
 

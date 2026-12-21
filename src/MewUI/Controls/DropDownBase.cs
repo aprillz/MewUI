@@ -21,11 +21,16 @@ public abstract partial class DropDownBase : PopupOwnerBase
     // The width the default header reserves for the arrow.
     internal const double ARROW_AREA_WIDTH = 22;
 
-    // Whether the default header shows the placeholder: nothing selected and a placeholder to show. Focus hides it through the style.
-    internal static readonly MewProperty<bool> IsPlaceholderVisibleProperty =
-        MewProperty<bool>.Register<DropDownBase>("IsPlaceholderVisible", false, MewPropertyOptions.None);
+    private static readonly MewPropertyKey<bool> IsPlaceholderVisiblePropertyKey =
+        MewProperty<bool>.RegisterReadOnly<DropDownBase>(nameof(IsPlaceholderVisible), false);
+
+    /// <summary>Identifies the <see cref="IsPlaceholderVisible"/> property.</summary>
+    public static readonly MewProperty<bool> IsPlaceholderVisibleProperty = IsPlaceholderVisiblePropertyKey.Property;
 
     private UIElement? _headerPanel;
+
+    /// <summary>Gets whether nothing is selected and there is a placeholder to show in its place; always false for a control without a placeholder.</summary>
+    public bool IsPlaceholderVisible => GetValue(IsPlaceholderVisibleProperty);
 
     /// <summary>Records the header row of the applied template, which measures from this control's state.</summary>
     internal void SetHeaderPanel(UIElement? panel) => _headerPanel = panel;
@@ -74,5 +79,5 @@ public abstract partial class DropDownBase : PopupOwnerBase
 
     /// <summary>Recomputes <see cref="IsPlaceholderVisibleProperty"/> from <paramref name="hasSelection"/> and <paramref name="placeholder"/>.</summary>
     private protected void UpdatePlaceholderVisibility(bool hasSelection, string? placeholder)
-        => SetValue(IsPlaceholderVisibleProperty, !hasSelection && !string.IsNullOrEmpty(placeholder));
+        => SetValue(IsPlaceholderVisiblePropertyKey, !hasSelection && !string.IsNullOrEmpty(placeholder));
 }

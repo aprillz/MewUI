@@ -20,6 +20,8 @@ internal static class NumericUpDownTemplate
         var displayText = new TextBlock().CenterVertical();
         ctx.Register(NumericUpDown.PART_DISPLAY_TEXT, displayText);
         ctx.Bind(displayText, TextBlock.TextProperty, NumericUpDown.DisplayTextProperty);
+        // Transparent rather than hidden while editing: the control's width keeps following the formatted value, not the edit text.
+        ctx.Bind(displayText, UIElement.OpacityProperty, NumericUpDown.IsEditingProperty, static editing => editing ? 0.0 : 1.0);
 
         var editBox = new TextBox
         {
@@ -29,8 +31,6 @@ internal static class NumericUpDownTemplate
             MinHeight = 0,
             MinWidth = 0,
             VerticalAlignment = VerticalAlignment.Center,
-            IsVisible = false,
-            IsHitTestVisible = false,
             // Focus enters via SetIsEditing, not Tab; keeps the control a single tab stop while editing.
             IsTabStop = false,
             ImeMode = ImeMode.Disabled,
@@ -39,6 +39,7 @@ internal static class NumericUpDownTemplate
             MeasuresOwnTextWidth = false,
         };
         ctx.Register(NumericUpDown.PART_TEXT_BOX, editBox);
+        ctx.Bind(editBox, UIElement.IsVisibleProperty, NumericUpDown.IsEditingProperty);
 
         // Padding is the text area's inset only; the separator and spinner column run the full
         // inner height, matching the pre-template layout.

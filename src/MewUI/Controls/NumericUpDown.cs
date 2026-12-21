@@ -12,10 +12,10 @@ public sealed partial class NumericUpDown : RangeBase
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<NumericUpDown>(DefaultStyles.CreateNumericUpDownStyle);
 
-    /// <summary>Template part name for the editable text box; register a TextBox under this name to receive the edit pipeline.</summary>
+    /// <summary>Template part name for the editable text box; register a TextBox under this name to receive the edit pipeline, and bind its visibility to <see cref="IsEditing"/> to show it only during an edit.</summary>
     public const string PART_TEXT_BOX = "PART_TextBox";
 
-    /// <summary>Template part name for the text shown while not editing; the control hides it during an edit.</summary>
+    /// <summary>Template part name for the text shown while not editing; the template hides it during an edit by binding to <see cref="IsEditing"/>.</summary>
     public const string PART_DISPLAY_TEXT = "PART_DisplayText";
 
     /// <summary>Template part name for the button that steps the value up.</summary>
@@ -87,7 +87,6 @@ public sealed partial class NumericUpDown : RangeBase
     /// <summary>Decreases the value by <see cref="RangeBase.SmallChange"/>.</summary>
     public void StepDown() => CommitValue(Value - SmallStep);
 
-    private TextBlock? _displayPart;
     private Button? _increasePart;
     private Button? _decreasePart;
     private TextBox? _partTextBox;
@@ -223,16 +222,6 @@ public sealed partial class NumericUpDown : RangeBase
         SyncTextBoxStyle();
     }
 
-    protected override void OnEnabledChanged()
-    {
-        base.OnEnabledChanged();
-
-        if (_partTextBox != null)
-        {
-            _partTextBox.IsEnabled = IsEffectivelyEnabled;
-        }
-    }
-
     protected override void OnValueChanged(double value)
     {
         UpdateDisplayText();
@@ -360,22 +349,9 @@ public sealed partial class NumericUpDown : RangeBase
 
         bool editing = IsEditing;
 
-        // The default template's display TextBlock is the only part whose visibility this
-        // control owns; a custom template without it keeps full author control (ctx.Bind, etc.).
-        if (_displayPart != null)
-        {
-            // The display text stays visible (transparent) while editing so it keeps
-            // participating in measure: the control's width follows the formatted value,
-            // not the in-flight edit text, and clearing the editor cannot change it.
-            _displayPart.Opacity = editing ? 0.0 : 1.0;
-            textBox.IsVisible = editing;
-            textBox.IsHitTestVisible = editing;
-        }
-
-        textBox.IsEnabled = IsEffectivelyEnabled;
-
         if (editing)
         {
+            // The template's bindings to IsEditing ran before this callback, so the editor already shows and can take focus.
             SyncTextBoxStyle();
             UpdateTextBoxFromValue();
 
@@ -586,7 +562,8 @@ public sealed partial class NumericUpDown : RangeBase
     {
         base.OnApplyTemplate();
 
-        _displayPart = GetTemplateChild<TextBlock>(PART_DISPLAY_TEXT);
+        // Read only for the type check a declared part gets; the template drives the display text by itself.
+        _ = GetTemplateChild<TextBlock>(PART_DISPLAY_TEXT);
 
         _increasePart = GetTemplateChild<Button>(PART_INCREASE_BUTTON);
         if (_increasePart != null)
@@ -612,7 +589,6 @@ public sealed partial class NumericUpDown : RangeBase
         part.LostFocus += OnTextBoxLostFocus;
         part.GotFocus += OnPartTextBoxGotFocus;
 
-        part.IsEnabled = IsEffectivelyEnabled;
         SyncTextBoxStyle();
         UpdateTextBoxFromValue();
     }
@@ -620,8 +596,6 @@ public sealed partial class NumericUpDown : RangeBase
     protected override void OnTemplateDetached()
     {
         base.OnTemplateDetached();
-
-        _displayPart = null;
 
         if (_increasePart != null)
         {
