@@ -79,6 +79,7 @@ internal static partial class CustomLook
         // The text area insets its text by the owner's padding itself; the placeholder takes the same inset.
         ctx.Bind(placeholder, FrameworkElement.MarginProperty, Control.PaddingProperty);
         ctx.Register(TextBase.PART_PLACEHOLDER, placeholder);
+        ctx.Bind(placeholder, UIElement.IsVisibleProperty, TextBase.IsPlaceholderVisibleProperty);
 
         return Chrome(ctx, new Grid().Children(placeholder, Host(ctx, TextBase.PART_CONTENT_HOST)), bindPadding: false);
     }

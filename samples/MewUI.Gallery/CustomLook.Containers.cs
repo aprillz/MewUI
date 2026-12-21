@@ -176,6 +176,9 @@ internal static partial class CustomLook
         pane.Background = Surface;
         pane.CornerRadius = PANEL_RADIUS;
         pane.Padding = new Thickness(6, 40, 6, 6);
+        ctx.Bind(pane, FrameworkElement.WidthProperty, NavigationView.PaneHostWidthProperty);
+        ctx.Bind(pane, FrameworkElement.MarginProperty, NavigationView.PaneHostMarginProperty);
+        ctx.Bind(content, FrameworkElement.MarginProperty, NavigationView.ContentHostMarginProperty);
 
         var toggle = new Button
         {
@@ -189,6 +192,7 @@ internal static partial class CustomLook
             Content = new GlyphElement { Kind = GlyphKind.Hamburger },
         };
         ctx.Register(NavigationView.PART_PANE_TOGGLE, toggle);
+        ctx.Bind(toggle, UIElement.IsVisibleProperty, NavigationView.IsPaneToggleButtonVisibleProperty);
 
         var chrome = new Border { ClipToBounds = true, Child = new Grid().Children(content, pane, toggle) };
         ctx.BindChrome(chrome);
