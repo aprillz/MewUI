@@ -653,15 +653,14 @@ public abstract partial class UIElement : Element
     private OpacityGroup BeginOpacityGroup(IGraphicsContext context, double opacity)
     {
         // What a faded visual can draw on is not known before it draws, so the group covers all of the
-        // frame that is in view. Outside a window frame nothing says how far that is.
-        if (_renderCullViewport is not Rect viewport)
+        // surface: a snapshot's own, or else the frame's part in view. Outside both nothing says how far that is.
+        if ((_cacheSnapshotReach ?? _renderCullViewport) is not Rect reach)
         {
             return OpacityGroup.Begin(context, null, opacity, default);
         }
 
         var factory = (FindVisualRoot() as Window)?.GraphicsFactory ?? Application.DefaultGraphicsFactory;
-        return OpacityGroup.Begin(context, factory, opacity, Rendering.Retained.RetainedGeometry.TransformRect(viewport, context.GetTransform()),
-            readable: HasBackdropBelow());
+        return OpacityGroup.Begin(context, factory, opacity, reach, readable: HasBackdropBelow());
     }
 
     // Elements with a backdrop filter; while there are none, a faded element does not look under itself for one.
