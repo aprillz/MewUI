@@ -207,6 +207,16 @@ public abstract partial class UIElement
         }
     }
 
+    private void OnOpacityChanged(double oldValue, double newValue)
+    {
+        // A fully transparent visual is not among its host's drawn children, so crossing zero changes the
+        // host's composition. The visual cannot report that itself: its own changes wait while it is culled.
+        if ((oldValue <= 0) != (newValue <= 0))
+        {
+            (Parent as UIElement)?.RaiseRenderDirty(RenderDirtyKind.Composition);
+        }
+    }
+
     /// <summary>
     /// True when <paramref name="host"/> draws this visual as one of its children this frame: it is attached to
     /// the host, visible, not fully transparent, not held out of view and laid out with an area.

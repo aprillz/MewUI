@@ -69,7 +69,8 @@ public abstract partial class UIElement : Element
     /// </summary>
     public static readonly MewProperty<double> OpacityProperty =
         MewProperty<double>.Register<UIElement>(nameof(Opacity), 1.0,
-            MewPropertyOptions.AffectsRender);
+            MewPropertyOptions.AffectsRender,
+            static (self, oldValue, newValue) => self.OnOpacityChanged(oldValue, newValue));
 
     /// <summary>
     /// The filter applied to what is drawn behind the element, inside its layout box and cut to its corners;

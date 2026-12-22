@@ -326,6 +326,75 @@ public sealed class RetainedGroupOpacityTests
         }
     }
 
+    [TestMethod]
+    [DataRow("Gdi")]
+    [DataRow("Direct2D")]
+    [DataRow("MewVG")]
+    public void VisualFadedInFromNothing_IsDrawnAgain(string backend)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("These backends are Windows-only.");
+        }
+
+        using var session = new BackendSession(backend);
+        var faded = new Border { Width = 90, Height = 70, Background = Color.FromArgb(255, 30, 120, 220), Opacity = 0 };
+        var window = HeadlessWindow.Create(WIDTH, HEIGHT);
+        window.Content = new Border { Background = Color.FromArgb(255, 250, 250, 250), Child = faded };
+        using var surface = session.CreateSurface();
+        Check(session.Factory, window, surface, backend, "faded out from the start");
+
+        faded.Opacity = 0.5;
+        Check(session.Factory, window, surface, backend, "faded in");
+
+        faded.Opacity = 0;
+        Check(session.Factory, window, surface, backend, "faded out again");
+
+        faded.Opacity = 1;
+        Check(session.Factory, window, surface, backend, "shown again");
+
+        // Hidden, then made visible while still fully transparent, as a panel that fades in when it opens is.
+        faded.IsVisible = false;
+        Check(session.Factory, window, surface, backend, "hidden");
+
+        faded.Opacity = 0;
+        faded.IsVisible = true;
+        Check(session.Factory, window, surface, backend, "visible with no opacity");
+
+        faded.Opacity = 1;
+        Check(session.Factory, window, surface, backend, "faded in after it was hidden");
+    }
+
+    private sealed class BackendSession : IDisposable
+    {
+        private readonly DefaultGraphicsFactoryScope _factoryScope;
+        private readonly IDisposable? _renderScope;
+
+        internal BackendSession(string backend)
+        {
+            Factory = backend switch
+            {
+                "Gdi" => new GdiGraphicsFactory(),
+                "Direct2D" => new Aprillz.MewUI.Rendering.Direct2D.Direct2DGraphicsFactory(),
+                _ => new MewVGWin32GraphicsFactory(),
+            };
+            _factoryScope = new DefaultGraphicsFactoryScope(Factory);
+            _renderScope = Factory is MewVGWin32GraphicsFactory ? Factory.AcquireBackgroundRenderScope() : null;
+        }
+
+        internal IGraphicsFactory Factory { get; }
+
+        internal IRenderSurface CreateSurface()
+            => Factory.CreateSurface(RenderSurfaceDescriptor.Offscreen(WIDTH, HEIGHT, 1.0, hasAlpha: false));
+
+        public void Dispose()
+        {
+            _renderScope?.Dispose();
+            _factoryScope.Dispose();
+            (Factory as IDisposable)?.Dispose();
+        }
+    }
+
     private static void AssertOverlap(IGraphicsFactory factory, IRenderSurface surface, string backend, string label)
     {
         var pixels = new byte[WIDTH * HEIGHT * 4];
