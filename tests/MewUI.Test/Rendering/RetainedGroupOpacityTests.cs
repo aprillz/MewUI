@@ -365,6 +365,73 @@ public sealed class RetainedGroupOpacityTests
         Check(session.Factory, window, surface, backend, "faded in after it was hidden");
     }
 
+    [TestMethod]
+    [DataRow("Gdi")]
+    [DataRow("Direct2D")]
+    [DataRow("MewVG")]
+    public void FadedChildOfAShiftedParent_IsDrawnWhole(string backend)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("These backends are Windows-only.");
+        }
+
+        using var session = new BackendSession(backend);
+        var faded = new Border { Width = 90, Height = 70, Background = Color.FromArgb(255, 0, 0, 0), Opacity = 0.5 };
+        var shifted = new TransformDecorator { Child = faded, Transform = System.Numerics.Matrix3x2.CreateTranslation(-60, 0) };
+        Canvas.SetLeft(shifted, WIDTH - 40);
+        Canvas.SetTop(shifted, 20);
+        var canvas = new Canvas();
+        canvas.Children(shifted);
+        var window = HeadlessWindow.Create(WIDTH, HEIGHT);
+        window.Content = new Border { Background = Color.FromArgb(255, 255, 255, 255), Child = canvas };
+        window.PerformLayout();
+
+        using var surface = session.CreateSurface();
+        window.RenderReferenceFrameToSurface(surface);
+
+        AssertGray(session.Factory, surface, WIDTH - 12, 50, backend, "the end past the shifted viewport");
+    }
+
+    [TestMethod]
+    [DataRow("Gdi")]
+    [DataRow("Direct2D")]
+    [DataRow("MewVG")]
+    public void FadedChildOfACachedParent_IsCachedWhole(string backend)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("These backends are Windows-only.");
+        }
+
+        using var session = new BackendSession(backend);
+        var faded = new Border { Width = 90, Height = HEIGHT * 2, Background = Color.FromArgb(255, 0, 0, 0), Opacity = 0.5 };
+        var cached = new Border { Child = faded, CacheMode = new BitmapCache() };
+        var canvas = new Canvas();
+        canvas.Children(cached);
+        var window = HeadlessWindow.Create(WIDTH, HEIGHT);
+        window.Content = new Border { Background = Color.FromArgb(255, 255, 255, 255), Child = canvas };
+        window.PerformLayout();
+
+        using var surface = session.CreateSurface();
+        window.RenderReferenceFrameToSurface(surface);
+
+        // Moved without a change of content, the snapshot taken at the first place is what is shown.
+        Canvas.SetTop(cached, -HEIGHT);
+        window.PerformLayout();
+        window.RenderReferenceFrameToSurface(surface);
+
+        AssertGray(session.Factory, surface, 40, HEIGHT / 2, backend, "the part that was below the window when the snapshot was taken");
+    }
+
+    private static void AssertGray(IGraphicsFactory factory, IRenderSurface surface, int x, int y, string backend, string label)
+    {
+        var pixels = new byte[WIDTH * HEIGHT * 4];
+        Assert.IsTrue(((IRenderDevice)factory).TryReadPixels(surface, pixels, WIDTH * 4));
+        int red = pixels[(((y * WIDTH) + x) * 4) + 2];
+        Assert.IsLessThanOrEqualTo(2, Math.Abs(red - 128), $"{backend}: {label} is {red}, and half of black over white is 128");
+    }
+
     private sealed class BackendSession : IDisposable
     {
         private readonly DefaultGraphicsFactoryScope _factoryScope;

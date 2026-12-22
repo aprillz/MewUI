@@ -58,6 +58,10 @@ public abstract partial class UIElement
     [ThreadStatic]
     private static int _cacheSnapshotDepth;
 
+    // The surface of the cache snapshot being taken, in its own coordinates; null outside one.
+    [ThreadStatic]
+    private static Rect? _cacheSnapshotReach;
+
     internal static bool IsRenderingToCache => _cacheSnapshotDepth > 0;
 
     private void MarkSubtreeCulled()
@@ -447,6 +451,8 @@ public abstract partial class UIElement
             cacheContext.Clear(opaqueFill ?? Color.Transparent);
             cacheContext.Translate(-snappedLeft, -snappedTop);
 
+            var outerSnapshotReach = _cacheSnapshotReach;
+            _cacheSnapshotReach = new Rect(0, 0, pixelWidth / effectiveDpiScale, pixelHeight / effectiveDpiScale);
             _cacheSnapshotDepth++;
             try
             {
@@ -456,6 +462,7 @@ public abstract partial class UIElement
             finally
             {
                 _cacheSnapshotDepth--;
+                _cacheSnapshotReach = outerSnapshotReach;
             }
 
             cacheContext.EndFrame();
