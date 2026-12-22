@@ -39,8 +39,10 @@ internal sealed class MewVGGlyphAtlas : IDisposable
     private const int MAX_PAGES = 4;
     // Bytes of glyphs too large for a block, each on an image of its own, kept past the frame that drew them.
     private const long LARGE_GLYPH_BUDGET = 4L * 1024 * 1024;
-    // Empty texels around every glyph, so a sample at a glyph's edge never reads its neighbour.
-    internal const int GLYPH_PADDING = 1;
+    // Empty texels a smoothly sampled quad takes in around its glyph, for the outer pixels to fade into.
+    internal const int LINEAR_QUAD_BORDER = 1;
+    // Empty texels around every glyph: filtering at the edge of a quad reads one texel past the quad itself.
+    private const int GLYPH_PADDING = LINEAR_QUAD_BORDER + 1;
     // Shelf heights are rounded up to this, so glyphs of nearly the same height share a shelf.
     private const int SHELF_HEIGHT_STEP = 4;
 
@@ -707,7 +709,7 @@ internal sealed class MewVGGlyphRunBuilder
     public void AddPlaced(in MewVGAtlasGlyph glyph, int left, int top, int width, int height, int rasterWidth, int rasterHeight,
         bool linear)
     {
-        int border = linear && width == glyph.Width && height == glyph.Height ? MewVGGlyphAtlas.GLYPH_PADDING : 0;
+        int border = linear && width == glyph.Width && height == glyph.Height ? MewVGGlyphAtlas.LINEAR_QUAD_BORDER : 0;
         int right = Math.Min(left + width + border, rasterWidth);
         int bottom = Math.Min(top + height + border, rasterHeight);
         int clippedLeft = Math.Max(left - border, 0);
