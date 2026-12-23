@@ -2416,6 +2416,32 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
 
     public override void BeginOpacity(double opacity)
     {
+        // Without a reach the content bounds stay unbounded: clipping to the element box would shave
+        // pixel-snapped borders.
+        BeginOpacityLayer(opacity, new D2D1_RECT_F(
+            -UNBOUNDED_CLIP_EXTENT,
+            -UNBOUNDED_CLIP_EXTENT,
+            UNBOUNDED_CLIP_EXTENT,
+            UNBOUNDED_CLIP_EXTENT));
+    }
+
+    void IGroupOpacityContext.BeginOpacity(double opacity, Rect reach)
+    {
+        // The bounds of a layer are read under the transform it is pushed with, and the reach is in surface coordinates.
+        var transform = GetTransform();
+        SetTransform(Matrix3x2.Identity);
+        try
+        {
+            BeginOpacityLayer(opacity, ToRectF(LayoutRounding.SnapViewportRectToPixels(reach, DpiScale)));
+        }
+        finally
+        {
+            SetTransform(transform);
+        }
+    }
+
+    private void BeginOpacityLayer(double opacity, D2D1_RECT_F contentBounds)
+    {
         if (_renderTarget == 0 ||
             D2D1VTable.CreateLayer((ID2D1RenderTarget*)_renderTarget, out nint layer) < 0 ||
             layer == 0)
@@ -2426,14 +2452,7 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
         }
 
         // A layer composites the scope once, so drawing that overlaps itself fades as one group
-        // instead of darkening where it overlaps. Content bounds stay unbounded: clipping to the
-        // element box would shave pixel-snapped borders.
-        var contentBounds = new D2D1_RECT_F(
-            -UNBOUNDED_CLIP_EXTENT,
-            -UNBOUNDED_CLIP_EXTENT,
-            UNBOUNDED_CLIP_EXTENT,
-            UNBOUNDED_CLIP_EXTENT);
-
+        // instead of darkening where it overlaps.
         float layerOpacity = (float)Math.Clamp(opacity, 0.0, 1.0);
 
         if (_deviceContext != 0)
