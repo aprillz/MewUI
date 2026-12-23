@@ -121,7 +121,7 @@ public sealed partial class MewVGWin32GraphicsFactory : IPersistentFrameGraphics
     }
 
     private partial ITextBackendMeasurementContext CreateMeasurementContextCore(uint dpi)
-        => new GdiMeasurementContext(User32.GetDC(0), dpi);
+        => new GdiMeasurementContext(dpi);
 
     partial void TryCreatePixelSurface(int pixelWidth, int pixelHeight, double dpiScale, bool hasAlpha, ref bool handled, ref IRenderSurface? renderTarget)
     {

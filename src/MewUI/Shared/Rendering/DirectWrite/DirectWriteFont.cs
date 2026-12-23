@@ -50,6 +50,12 @@ internal sealed unsafe partial class DirectWriteFont : FontBase, IGlyphOutlineFo
     private nint _cachedFontFace;
     private bool _faceLookupAttempted;
 
+    // Text formats this font is measured with, one per wrapping: they never change, and every new text needs one.
+    private readonly object _measureFormatGate = new();
+    private nint _lineMeasureFormat;
+    private nint _wrapMeasureFormat;
+    private bool _disposed;
+
     public DirectWriteFont(string family, double size, FontWeight weight, bool italic,
         bool underline, bool strikethrough, nint dwriteFactory, nint privateFontCollection = 0, uint outlineDpi = 96,
         bool gridFitMetrics = false)
@@ -326,6 +332,32 @@ internal sealed unsafe partial class DirectWriteFont : FontBase, IGlyphOutlineFo
         return lineHeight > 0 && baseline > 0;
     }
 
+    /// <summary>Returns the format this font's text is measured with, or 0; the caller releases it.</summary>
+    internal nint AcquireMeasureFormat(TextWrapping wrapping)
+    {
+        lock (_measureFormatGate)
+        {
+            // A disposed font has nothing left to release a kept format, so the caller gets the only reference.
+            if (_disposed)
+            {
+                return DirectWriteTextMeasure.CreateTextFormat(_dwriteFactoryHandle, this, wrapping, fontLineSpacing: true);
+            }
+
+            ref nint format = ref wrapping == TextWrapping.NoWrap ? ref _lineMeasureFormat : ref _wrapMeasureFormat;
+            if (format == 0)
+            {
+                format = DirectWriteTextMeasure.CreateTextFormat(_dwriteFactoryHandle, this, wrapping, fontLineSpacing: true);
+            }
+
+            if (format != 0)
+            {
+                ComHelpers.AddRef(format);
+            }
+
+            return format;
+        }
+    }
+
     public TextInkOverhang GetRunInkOverhang(ReadOnlySpan<char> text, double letterSpacing = 0)
         => DirectWriteTextMeasure.GetRunInkOverhang(_dwriteFactoryHandle, this, null, text, PixelsPerDip, letterSpacing);
 
@@ -525,6 +557,15 @@ internal sealed unsafe partial class DirectWriteFont : FontBase, IGlyphOutlineFo
         _cachedFontFace = 0;
         _faceLookupAttempted = true;
         ComHelpers.Release(fontFace);
+        lock (_measureFormatGate)
+        {
+            _disposed = true;
+            ComHelpers.Release(_lineMeasureFormat);
+            ComHelpers.Release(_wrapMeasureFormat);
+            _lineMeasureFormat = 0;
+            _wrapMeasureFormat = 0;
+        }
+
         base.Dispose();
     }
 

@@ -35,7 +35,7 @@ public sealed class DirectWriteWin32BaselineTests
             {
                 using var font = fonts.CreateFont("Segoe UI", size, FontWeight.Normal, false, false, false, dpi, gridFitMetrics: true);
                 double scale = dpi / 96.0;
-                double baseline = new GdiMeasurement(0, dpi).GetRasterBaseline(font);
+                double baseline = new GdiMeasurement(dpi).GetRasterBaseline(font);
                 (int top, int bottom) = CapitalInk(font, scale);
 
                 Assert.AreEqual(baseline * scale, bottom, 0.5,
