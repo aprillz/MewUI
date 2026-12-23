@@ -149,7 +149,7 @@ internal sealed partial class MewVGWin32GraphicsContext
             return 1;
         }
 
-        return Application.Current.RenderLoopSettings.VSyncEnabled ? 1 : 0;
+        return Application.Current.RenderLoopSettings.PresentWaitsForDisplay ? 1 : 0;
     }
 
     #region Text Rendering

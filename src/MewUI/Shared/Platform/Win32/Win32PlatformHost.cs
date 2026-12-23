@@ -261,25 +261,37 @@ public sealed partial class Win32PlatformHost : IPlatformHost
                 }
                 if (!_running) break;
 
+                int fps = scheduler.EffectiveFrameCap(GetDisplayRefreshHz());
                 try
                 {
+                    scheduler.LoopPacesFrames = fps > 0;
                     RenderContinuousWindows(scheduler);
                 }
                 catch (Exception ex)
                 {
                     if (!HandleLoopException(app, ex)) break;
                 }
+                finally
+                {
+                    scheduler.LoopPacesFrames = false;
+                }
 
-                int fps = scheduler.EffectiveFrameCap(GetDisplayRefreshHz());
                 if (fps > 0)
                 {
                     long frameTicks = ticksPerSecond / fps;
-                    WaitForFrameBudget(lastFrameTicks + frameTicks, ticksPerSecond);
+                    long deadline = lastFrameTicks + frameTicks;
+                    if (scheduler.TargetFps <= 0 && DisplayClock.TryRead(fps, out long lastRefresh, out long period))
+                    {
+                        frameTicks = period;
+                        deadline = DisplayClock.Align(lastFrameTicks + period, lastRefresh, period);
+                    }
+
+                    WaitForFrameBudget(deadline, ticksPerSecond);
 
                     // Advance the deadline instead of restarting from now, so a frame that overran is not
                     // paid for twice. A deadline further behind than one frame is abandoned rather than
                     // chased, which would burst frames after a stall.
-                    lastFrameTicks += frameTicks;
+                    lastFrameTicks = deadline;
                     long lag = Stopwatch.GetTimestamp() - lastFrameTicks;
                     if (lag > frameTicks)
                     {

@@ -138,6 +138,8 @@ visual-state 조정, 이어서 measure/arrange) -> 플랫폼 호스트의 렌더
 GDI도 요청 기반/연속 스케줄링에는 그대로 참여한다(그 메커니즘은 그래픽 백엔드가 아니라
 플랫폼 호스트에 있다) - 다만 `VSyncEnabled`가 제어할 대상이 없을 뿐이다.
 
+Windows에서 `VSyncEnabled = true`의 값은 요청 기반으로 그리는 프레임에 적용된다. 연속 렌더링 중에는 루프가 디스플레이의 주사 시각에 맞춰 프레임을 시작하고 interval `0`으로 present하므로, present가 UI 스레드를 붙잡지 않는다.
+
 ---
 
 ## 6. FPS 및 프레임 진단

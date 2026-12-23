@@ -1367,7 +1367,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
                 return 0;
             }
 
-            uint syncInterval = Application.IsRunning && !Application.Current.RenderLoopSettings.VSyncEnabled ? 0u : 1u;
+            uint syncInterval = Application.IsRunning && !Application.Current.RenderLoopSettings.PresentWaitsForDisplay ? 0u : 1u;
             int hr = Dxgi.Present(entry.SwapChain, syncInterval, flags: 0);
             return hr;
         }
