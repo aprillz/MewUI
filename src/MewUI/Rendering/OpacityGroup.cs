@@ -8,6 +8,11 @@ namespace Aprillz.MewUI.Rendering;
 /// </summary>
 internal interface IGroupOpacityContext
 {
+    /// <summary>
+    /// Opens the scope over <paramref name="reach"/>, everything it can draw on in surface coordinates, so the
+    /// context blends no more than that. The scope is closed with <see cref="IGraphicsContext.EndOpacity"/>.
+    /// </summary>
+    void BeginOpacity(double opacity, Rect reach);
 }
 
 /// <summary>
@@ -42,6 +47,12 @@ internal struct OpacityGroup
     internal static OpacityGroup Begin(IGraphicsContext context, IGraphicsFactory? factory, double opacity, Rect reach, bool readable = false)
     {
         var group = new OpacityGroup { _outer = context, Target = context, _opacity = opacity };
+        if (context is IGroupOpacityContext native && !readable && reach.Width > 0 && reach.Height > 0)
+        {
+            native.BeginOpacity(opacity, reach);
+            return group;
+        }
+
         if ((context is IGroupOpacityContext && !readable) || factory == null || context is not GraphicsContextBase)
         {
             context.BeginOpacity(opacity);
