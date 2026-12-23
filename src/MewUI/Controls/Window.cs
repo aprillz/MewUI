@@ -270,6 +270,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
     private bool _loadedRaised;
     private bool _firstFrameRenderedRaised;
     private bool _firstFrameRenderedPending;
+    private bool _frameEventsDue;
     private bool _subscribedToDispatcherChanged;
     private bool _buildHookRan;
     private WindowLifetimeState _lifetimeState;
@@ -1422,7 +1423,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
     public event Action? FirstFrameRendered;
 
     /// <summary>
-    /// Occurs after each frame is rendered.
+    /// Occurs after each frame is rendered and handed to the screen.
     /// </summary>
     public event Action? FrameRendered;
 
@@ -3160,6 +3161,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         }
 
         _renderFrameActive = true;
+        _frameEventsDue = false;
         try
         {
             if (!TryRenderFrameThroughRetainedSurface(target, clientSize))
@@ -3172,9 +3174,17 @@ public partial class Window : ContentControl, ILayoutRoundingHost
             _renderFrameActive = false;
             _renderScene?.NoteFrameEnded();
         }
+
+        RaiseFrameEvents();
     }
 
     internal void RenderFrameToSurface(IRenderSurface surface)
+    {
+        DrawFrameToSurface(surface);
+        RaiseFrameEvents();
+    }
+
+    private void DrawFrameToSurface(IRenderSurface surface)
     {
         if (surface == null)
         {
@@ -3528,6 +3538,18 @@ public partial class Window : ContentControl, ILayoutRoundingHost
             LastFramePerformanceStats = profiler.LatestFrame;
         }
 
+        _frameEventsDue = true;
+    }
+
+    /// <summary>Raises the events of a drawn frame, once the frame has been handed to the screen.</summary>
+    internal void RaiseFrameEvents()
+    {
+        if (!_frameEventsDue)
+        {
+            return;
+        }
+
+        _frameEventsDue = false;
         if (!_firstFrameRenderedRaised)
         {
             if (_loadedRaised)

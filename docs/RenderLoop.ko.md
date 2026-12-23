@@ -144,7 +144,7 @@ Windows에서 `VSyncEnabled = true`의 값은 요청 기반으로 그리는 프�
 
 ## 6. FPS 및 프레임 진단
 
-- `Window.FrameRendered`(`event Action?`)는 두 스케줄링 방식 모두에서 프레임이 렌더될 때마다
+- `Window.FrameRendered`(`event Action?`)는 두 스케줄링 방식 모두에서 렌더된 프레임을 화면에 넘긴 뒤마다
   발생한다. `Window.FirstFrameRendered`는 최초로 프레임이 렌더될 때 한 번만 발생한다.
 - `Window.LastFrameStats`(`RenderStats`)는 직전 프레임의 `DrawCalls`, `CullCount`,
   `RenderedCalls`, `CullRatio`를 담는다.

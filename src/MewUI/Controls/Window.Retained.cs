@@ -943,7 +943,8 @@ public partial class Window
     /// <summary>
     /// Renders a frame into <paramref name="surface"/>, a surface the window presenter keeps for this window
     /// and hands in every frame. The context drawing into it is kept until the presenter hands in another
-    /// surface or calls <see cref="ReleasePresentSurfaceContext"/>.
+    /// surface or calls <see cref="ReleasePresentSurfaceContext"/>. The host calls <see cref="RaiseFrameEvents"/>
+    /// once the presenter has put the surface on the screen.
     /// </summary>
     internal void RenderFrameToPresentSurface(IRenderSurface surface)
     {
@@ -954,7 +955,7 @@ public partial class Window
             _presentSurface = surface;
         }
 
-        RenderFrameToSurface(surface);
+        DrawFrameToSurface(surface);
     }
 
     /// <summary>
