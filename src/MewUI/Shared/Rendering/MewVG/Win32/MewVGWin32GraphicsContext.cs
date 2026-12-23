@@ -155,7 +155,7 @@ internal sealed partial class MewVGWin32GraphicsContext
     #region Text Rendering
 
     private GdiMeasurementContext EnsureMeasureContext()
-        => _measureContext ??= new GdiMeasurementContext(User32.GetDC(0), (uint)Math.Round(DpiScale * 96));
+        => _measureContext ??= new GdiMeasurementContext((uint)Math.Round(DpiScale * 96));
 
     /// <summary>Cache identity for a face that has no native font handle to key on.</summary>
     private static string DescribeFace(IFont font)

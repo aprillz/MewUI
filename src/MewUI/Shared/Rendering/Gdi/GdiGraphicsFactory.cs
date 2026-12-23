@@ -192,10 +192,7 @@ public sealed class GdiGraphicsFactory : IGraphicsFactory, ITextBackendFactory, 
         : new GdiPlusGraphicsContext(hwnd, hdc, dpiScale, ImageScaleQuality);
 
     ITextBackendMeasurementContext ITextBackendFactory.CreateTextMeasurementContext(uint dpi)
-    {
-        var hdc = User32.GetDC(0);
-        return new GdiMeasurementContext(hdc, dpi);
-    }
+        => new GdiMeasurementContext(dpi);
 
     private IRenderSurface CreatePixelSurface(int pixelWidth, int pixelHeight, double dpiScale, bool hasAlpha)
         => new GdiPixelRenderSurface(pixelWidth, pixelHeight, dpiScale, hasAlpha: hasAlpha);

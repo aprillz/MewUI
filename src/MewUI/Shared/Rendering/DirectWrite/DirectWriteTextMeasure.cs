@@ -356,8 +356,8 @@ internal static unsafe class DirectWriteTextMeasure
     }
 
     /// <summary>
-    /// A cached format is owned by the cache; one created here is owned by the caller, which
-    /// <paramref name="ownFormat"/> reports.
+    /// The format to lay this font's text out with; the caller releases it when
+    /// <paramref name="ownFormat"/> says so, and <paramref name="formatCache"/> keeps it otherwise.
     /// </summary>
     private static nint AcquireTextFormat(nint factory, DirectWriteFont font,
         DWriteTextFormatCache? formatCache, TextWrapping wrapping, out bool ownFormat, bool fontLineSpacing = true)
@@ -368,6 +368,16 @@ internal static unsafe class DirectWriteTextMeasure
             return formatCache.GetOrCreate(factory, font, TextAlignment.Left, TextAlignment.Top, wrapping);
         }
 
+        nint textFormat = fontLineSpacing
+            ? font.AcquireMeasureFormat(wrapping)
+            : CreateTextFormat(factory, font, wrapping, fontLineSpacing: false);
+        ownFormat = textFormat != 0;
+        return textFormat;
+    }
+
+    /// <summary>Creates a left and top aligned format for <paramref name="font"/>, or returns 0; the caller releases it.</summary>
+    internal static nint CreateTextFormat(nint factory, DirectWriteFont font, TextWrapping wrapping, bool fontLineSpacing)
+    {
         int hr = DWriteVTable.CreateTextFormat(
             (IDWriteFactory*)factory,
             font.Family,
@@ -388,7 +398,6 @@ internal static unsafe class DirectWriteTextMeasure
             ApplyFontLineSpacing(textFormat, font);
         }
 
-        ownFormat = true;
         return textFormat;
     }
 
