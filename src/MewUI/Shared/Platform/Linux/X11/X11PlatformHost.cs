@@ -39,8 +39,19 @@ public sealed class X11PlatformHost : IPlatformHost
     private nint _xsettingsOwnerWindow;
     private nint _netWmCmSelectionAtom;
     private nint _rootWindow;
-    // Refresh rate in Hz, 0 before it is read and -1 when RandR reports no usable rate.
+    // Refresh rate in Hz the loop is capped at, read again once the windows or the outputs may have moved.
     private int _displayRefreshHz;
+    private bool _displayRefreshStale = true;
+
+    // The outputs as last read, or null once RandR announced a change to them.
+    private List<X11OutputRefresh>? _outputs;
+    private readonly List<Rect> _windowBoundsScratch = new();
+
+    /// <summary>Changes whenever the refresh rate a window is shown at may have, so what was read from it is read again.</summary>
+    internal int RefreshVersion { get; private set; }
+
+    // First event number of the RandR extension, or 0 when its events are not selected.
+    private int _randrEventBase;
 
     // Cursors are owned per-display, not per-window: each shape is created once, shared by every window
     // (via XDefineCursor), and freed exactly once when the display closes. Freeing themed (libXcursor)
@@ -104,13 +115,18 @@ public sealed class X11PlatformHost : IPlatformHost
 
     public int GetSystemMetricsForDpi(int nIndex, uint dpi) => 0;
 
-    internal void RegisterWindow(nint window, X11WindowBackend backend) => _windows[window] = backend;
+    internal void RegisterWindow(nint window, X11WindowBackend backend)
+    {
+        _windows[window] = backend;
+        MarkRefreshStale();
+    }
 
     internal void UnregisterWindow(nint window)
     {
         // Shutdown is decided by Application.UnregisterWindow (ShutdownMode-aware); the host only
         // drops its routing entry here.
         _windows.Remove(window);
+        MarkRefreshStale();
     }
 
     public void Run(Application app, Window? mainWindow)
@@ -357,6 +373,7 @@ public sealed class X11PlatformHost : IPlatformHost
             NativeX11.XNextEvent(Display, out var ev);
             if (ev.type == 28) // PropertyNotify
                 HandlePropertyNotify(ev.xproperty);
+            NoteRefreshChange(ev.type);
 
             if (ev.type == X11EventType.GenericEvent)
             {
@@ -831,6 +848,8 @@ public sealed class X11PlatformHost : IPlatformHost
             NativeX11.XSelectInput(Display, _rootWindow, (nint)X11EventMask.PropertyChangeMask);
         }
 
+        SelectRefreshEvents();
+
         _systemDpi = TryGetXSettingsDpi(Display, _xsettingsOwnerWindow, _xsettingsAtom)
             ?? TryGetXftDpi(Display, _rootWindow, _resourceManagerAtom)
             ?? 96u;
@@ -1055,41 +1074,37 @@ public sealed class X11PlatformHost : IPlatformHost
         }
     }
 
-    /// <summary>
-    /// Returns the screen's refresh rate in Hz, or 0 when RandR is absent or reports no rate. Read once:
-    /// a mode change mid-run leaves the loop one stale cap, which is cheaper than a server round trip
-    /// per frame.
-    /// </summary>
-    private int GetDisplayRefreshHz()
+    /// <summary>Drops what the refresh rate was read from when an event says it may have changed.</summary>
+    private void NoteRefreshChange(int eventType)
     {
-        if (_displayRefreshHz != 0)
-        {
-            return Math.Max(0, _displayRefreshHz);
-        }
+        const int ConfigureNotify = 22;
 
-        _displayRefreshHz = -1;
-        if (Display == 0)
+        if (eventType == ConfigureNotify)
         {
-            return 0;
+            MarkRefreshStale();
         }
+        else if (_randrEventBase != 0 &&
+            (eventType == _randrEventBase + XRandrExt.SCREEN_CHANGE_NOTIFY || eventType == _randrEventBase + XRandrExt.NOTIFY))
+        {
+            _outputs = null;
+            MarkRefreshStale();
+        }
+    }
 
+    private void MarkRefreshStale()
+    {
+        _displayRefreshStale = true;
+        RefreshVersion++;
+    }
+
+    private void SelectRefreshEvents()
+    {
         try
         {
-            if (XRandrExt.XRRQueryExtension(Display, out _, out _) != 0)
+            if (_rootWindow != 0 && XRandrExt.XRRQueryExtension(Display, out int eventBase, out _) != 0)
             {
-                var root = NativeX11.XRootWindow(Display, NativeX11.XDefaultScreen(Display));
-                var config = XRandrExt.XRRGetScreenInfo(Display, root);
-                if (config != 0)
-                {
-                    short rate = XRandrExt.XRRConfigCurrentRate(config);
-                    XRandrExt.XRRFreeScreenConfigInfo(config);
-
-                    // A nested or virtual server can report 0 or 1, neither of which is a rate.
-                    if (rate > 1)
-                    {
-                        _displayRefreshHz = rate;
-                    }
-                }
+                XRandrExt.XRRSelectInput(Display, _rootWindow, XRandrExt.SCREEN_CHANGE_NOTIFY_MASK | XRandrExt.CRTC_CHANGE_NOTIFY_MASK);
+                _randrEventBase = eventBase;
             }
         }
         catch (DllNotFoundException)
@@ -1100,8 +1115,74 @@ public sealed class X11PlatformHost : IPlatformHost
         {
             DiagLog.Write("[x11] RandR entry points unavailable; the frame cap falls back to a fixed rate");
         }
+    }
 
-        return Math.Max(0, _displayRefreshHz);
+    /// <summary>
+    /// Returns the refresh rate in Hz of the fastest output a window stands on, or 0 when RandR reports none.
+    /// Kept between frames, since reading it takes round trips to the server.
+    /// </summary>
+    private int GetDisplayRefreshHz()
+    {
+        if (!_displayRefreshStale)
+        {
+            return _displayRefreshHz;
+        }
+
+        _displayRefreshStale = false;
+        _windowBoundsScratch.Clear();
+        var outputs = ReadOutputs();
+        if (outputs.Count > 1)
+        {
+            foreach (var window in _windows.Keys)
+            {
+                AddShownBounds(window);
+            }
+        }
+
+        _displayRefreshHz = X11RefreshQuery.SelectRate(outputs, _windowBoundsScratch);
+        return _displayRefreshHz;
+    }
+
+    /// <summary>Returns the refresh rate in Hz of the output <paramref name="window"/> stands on, or 0 when RandR reports none.</summary>
+    internal int ReadWindowRefreshHz(nint window)
+    {
+        _windowBoundsScratch.Clear();
+        var outputs = ReadOutputs();
+        if (outputs.Count > 1)
+        {
+            AddShownBounds(window);
+        }
+
+        return X11RefreshQuery.SelectRate(outputs, _windowBoundsScratch);
+    }
+
+    private void AddShownBounds(nint window)
+    {
+        if (NativeX11.XGetWindowAttributes(Display, window, out var attributes) != 0 && attributes.map_state == 2)
+        {
+            NativeX11.XTranslateCoordinates(Display, window, _rootWindow, 0, 0, out int left, out int top, out _);
+            _windowBoundsScratch.Add(new Rect(left, top, attributes.width, attributes.height));
+        }
+    }
+
+    private List<X11OutputRefresh> ReadOutputs()
+    {
+        if (Display == 0 || _randrEventBase == 0)
+        {
+            return [];
+        }
+
+        try
+        {
+            _outputs ??= X11RefreshQuery.Read(Display, _rootWindow);
+        }
+        catch (EntryPointNotFoundException)
+        {
+            _outputs = [];
+            DiagLog.Write("[x11] RandR entry points unavailable; the frame cap falls back to a fixed rate");
+        }
+
+        return _outputs;
     }
 
     private void WaitForWorkOrEvents(int? timeoutOverrideMs = null, bool ignoreRenderRequests = false)
