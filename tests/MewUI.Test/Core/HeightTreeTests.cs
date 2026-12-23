@@ -1,9 +1,9 @@
-using Aprillz.MewUI.Controls;
+using Aprillz.MewUI;
 
-namespace MewUI.Test.Controls;
+namespace MewUI.Test.Core;
 
 [TestClass]
-public sealed class RowHeightTreeTests
+public sealed class HeightTreeTests
 {
     [TestMethod]
     [DataRow(1)]
@@ -12,8 +12,9 @@ public sealed class RowHeightTreeTests
     public void RandomEdits_AnswerAsAPlainListDoes(int seed)
     {
         var random = new Random(seed);
-        var tree = new RowHeightTree();
+        var tree = new HeightTree();
         var list = new List<double>();
+        var widths = new List<double>();
         for (int step = 0; step < 4000; step++)
         {
             int index = random.Next(list.Count + 1);
@@ -21,19 +22,25 @@ public sealed class RowHeightTreeTests
             {
                 case 0:
                     int added = random.Next(1, 30);
-                    tree.Insert(index, added);
-                    list.InsertRange(index, Enumerable.Repeat(0d, added));
+                    double addedHeight = random.Next(3) * 20;
+                    double addedWidth = random.Next(3) * 10;
+                    tree.Insert(index, added, addedHeight, addedWidth);
+                    list.InsertRange(index, Enumerable.Repeat(addedHeight, added));
+                    widths.InsertRange(index, Enumerable.Repeat(addedWidth, added));
                     break;
                 case 1:
                     int removed = Math.Min(random.Next(1, 25), list.Count - index);
                     tree.Remove(index, removed);
                     list.RemoveRange(index, removed);
+                    widths.RemoveRange(index, removed);
                     break;
                 default:
                     index = Math.Min(index, list.Count - 1);
                     double height = random.Next(4) * 20;
-                    tree.SetHeight(index, height);
+                    double width = random.Next(100);
+                    tree.Set(index, height, width);
                     list[index] = height;
+                    widths[index] = width;
                     break;
             }
 
@@ -42,6 +49,7 @@ public sealed class RowHeightTreeTests
             Assert.AreEqual(list.Count, tree.Count);
             Assert.AreEqual(list.Count(height => height > 0), tree.MeasuredCount);
             Assert.AreEqual(list.Sum(), tree.MeasuredSum);
+            Assert.AreEqual(widths.DefaultIfEmpty(0).Max(), tree.MaxWidth);
             Assert.AreEqual(list.Sum(Height), tree.GetTotal(estimate));
             if (list.Count == 0)
             {

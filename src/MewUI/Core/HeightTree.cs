@@ -1,10 +1,10 @@
-namespace Aprillz.MewUI.Controls;
+namespace Aprillz.MewUI;
 
 /// <summary>
-/// Row heights by index, where rows not measured yet count as the estimate a query passes. Neighbouring rows
-/// of one height share a node, and every node keeps the totals of its subtree.
+/// Heights and widths of rows by index, where a row without a height counts as the estimate a query passes.
+/// Neighbouring rows of one size share a node, and every node keeps the totals of its subtree.
 /// </summary>
-internal sealed class RowHeightTree
+internal sealed class HeightTree
 {
     private const int NONE = 0;
 
@@ -21,9 +21,11 @@ internal sealed class RowHeightTree
         internal uint Priority;
         internal int Run;
         internal double Height;
+        internal double Width;
         internal int Count;
         internal int MeasuredCount;
         internal double MeasuredSum;
+        internal double MaxWidth;
     }
 
     internal int Count => _nodes[_root].Count;
@@ -31,6 +33,8 @@ internal sealed class RowHeightTree
     internal int MeasuredCount => _nodes[_root].MeasuredCount;
 
     internal double MeasuredSum => _nodes[_root].MeasuredSum;
+
+    internal double MaxWidth => _nodes[_root].MaxWidth;
 
     internal void Clear()
     {
@@ -106,14 +110,10 @@ internal sealed class RowHeightTree
         return measured + unmeasured * estimate;
     }
 
-    /// <summary>Gets the row that covers <paramref name="y"/>: 0 above the first, <see cref="Count"/> below the last.</summary>
+    /// <summary>Gets the row that covers <paramref name="y"/>: the first above the rows, <see cref="Count"/> below them.</summary>
     internal int FindIndex(double y, double estimate)
     {
-        if (_root == NONE || y <= 0)
-        {
-            return 0;
-        }
-
+        y = Math.Max(0, y);
         int index = 0;
         int node = _root;
         while (node != NONE)
@@ -143,16 +143,16 @@ internal sealed class RowHeightTree
         return Count;
     }
 
-    internal void SetHeight(int index, double height)
+    internal void Set(int index, double height, double width = 0)
     {
         Split(_root, index, out int before, out int rest);
         Split(rest, 1, out int row, out int after);
         Release(row);
-        _root = Join(Join(before, Create(1, height)), after);
+        _root = Join(Join(before, Create(1, height, width)), after);
     }
 
-    /// <summary>Inserts rows without a measured height.</summary>
-    internal void Insert(int index, int count)
+    /// <summary>Inserts rows of one size, without a height when it is 0.</summary>
+    internal void Insert(int index, int count, double height = 0, double width = 0)
     {
         if (count <= 0)
         {
@@ -160,7 +160,7 @@ internal sealed class RowHeightTree
         }
 
         Split(_root, index, out int before, out int after);
-        _root = Join(Join(before, Create(count, 0)), after);
+        _root = Join(Join(before, Create(count, height, width)), after);
     }
 
     internal void Remove(int index, int count)
@@ -176,7 +176,7 @@ internal sealed class RowHeightTree
         _root = Join(before, after);
     }
 
-    /// <summary>Joins two trees, sharing one node between the rows that meet when their heights are equal.</summary>
+    /// <summary>Joins two trees, sharing one node between the rows that meet when their sizes are equal.</summary>
     private int Join(int left, int right)
     {
         if (left == NONE || right == NONE)
@@ -196,7 +196,7 @@ internal sealed class RowHeightTree
             first = _nodes[first].Left;
         }
 
-        if (_nodes[last].Height == _nodes[first].Height)
+        if (_nodes[last].Height == _nodes[first].Height && _nodes[last].Width == _nodes[first].Width)
         {
             int run = _nodes[first].Run;
             Split(right, run, out int absorbed, out right);
@@ -276,7 +276,7 @@ internal sealed class RowHeightTree
         else
         {
             int kept = count - before;
-            int cut = Create(_nodes[node].Run - kept, _nodes[node].Height);
+            int cut = Create(_nodes[node].Run - kept, _nodes[node].Height, _nodes[node].Width);
             right = Merge(cut, _nodes[node].Right);
             _nodes[node].Run = kept;
             _nodes[node].Right = NONE;
@@ -294,6 +294,7 @@ internal sealed class RowHeightTree
         current.Count = left.Count + current.Run + right.Count;
         current.MeasuredCount = left.MeasuredCount + (measured ? current.Run : 0) + right.MeasuredCount;
         current.MeasuredSum = left.MeasuredSum + (measured ? current.Run * current.Height : 0) + right.MeasuredSum;
+        current.MaxWidth = Math.Max(current.Width, Math.Max(left.MaxWidth, right.MaxWidth));
     }
 
     private double Total(int node, double estimate)
@@ -302,7 +303,7 @@ internal sealed class RowHeightTree
         return current.MeasuredSum + (current.Count - current.MeasuredCount) * estimate;
     }
 
-    private int Create(int run, double height)
+    private int Create(int run, double height, double width)
     {
         int node = _free;
         if (node != NONE)
@@ -322,7 +323,7 @@ internal sealed class RowHeightTree
         _random ^= _random << 13;
         _random ^= _random >> 17;
         _random ^= _random << 5;
-        _nodes[node] = new Node { Run = run, Height = height > 0 ? height : 0, Priority = _random };
+        _nodes[node] = new Node { Run = run, Height = height > 0 ? height : 0, Width = width, Priority = _random };
         Update(node);
         return node;
     }
