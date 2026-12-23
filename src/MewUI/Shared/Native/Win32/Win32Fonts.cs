@@ -11,6 +11,10 @@ internal static class Win32Fonts
 {
     private static readonly ConcurrentDictionary<string, byte> Loaded = new(StringComparer.OrdinalIgnoreCase);
 
+    // Files whose folder was already searched for the rest of their family. Fonts are created again for every size
+    // and scale, and reading the names of a whole folder each time stalls the UI.
+    private static readonly ConcurrentDictionary<string, byte> _searchedFamilies = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// Ensures the font file is registered as a private font for the current process.
     /// </summary>
@@ -60,6 +64,11 @@ internal static class Win32Fonts
             return false;
         }
         var path = Path.GetFullPath(fontFilePath);
+        if (_searchedFamilies.ContainsKey(path))
+        {
+            return false;
+        }
+
         bool anyAdded = EnsurePrivateFont(path);
 
         if (!FontResources.TryGetParsedFamilyName(path, out var targetFamily)
@@ -95,6 +104,7 @@ internal static class Win32Fonts
             anyAdded |= EnsurePrivateFont(file);
         }
 
+        _searchedFamilies.TryAdd(path, 0);
         return anyAdded;
     }
 

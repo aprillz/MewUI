@@ -69,7 +69,7 @@ public sealed partial class MewVGWin32GraphicsFactory : IPersistentFrameGraphics
         if (resolved != null)
         {
             var face = resolved.Value.SelectFace(weight, italic);
-            _ = Win32Fonts.EnsurePrivateFontFamily(face.FilePath);
+            _ = Win32Fonts.EnsurePrivateFont(face.FilePath);
             return GdiFamilyName(face.FilePath, resolved.Value.FamilyName);
         }
 
