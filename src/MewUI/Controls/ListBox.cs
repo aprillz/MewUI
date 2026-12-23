@@ -118,8 +118,8 @@ public partial class ListBox : SelectingItemsControl, IVirtualizedTabNavigationH
         // Desired width is the natural item width regardless of alignment: stretch is an arrange
         // concern, and echoing the constraint made fit-content sizing impossible.
         {
-            var factory = GetGraphicsFactory();
             var style = GetTextRunStyle();
+            _itemTextWidths.Begin(GetGraphicsFactory(), dpi, in style, LetterSpacing, count);
 
             maxWidth = 0;
             if (count > 4096)
@@ -142,7 +142,7 @@ public partial class ListBox : SelectingItemsControl, IVirtualizedTabNavigationH
                         continue;
                     }
 
-                    maxWidth = Math.Max(maxWidth, TextLayoutOperations.Measure(factory, item, dpi, in style, letterSpacing: LetterSpacing).Width + itemPadW);
+                    maxWidth = Math.Max(maxWidth, _itemTextWidths.Measure(item) + itemPadW);
                     if (maxWidth >= widthLimit)
                     {
                         // Stop measuring, but keep the uncapped width: the scroll extent must stay
@@ -156,7 +156,7 @@ public partial class ListBox : SelectingItemsControl, IVirtualizedTabNavigationH
                     var item = ItemsSource.GetText(SelectedIndex);
                     if (!string.IsNullOrEmpty(item))
                     {
-                        maxWidth = Math.Max(maxWidth, TextLayoutOperations.Measure(factory, item, dpi, in style, letterSpacing: LetterSpacing).Width + itemPadW);
+                        maxWidth = Math.Max(maxWidth, _itemTextWidths.Measure(item) + itemPadW);
                     }
                 }
             }
@@ -171,7 +171,7 @@ public partial class ListBox : SelectingItemsControl, IVirtualizedTabNavigationH
                         continue;
                     }
 
-                    maxWidth = Math.Max(maxWidth, TextLayoutOperations.Measure(factory, item, dpi, in style, letterSpacing: LetterSpacing).Width + itemPadW);
+                    maxWidth = Math.Max(maxWidth, _itemTextWidths.Measure(item) + itemPadW);
                     if (maxWidth >= widthLimit)
                     {
                         // Stop measuring, but keep the uncapped width: the scroll extent must stay

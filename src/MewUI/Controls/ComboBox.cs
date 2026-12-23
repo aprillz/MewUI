@@ -53,6 +53,7 @@ public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
 
     private ListBox? _popupList;
     private readonly SelectionSync _selection;
+    private readonly ItemTextWidths _itemTextWidths = new();
     private bool _suppressItemsSelectionChanged;
     private ISelectableItemsView _itemsSource = ItemsView.EmptySelectable;
     private WheelNotchAccumulator _wheelAccumulator;
@@ -361,6 +362,7 @@ public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
 
         double maxWidth = 0;
         int count = ItemsSource.Count;
+        _itemTextWidths.Begin(factory, dpi, in style, LetterSpacing, count);
         for (int index = 0; index < count; index++)
         {
             var text = ItemsSource.GetText(index);
@@ -369,7 +371,7 @@ public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
                 continue;
             }
 
-            maxWidth = Math.Max(maxWidth, TextLayoutOperations.Measure(factory, text, dpi, in style, letterSpacing: LetterSpacing).Width);
+            maxWidth = Math.Max(maxWidth, _itemTextWidths.Measure(text));
         }
 
         if (!string.IsNullOrEmpty(Placeholder))
