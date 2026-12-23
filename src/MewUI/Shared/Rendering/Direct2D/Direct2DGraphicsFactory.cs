@@ -129,7 +129,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
         {
             foreach (var (_, entry) in _windowTargets)
             {
-                ComHelpers.Release(entry.RenderTarget);
+                entry.DisposeNativeHandles();
             }
 
             _windowTargets.Clear();
@@ -797,7 +797,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
         {
             foreach (var (_, entry) in _windowTargets)
             {
-                ComHelpers.Release(entry.RenderTarget);
+                entry.DisposeNativeHandles();
             }
 
             _windowTargets.Clear();
