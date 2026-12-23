@@ -33,6 +33,17 @@ public readonly record struct ItemsChange(
     int OldIndex = -1);
 
 /// <summary>
+/// Tells which change a view is at. The selection is updated before <see cref="IItemsView.Changed"/> is raised, so
+/// a selection handler that maps indices needs the change that is about to be announced.
+/// </summary>
+internal interface IItemsChangeLog
+{
+    int ChangeCount { get; }
+
+    ItemsChange LastChange { get; }
+}
+
+/// <summary>
 /// Provides a key/text-access abstraction over an item collection for list-like controls.
 /// </summary>
 public interface IItemsView
@@ -248,13 +259,15 @@ public static class ItemsView
 /// exposed as a snapshot that is refreshed by <see cref="Invalidate"/>.
 /// </summary>
 /// <typeparam name="T">Item type.</typeparam>
-public sealed class ItemsView<T> : IMultiSelectableItemsView
+public sealed class ItemsView<T> : IMultiSelectableItemsView, IItemsChangeLog
 {
     private readonly IReadOnlyList<T> _source;
     private IReadOnlyList<T> _items;
     private readonly bool _sourceNotifies;
     private readonly Func<T, string>? _textSelector;
     private readonly Func<T, object?>? _keySelector;
+    private int _changeCount;
+    private ItemsChange _lastChange;
     private readonly Func<object?, object?>? _keySelectorObject;
     private int _selectedIndex = -1;
     private object? _selectedKey;
@@ -693,18 +706,31 @@ public sealed class ItemsView<T> : IMultiSelectableItemsView
             _items = _source.ToArray();
         }
 
+        var change = LogChange(new ItemsChange(ItemsChangeKind.Reset, 0, 0));
         ApplyResetSelectionPolicy();
         RemapSelectedSet(NotifyCollectionChangedAction.Reset, 0, 0);
         ReconcilePrimaryAndSet();
-        Changed?.Invoke(new ItemsChange(ItemsChangeKind.Reset, 0, 0));
+        Changed?.Invoke(change);
     }
 
     private void OnCollectionChanged(NotifyCollectionChangedEventArgs e)
     {
+        var change = LogChange(ToItemsChange(e));
         ApplySelectionChange(e);
         RemapSelectedSetForChange(e);
         ReconcilePrimaryAndSet();
-        Changed?.Invoke(ToItemsChange(e));
+        Changed?.Invoke(change);
+    }
+
+    int IItemsChangeLog.ChangeCount => _changeCount;
+
+    ItemsChange IItemsChangeLog.LastChange => _lastChange;
+
+    private ItemsChange LogChange(ItemsChange change)
+    {
+        _changeCount++;
+        _lastChange = change;
+        return change;
     }
 
     // Keeps the primary and the selection set consistent after a collection change:

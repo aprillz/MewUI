@@ -46,29 +46,201 @@ internal static class GridViewSortPermutation
             return permutation;
         }
 
-        Array.Sort(permutation, (left, right) =>
+        Array.Sort(permutation, (left, right) => Compare(
+            source.GetItem(left), left, source.GetItem(right), right, comparison!, direction));
+        return permutation;
+    }
+
+    /// <summary>Orders two rows by their items, and equal items by their source index in both directions.</summary>
+    public static int Compare(
+        object? leftItem,
+        int leftIndex,
+        object? rightItem,
+        int rightIndex,
+        Comparison<object?> comparison,
+        GridViewSortDirection direction)
+    {
+        // Reverse the comparison arguments for descending order instead of negating the
+        // result: a legal comparer may return int.MinValue, which cannot be negated.
+        int primary = direction == GridViewSortDirection.Ascending
+            ? comparison(leftItem, rightItem)
+            : comparison(rightItem, leftItem);
+        if (primary != 0)
         {
-            // Reverse the comparison arguments for descending order instead of negating the
-            // result: a legal comparer may return int.MinValue, which cannot be negated.
-            int primary = direction == GridViewSortDirection.Ascending
-                ? comparison!(source.GetItem(left), source.GetItem(right))
-                : comparison!(source.GetItem(right), source.GetItem(left));
-            if (primary != 0)
+            return primary < 0 ? -1 : 1;
+        }
+
+        return leftIndex.CompareTo(rightIndex);
+    }
+}
+
+/// <summary>
+/// Maps the rows of a sorted view to the source and back, and takes over the change of one item without sorting
+/// the others again.
+/// </summary>
+internal sealed class GridViewSortMap
+{
+    private int[] _viewToSource;
+    private int[] _sourceToView;
+    private int _count;
+
+    public GridViewSortMap(int[] viewToSource)
+    {
+        _viewToSource = viewToSource;
+        _count = viewToSource.Length;
+        _sourceToView = new int[_count];
+        for (int viewIndex = 0; viewIndex < _count; viewIndex++)
+        {
+            _sourceToView[viewToSource[viewIndex]] = viewIndex;
+        }
+    }
+
+    public int ToSource(int viewIndex) => (uint)viewIndex < (uint)_count ? _viewToSource[viewIndex] : -1;
+
+    public int ToView(int sourceIndex) => (uint)sourceIndex < (uint)_count ? _sourceToView[sourceIndex] : -1;
+
+    /// <summary>
+    /// Applies a change of one item and returns it in view indices, or false when the rows have to be sorted again.
+    /// </summary>
+    public bool TryApply(
+        ItemsChange change,
+        IItemsView source,
+        Comparison<object?> comparison,
+        GridViewSortDirection direction,
+        out ItemsChange viewChange)
+    {
+        viewChange = default;
+        int growth = change.Kind switch
+        {
+            ItemsChangeKind.Add => 1,
+            ItemsChangeKind.Remove => -1,
+            _ => 0,
+        };
+        int limit = change.Kind == ItemsChangeKind.Add ? _count + 1 : _count;
+        if (change.Count != 1 || (uint)change.Index >= (uint)limit || source.Count != _count + growth)
+        {
+            return false;
+        }
+
+        switch (change.Kind)
+        {
+            case ItemsChangeKind.Add:
+                int added = FindPlace(change.Index, skipped: -1, shift: 1, source, comparison, direction);
+                Insert(change.Index, added);
+                viewChange = new ItemsChange(ItemsChangeKind.Add, added, 1);
+                return true;
+
+            case ItemsChangeKind.Remove:
+                int removed = _sourceToView[change.Index];
+                Remove(change.Index, removed);
+                viewChange = new ItemsChange(ItemsChangeKind.Remove, removed, 1);
+                return true;
+
+            case ItemsChangeKind.Replace:
+                int previous = _sourceToView[change.Index];
+                int place = FindPlace(change.Index, skipped: previous, shift: 0, source, comparison, direction);
+                if (place == previous)
+                {
+                    viewChange = new ItemsChange(ItemsChangeKind.Replace, place, 1);
+                }
+                else
+                {
+                    Remove(change.Index, previous);
+                    Insert(change.Index, place);
+                    viewChange = new ItemsChange(ItemsChangeKind.Reset, 0, _count);
+                }
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Finds the view index of the item at <paramref name="sourceIndex"/> among the mapped rows without
+    /// <paramref name="skipped"/>. Rows from that source index on are <paramref name="shift"/> further in the source.
+    /// </summary>
+    private int FindPlace(
+        int sourceIndex,
+        int skipped,
+        int shift,
+        IItemsView source,
+        Comparison<object?> comparison,
+        GridViewSortDirection direction)
+    {
+        object? item = source.GetItem(sourceIndex);
+        int low = 0;
+        int high = skipped >= 0 ? _count - 1 : _count;
+        while (low < high)
+        {
+            int middle = low + (high - low) / 2;
+            int other = _viewToSource[skipped >= 0 && middle >= skipped ? middle + 1 : middle];
+            if (other >= sourceIndex)
             {
-                return primary < 0 ? -1 : 1;
+                other += shift;
             }
 
-            // Keep equal items in current source order for both directions.
-            return left.CompareTo(right);
-        });
-        return permutation;
+            if (GridViewSortPermutation.Compare(item, sourceIndex, source.GetItem(other), other, comparison, direction) > 0)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+
+        return low;
+    }
+
+    private void Insert(int sourceIndex, int viewIndex)
+    {
+        if (_count == _viewToSource.Length)
+        {
+            int capacity = Math.Max(4, _count * 2);
+            Array.Resize(ref _viewToSource, capacity);
+            Array.Resize(ref _sourceToView, capacity);
+        }
+
+        InsertIndex(_viewToSource, viewIndex, sourceIndex);
+        InsertIndex(_sourceToView, sourceIndex, viewIndex);
+        _count++;
+    }
+
+    private void Remove(int sourceIndex, int viewIndex)
+    {
+        RemoveIndex(_viewToSource, viewIndex, sourceIndex);
+        RemoveIndex(_sourceToView, sourceIndex, viewIndex);
+        _count--;
+    }
+
+    private void InsertIndex(int[] indices, int position, int value)
+    {
+        foreach (ref int index in indices.AsSpan(0, _count))
+        {
+            index += index >= value ? 1 : 0;
+        }
+
+        Array.Copy(indices, position, indices, position + 1, _count - position);
+        indices[position] = value;
+    }
+
+    private void RemoveIndex(int[] indices, int position, int value)
+    {
+        Array.Copy(indices, position + 1, indices, position, _count - position - 1);
+        foreach (ref int index in indices.AsSpan(0, _count - 1))
+        {
+            index -= index > value ? 1 : 0;
+        }
     }
 }
 
 internal abstract class GridViewSortedItemsView : ISelectableItemsView, IDisposable
 {
-    private int[] _viewToSource = [];
-    private int[] _sourceToView = [];
+    // Null while no sort is active: a view index is then the source index.
+    private GridViewSortMap? _map;
+    private int _mappedChangeCount;
+    private ItemsChange? _unannouncedChange;
     private Comparison<object?>? _comparison;
     private GridViewSortDirection _direction;
     private bool _disposed;
@@ -79,9 +251,7 @@ internal abstract class GridViewSortedItemsView : ISelectableItemsView, IDisposa
         GridViewSortDirection direction)
     {
         Source = source ?? throw new ArgumentNullException(nameof(source));
-        AssignPermutation(GridViewSortPermutation.Build(source, comparison, direction));
-        _comparison = comparison;
-        _direction = direction;
+        AssignSort(comparison, direction);
 
         Source.Changed += OnSourceChanged;
         Source.SelectionChanged += OnSourceSelectionChanged;
@@ -130,21 +300,18 @@ internal abstract class GridViewSortedItemsView : ISelectableItemsView, IDisposa
     public void SetSort(Comparison<object?>? comparison, GridViewSortDirection direction)
     {
         var previousSelection = CaptureMappedSelection();
-        var next = GridViewSortPermutation.Build(Source, comparison, direction);
-
-        AssignPermutation(next);
-        _comparison = comparison;
-        _direction = direction;
+        AssignSort(comparison, direction);
+        _unannouncedChange = null;
 
         NotifyMappedSelectionIfChanged(previousSelection);
         Changed?.Invoke(new ItemsChange(ItemsChangeKind.Reset, 0, Count));
     }
 
     protected int ToSourceIndex(int viewIndex)
-        => (uint)viewIndex < (uint)_viewToSource.Length ? _viewToSource[viewIndex] : -1;
+        => _map != null ? _map.ToSource(viewIndex) : (uint)viewIndex < (uint)Count ? viewIndex : -1;
 
     protected int ToViewIndex(int sourceIndex)
-        => (uint)sourceIndex < (uint)_sourceToView.Length ? _sourceToView[sourceIndex] : -1;
+        => _map != null ? _map.ToView(sourceIndex) : (uint)sourceIndex < (uint)Count ? sourceIndex : -1;
 
     protected virtual object? CaptureMappedSelection() => null;
 
@@ -152,34 +319,71 @@ internal abstract class GridViewSortedItemsView : ISelectableItemsView, IDisposa
     {
     }
 
-    protected void RebuildForSelectionEvent()
+    /// <summary>
+    /// Brings the map up to date before a selection notification: the source updates its items and its selection
+    /// before it raises <see cref="IItemsView.Changed"/>, and an index must not go through a stale map.
+    /// </summary>
+    protected void SyncForSelectionEvent()
     {
-        // ItemsView updates its source collection and selection before raising Changed. Rebuild
-        // here as well so a selection notification never exposes an index through a stale map.
-        if (_direction != GridViewSortDirection.None)
+        if (_map == null)
         {
-            AssignPermutation(GridViewSortPermutation.Build(Source, _comparison, _direction));
+            return;
         }
-        else if (_viewToSource.Length != Source.Count)
+
+        if (Source is not IItemsChangeLog log)
         {
-            AssignPermutation(GridViewSortPermutation.Build(Source, null, GridViewSortDirection.None));
+            RebuildMap();
+        }
+        else if (log.ChangeCount != _mappedChangeCount)
+        {
+            ApplyToMap(log.LastChange, log);
         }
     }
 
     protected virtual void OnSourceChanged(ItemsChange change)
     {
-        var previousSelection = CaptureMappedSelection();
-        AssignPermutation(GridViewSortPermutation.Build(Source, _comparison, _direction));
-        NotifyMappedSelectionIfChanged(previousSelection);
+        if (_map == null)
+        {
+            Changed?.Invoke(change);
+            return;
+        }
 
-        Changed?.Invoke(_direction == GridViewSortDirection.None
-            ? change
-            : new ItemsChange(ItemsChangeKind.Reset, 0, Count));
+        var previousSelection = CaptureMappedSelection();
+        var log = Source as IItemsChangeLog;
+        if (log == null || log.ChangeCount != _mappedChangeCount)
+        {
+            ApplyToMap(change, log);
+        }
+
+        var announced = _unannouncedChange ?? new ItemsChange(ItemsChangeKind.Reset, 0, Count);
+        _unannouncedChange = null;
+        NotifyMappedSelectionIfChanged(previousSelection);
+        Changed?.Invoke(announced);
+    }
+
+    private void ApplyToMap(ItemsChange change, IItemsChangeLog? log)
+    {
+        bool missedChange = _unannouncedChange != null || (log != null && log.ChangeCount != _mappedChangeCount + 1);
+        if (!missedChange && _map!.TryApply(change, Source, _comparison!, _direction, out var viewChange))
+        {
+            _unannouncedChange = viewChange;
+            _mappedChangeCount = log?.ChangeCount ?? 0;
+        }
+        else
+        {
+            RebuildMap();
+        }
+    }
+
+    private void RebuildMap()
+    {
+        AssignSort(_comparison, _direction);
+        _unannouncedChange = new ItemsChange(ItemsChangeKind.Reset, 0, Count);
     }
 
     protected virtual void OnSourceSelectionChanged(int _)
     {
-        RebuildForSelectionEvent();
+        SyncForSelectionEvent();
         SelectionChanged?.Invoke(SelectedIndex);
     }
 
@@ -193,16 +397,16 @@ internal abstract class GridViewSortedItemsView : ISelectableItemsView, IDisposa
         return sourceIndex;
     }
 
-    private void AssignPermutation(int[] viewToSource)
+    private void AssignSort(Comparison<object?>? comparison, GridViewSortDirection direction)
     {
-        var sourceToView = new int[viewToSource.Length];
-        for (int viewIndex = 0; viewIndex < viewToSource.Length; viewIndex++)
-        {
-            sourceToView[viewToSource[viewIndex]] = viewIndex;
-        }
-
-        _viewToSource = viewToSource;
-        _sourceToView = sourceToView;
+        // Built first, so that a comparer that throws leaves the sort as it was.
+        var map = direction == GridViewSortDirection.None
+            ? null
+            : new GridViewSortMap(GridViewSortPermutation.Build(Source, comparison, direction));
+        _map = map;
+        _comparison = comparison;
+        _direction = direction;
+        _mappedChangeCount = (Source as IItemsChangeLog)?.ChangeCount ?? 0;
     }
 
     public virtual void Dispose()
@@ -360,7 +564,7 @@ internal abstract class GridViewSortedItemsView : ISelectableItemsView, IDisposa
 
         private void OnSourceSelectedIndicesChanged()
         {
-            RebuildForSelectionEvent();
+            SyncForSelectionEvent();
             SelectedIndicesChanged?.Invoke();
         }
 
