@@ -3365,7 +3365,9 @@ public partial class Window : ContentControl, ILayoutRoundingHost
                 // Cull viewport in this surface's coordinates. A portal subtree is drawn under the transform that
                 // puts it here, and Render carries each element's box through that transform before the check.
                 var previousCullViewport = UIElement.RenderCullViewport;
+                var previousFrameContext = UIElement.RenderFrameContext;
                 UIElement.RenderCullViewport = new Rect(0, 0, clientSize.Width, clientSize.Height);
+                UIElement.RenderFrameContext = context;
 
                 // Ensure nothing paints outside the client area.
                 context.Save();
@@ -3485,6 +3487,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
                 {
                     context.Restore();
                     UIElement.RenderCullViewport = previousCullViewport;
+                    UIElement.RenderFrameContext = previousFrameContext;
                 }
             }
 

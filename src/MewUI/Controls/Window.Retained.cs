@@ -363,6 +363,8 @@ public partial class Window
             _sceneRecorder = recorder;
         }
 
+        var previousFrameContext = UIElement.RenderFrameContext;
+        UIElement.RenderFrameContext = context;
         try
         {
             _sceneCapture.Capture(_renderScene, root, isPortal ? [] : CollectLayerRoots(), recorder, RenderDirtyQueue);
@@ -380,6 +382,10 @@ public partial class Window
             _retainedSceneReady = _renderScene.Root != null && _consecutiveRejectedUpdates < REJECTIONS_BEFORE_DRAWING_DIRECTLY;
             _wholeFrames++;
             return null;
+        }
+        finally
+        {
+            UIElement.RenderFrameContext = previousFrameContext;
         }
 
         if (_consecutiveRejectedUpdates >= REJECTIONS_BEFORE_DRAWING_DIRECTLY)
@@ -880,7 +886,9 @@ public partial class Window
         }
 
         var previousCullViewport = UIElement.RenderCullViewport;
+        var previousFrameContext = UIElement.RenderFrameContext;
         UIElement.RenderCullViewport = new Rect(0, 0, clientSize.Width, clientSize.Height);
+        UIElement.RenderFrameContext = context;
         context.Save();
         try
         {
@@ -894,6 +902,7 @@ public partial class Window
         {
             context.Restore();
             UIElement.RenderCullViewport = previousCullViewport;
+            UIElement.RenderFrameContext = previousFrameContext;
         }
     }
 

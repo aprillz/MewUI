@@ -544,6 +544,33 @@ public abstract partial class UIElement : Element
         set => _renderCullViewport = value;
     }
 
+    // The context the window frame, or the cache snapshot inside it, draws on. A visual drawn on any other context,
+    // as when a control takes a picture of a live subtree, says nothing about what the window shows of it.
+    [ThreadStatic] private static IGraphicsContext? _renderFrameContext;
+
+    internal static IGraphicsContext? RenderFrameContext
+    {
+        get => _renderFrameContext;
+        set => _renderFrameContext = value;
+    }
+
+    /// <summary>The surface <paramref name="context"/> draws on when it is not the one of the frame under way, or null.</summary>
+    private static GraphicsContextBase? OtherSurface(IGraphicsContext context)
+    {
+        if (_renderFrameContext == null)
+        {
+            return null;
+        }
+
+        var drawn = context is Rendering.Retained.RenderDataRecorder recorder ? recorder.Inner : context;
+        while (drawn is GraphicsContextBase { GroupOwner: not null } group)
+        {
+            drawn = group.GroupOwner;
+        }
+
+        return ReferenceEquals(drawn, _renderFrameContext) ? null : drawn as GraphicsContextBase;
+    }
+
     /// <summary>
     /// Renders the element and its subtree unless it is invisible, fully transparent or outside the viewport.
     /// </summary>
@@ -560,17 +587,30 @@ public abstract partial class UIElement : Element
             return;
         }
 
+        // Another surface has a viewport of its own, and neither marks the element nor touches its cached bitmap.
+        // Both belong to the frames of the window, so a picture taken between them leaves them alone too.
+        var otherSurface = OtherSurface(context);
+        var viewport = otherSurface?.FrameRect ?? _renderCullViewport;
         bool outsideViewport =
             !SkipViewportCull && this is not Window &&
-            _renderCullViewport is Rect cullViewport && !cullViewport.IntersectsWith(DrawnBounds(context));
+            viewport is Rect cullViewport && !cullViewport.IntersectsWith(DrawnBounds(context, otherSurface != null));
 
-        if (outsideViewport && _cacheSnapshotDepth == 0)
+        bool isPicture = otherSurface != null ||
+            (_renderFrameContext == null && _renderCullViewport == null && FindVisualRoot() is Window);
+
+        if (isPicture)
+        {
+            if (outsideViewport)
+            {
+                return;
+            }
+        }
+        else if (outsideViewport && _cacheSnapshotDepth == 0)
         {
             MarkSubtreeCulled();
             return;
         }
-
-        if (outsideViewport)
+        else if (outsideViewport)
         {
             // A cache snapshot has to fill its whole surface, so this still draws. What it draws never
             // reaches the screen while the cached element is scrolled this far, so the element stays
@@ -595,11 +635,11 @@ public abstract partial class UIElement : Element
             // here leaves the cache reusable while the opacity animates.
             if (opacity < 1)
             {
-                var group = BeginOpacityGroup(context, opacity);
+                var group = BeginOpacityGroup(context, opacity, viewport);
                 try
                 {
                     BackdropPass.Draw(group.Target, backdrop, erase: false);
-                    RenderVisual(group.Target);
+                    RenderVisual(group.Target, serveCache: !isPicture);
                 }
                 finally
                 {
@@ -609,7 +649,7 @@ public abstract partial class UIElement : Element
             else
             {
                 BackdropPass.Draw(context, backdrop, erase: context.GlobalAlpha >= 1);
-                RenderVisual(context);
+                RenderVisual(context, serveCache: !isPicture);
             }
         }
     }
@@ -618,9 +658,9 @@ public abstract partial class UIElement : Element
     /// The box this element covers in the cull viewport's space. A cache snapshot draws into its own surface,
     /// whose transform does not lead to the viewport, so there the layout box stands in as before.
     /// </summary>
-    private Rect DrawnBounds(IGraphicsContext context)
+    private Rect DrawnBounds(IGraphicsContext context, bool isOtherSurface)
     {
-        if (_cacheSnapshotDepth > 0)
+        if (_cacheSnapshotDepth > 0 && !isOtherSurface)
         {
             return Bounds;
         }
@@ -650,11 +690,11 @@ public abstract partial class UIElement : Element
         return BackdropPass.Prepare(context, factory, state, this, Bounds, node: null, dirtyRect: null, statistics: null);
     }
 
-    private OpacityGroup BeginOpacityGroup(IGraphicsContext context, double opacity)
+    private OpacityGroup BeginOpacityGroup(IGraphicsContext context, double opacity, Rect? viewport)
     {
         // What a faded visual can draw on is not known before it draws, so the group covers all of the
         // surface: a snapshot's own, or else the frame's part in view. Outside both nothing says how far that is.
-        if ((_cacheSnapshotReach ?? _renderCullViewport) is not Rect reach)
+        if ((_cacheSnapshotReach ?? viewport) is not Rect reach)
         {
             return OpacityGroup.Begin(context, null, opacity, default);
         }
@@ -732,9 +772,9 @@ public abstract partial class UIElement : Element
         return found;
     }
 
-    private void RenderVisual(IGraphicsContext context)
+    private void RenderVisual(IGraphicsContext context, bool serveCache)
     {
-        if (_hasBitmapCache)
+        if (_hasBitmapCache && serveCache)
         {
             RenderCached(context);
             return;
