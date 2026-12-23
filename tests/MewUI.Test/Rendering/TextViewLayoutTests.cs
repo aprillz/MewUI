@@ -204,6 +204,72 @@ public sealed class TextViewLayoutTests
     }
 
     [TestMethod]
+    public void Invalidate_KeepsTheHeightsOfLinesBelowANewLine()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("GDI is Windows-only.");
+            return;
+        }
+
+        const string WRAPPED = "a logical line long enough to wrap into several rows";
+        var document = new EditableTextDocument(string.Join('\n', Enumerable.Repeat(WRAPPED, 40)));
+        using var factory = new GdiGraphicsFactory();
+        using var view = CreateView(factory, document, width: 60);
+        document.Changed += view.Invalidate;
+        view.SetViewport(new TextViewport(60, 100_000));
+        view.SetViewport(new TextViewport(60, 100));
+        double extent = view.ExtentHeight;
+        double lineHeight = view.GetLineY(1);
+
+        document.Insert(0, WRAPPED + "\n");
+        Assert.AreEqual(extent + lineHeight, view.ExtentHeight, 0.001);
+
+        document.Remove(0, WRAPPED.Length + 1);
+        Assert.AreEqual(extent, view.ExtentHeight, 0.001);
+    }
+
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(2)]
+    [DataRow(3)]
+    public void RandomEdits_ShowWhatAFreshViewShows(int seed)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("GDI is Windows-only.");
+            return;
+        }
+
+        var random = new Random(seed);
+        string[] pieces = ["x", "\n", "\r\n", "\r", "two words", "a line that wraps\nand another\n", "\n\n\n"];
+        var document = EditableTextDocument.CreatePreservingLineEndings(string.Concat(Enumerable.Range(0, 60).Select(line => $"line {line} of the text\n")));
+        using var factory = new GdiGraphicsFactory();
+        using var view = CreateView(factory, document, width: 60);
+        document.Changed += view.Invalidate;
+        var viewport = new TextViewport(60, 100_000);
+        view.SetViewport(viewport);
+
+        for (int step = 0; step < 150; step++)
+        {
+            int offset = random.Next(document.TextLength + 1);
+            int removed = Math.Min(random.Next(3) == 0 ? random.Next(60) : random.Next(3), document.TextLength - offset);
+            document.Replace(offset, removed, random.Next(3) == 0 ? "" : pieces[random.Next(pieces.Length)]);
+
+            using var fresh = CreateView(factory, document, width: 60);
+            fresh.SetViewport(viewport);
+            Assert.HasCount(fresh.MaterializedLines.Count, view.MaterializedLines, $"step {step}");
+            for (int line = 0; line < fresh.MaterializedLines.Count; line++)
+            {
+                Assert.AreEqual(fresh.MaterializedLines[line].LogicalLine, view.MaterializedLines[line].LogicalLine, $"step {step}, line {line}");
+                Assert.AreEqual(fresh.MaterializedLines[line].DocumentY, view.MaterializedLines[line].DocumentY, 0.001, $"step {step}, line {line}");
+            }
+            Assert.AreEqual(fresh.ExtentHeight, view.ExtentHeight, 0.001, $"step {step}");
+            Assert.AreEqual(fresh.ExtentWidth, view.ExtentWidth, 0.001, $"step {step}");
+        }
+    }
+
+    [TestMethod]
     public void ExtensionPipeline_ProjectsClassifiesTransformsAndGenerates()
     {
         if (!OperatingSystem.IsWindows())

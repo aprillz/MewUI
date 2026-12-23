@@ -21,8 +21,8 @@ public sealed class TextViewLayout : ITextViewLayout
     // that did. Holds the position as well: the same layout at a new y is a change to a subscriber.
     private readonly List<(TextLineLayout Layout, double DocumentY)> _previouslyMaterialized = [];
     private bool _materializedValid;
-    private LineState[] _states;
-    private readonly LineMetricsIndex _metrics;
+    private readonly List<LineState> _states;
+    private readonly HeightTree _metrics = new();
     private double _estimatedLineHeight;
     private bool _disposed;
 
@@ -48,7 +48,7 @@ public sealed class TextViewLayout : ITextViewLayout
         // Seeded from a laid-out line: a guess that differs from the real row height makes the extent drift as lines are measured.
         _estimatedLineHeight = Math.Max(1, _paragraph.LineHeight ?? EnsureDefaultMetrics().Height);
         _states = CreateStates(document.LineCount, _estimatedLineHeight);
-        _metrics = new LineMetricsIndex(_states);
+        _metrics.Insert(0, _states.Count, _estimatedLineHeight);
         ApplyLineCollapsing();
     }
 
@@ -74,7 +74,7 @@ public sealed class TextViewLayout : ITextViewLayout
 
     public double ExtentWidth => _metrics.MaxWidth;
 
-    public double ExtentHeight => _metrics.TotalHeight;
+    public double ExtentHeight => _metrics.MeasuredSum;
 
     /// <summary>Height of a line holding one character in the default style, independent of content.</summary>
     public double DefaultLineHeight => EnsureDefaultMetrics().Height;
@@ -86,14 +86,14 @@ public sealed class TextViewLayout : ITextViewLayout
     public int FindLineByY(double documentY)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return _document.LineCount == 0 ? 0 : _metrics.FindLineByY(documentY);
+        return _document.LineCount == 0 ? 0 : Math.Clamp(_metrics.FindIndex(documentY, estimate: 0), 0, Math.Max(0, _states.Count - 1));
     }
 
     /// <summary>Document-space top of <paramref name="lineNumber"/>.</summary>
     public double GetLineY(int lineNumber)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return _metrics.GetLineY(Math.Clamp(lineNumber, 0, Math.Max(0, _states.Length - 1)));
+        return _metrics.GetTop(Math.Clamp(lineNumber, 0, Math.Max(0, _states.Count - 1)), estimate: 0);
     }
 
     private (double Height, double Baseline)? _defaultMetrics;
@@ -133,7 +133,7 @@ public sealed class TextViewLayout : ITextViewLayout
         // The render path applies the viewport every frame. Standing the same lines up again would
         // announce a change that did not happen, and a subscriber that repaints on it would ask for
         // the next frame from inside this one.
-        if (_materializedValid && Viewport == viewport && _states.Length == _document.LineCount)
+        if (_materializedValid && Viewport == viewport && _states.Count == _document.LineCount)
         {
             return;
         }
@@ -151,20 +151,17 @@ public sealed class TextViewLayout : ITextViewLayout
             throw new ArgumentOutOfRangeException(nameof(change));
         }
 
-        bool lineCountChanged = _states.Length != _document.LineCount;
-        EnsureStateCount();
-        int safeOffset = Math.Clamp(change.Offset, 0, _document.TextLength);
-        int firstLine = _document.LineCount == 0
-            ? 0
-            : _document.GetLineByOffset(safeOffset).LineNumber;
-        firstLine = Math.Clamp(firstLine, 0, Math.Max(0, _states.Length - 1));
+        if (_document.LineCount == 0)
+        {
+            EnsureStateCount();
+            MaterializeViewport();
+            return;
+        }
 
-        int lastLine = lineCountChanged
-            ? _states.Length - 1
-            : _document.GetLineByOffset(Math.Clamp(
-                change.Offset + change.InsertedLength,
-                0,
-                _document.TextLength)).LineNumber;
+        int firstLine = _document.GetLineByOffset(Math.Clamp(change.Offset, 0, _document.TextLength)).LineNumber;
+        int lastLine = _document.GetLineByOffset(
+            Math.Clamp(change.Offset + change.InsertedLength, 0, _document.TextLength)).LineNumber;
+        lastLine = Math.Max(lastLine, SpliceStates(firstLine, lastLine));
         DirtyLines(ExpandToCoveringLine(firstLine), lastLine);
         MaterializeViewport();
     }
@@ -198,9 +195,9 @@ public sealed class TextViewLayout : ITextViewLayout
         int start = Math.Clamp(offset, 0, _document.TextLength);
         int end = Math.Clamp(offset + length, start, _document.TextLength);
         int firstLine = Math.Clamp(
-            _document.GetLineByOffset(start).LineNumber, 0, Math.Max(0, _states.Length - 1));
+            _document.GetLineByOffset(start).LineNumber, 0, Math.Max(0, _states.Count - 1));
         int lastLine = Math.Clamp(
-            _document.GetLineByOffset(end).LineNumber, firstLine, Math.Max(0, _states.Length - 1));
+            _document.GetLineByOffset(end).LineNumber, firstLine, Math.Max(0, _states.Count - 1));
 
         DirtyLines(ExpandToCoveringLine(firstLine), lastLine);
         MaterializeViewport();
@@ -272,25 +269,24 @@ public sealed class TextViewLayout : ITextViewLayout
         return elements;
     }
 
-    /// <summary>
-    /// Records on every logical line a layout reached past its own end which line covers it, or
-    /// withdraws those records when <paramref name="covering"/> is -1.
-    /// </summary>
-    private void MarkCoveredLines(int lineNumber, int sourceOffset, int spanLength, int covering)
+    /// <summary>Records which lines a layout that reached past its own line stands in for.</summary>
+    private void MarkCoveredLines(int lineNumber, LineState state, int spanEnd)
     {
-        if (sourceOffset < 0 || spanLength <= 0 || _document.LineCount == 0)
+        for (int covered = 1; covered <= state.CoveredLines && lineNumber + covered < _states.Count; covered++)
         {
-            return;
+            var line = _states[lineNumber + covered];
+            if (ReferenceEquals(line.CoveredBy, state))
+            {
+                line.CoveredBy = null;
+            }
         }
 
-        int end = Math.Clamp(sourceOffset + spanLength, 0, _document.TextLength);
-        int lastLine = Math.Min(_document.GetLineByOffset(end).LineNumber, _states.Length - 1);
+        int lastLine = Math.Min(
+            _document.GetLineByOffset(Math.Clamp(spanEnd, 0, _document.TextLength)).LineNumber, _states.Count - 1);
+        state.CoveredLines = Math.Max(0, lastLine - lineNumber);
         for (int candidate = lineNumber + 1; candidate <= lastLine; candidate++)
         {
-            if (covering >= 0 || _states[candidate].CoveredBy == lineNumber)
-            {
-                _states[candidate].CoveredBy = covering;
-            }
+            _states[candidate].CoveredBy = state;
         }
     }
 
@@ -300,8 +296,18 @@ public sealed class TextViewLayout : ITextViewLayout
     /// </summary>
     private int ExpandToCoveringLine(int lineNumber)
     {
-        int covering = _states[lineNumber].CoveredBy;
-        return covering >= 0 && covering < lineNumber ? covering : lineNumber;
+        if (_states[lineNumber].CoveredBy is LineState covering)
+        {
+            for (int candidate = lineNumber - 1; candidate >= Math.Max(0, lineNumber - covering.CoveredLines); candidate--)
+            {
+                if (ReferenceEquals(_states[candidate], covering))
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        return lineNumber;
     }
 
     private void DirtyLines(int firstLine, int lastLine)
@@ -318,7 +324,7 @@ public sealed class TextViewLayout : ITextViewLayout
             // resizes or re-samples them against the current line.
             state.SliceStart = -1;
             state.SliceLength = -1;
-            SetStateMetrics(i, _estimatedLineHeight, 0);
+            SetStateMetrics(i, state.Collapsed ? 0 : _estimatedLineHeight, 0);
         }
     }
 
@@ -434,7 +440,7 @@ public sealed class TextViewLayout : ITextViewLayout
     {
         _materialized.Clear();
         _materializedValid = false;
-        if (_states.Length == 0 || Viewport.Width <= 0 || Viewport.Height <= 0)
+        if (_states.Count == 0 || Viewport.Width <= 0 || Viewport.Height <= 0)
         {
             _previouslyMaterialized.Clear();
             return;
@@ -449,7 +455,7 @@ public sealed class TextViewLayout : ITextViewLayout
         try
         {
             LineConstructionStarting?.Invoke(this, first);
-            for (int lineNumber = first; lineNumber < _states.Length && y <= limit; lineNumber++)
+            for (int lineNumber = first; lineNumber < _states.Count && y <= limit; lineNumber++)
             {
                 if (_states[lineNumber].Collapsed)
                 {
@@ -520,7 +526,7 @@ public sealed class TextViewLayout : ITextViewLayout
         var source = _document.GetLineByNumber(lineNumber);
         if (sourceOffset.HasValue && state.VirtualNoWrap is not null &&
             state.Layout is not null && !state.Dirty &&
-            state.SourceOffset == source.Offset && state.SourceLength == source.Length &&
+            state.SourceLine == lineNumber && state.SourceOffset == source.Offset && state.SourceLength == source.Length &&
             state.Width == Viewport.Width &&
             sourceOffset.Value >= state.SliceStart &&
             sourceOffset.Value <= state.SliceStart + state.SpanLength)
@@ -606,7 +612,7 @@ public sealed class TextViewLayout : ITextViewLayout
         }
 
         if (state.Layout is not null && !state.Dirty &&
-            state.SourceOffset == source.Offset && state.SourceLength == source.Length &&
+            state.SourceLine == lineNumber && state.SourceOffset == source.Offset && state.SourceLength == source.Length &&
             state.Width == Viewport.Width &&
             state.SliceStart == sliceStart && state.SliceLength == sliceLength)
         {
@@ -702,14 +708,14 @@ public sealed class TextViewLayout : ITextViewLayout
         state.Layout = layout;
         state.Version = _document.Version;
         state.Dirty = false;
-        MarkCoveredLines(lineNumber, state.SourceOffset, state.SpanLength, covering: -1);
+        state.SourceLine = lineNumber;
         state.SourceOffset = source.Offset;
         state.SourceLength = source.Length;
         state.Width = Viewport.Width;
         state.SliceStart = sliceStart;
         state.SliceLength = sliceLength;
         state.SpanLength = spanLength;
-        MarkCoveredLines(lineNumber, source.Offset + sliceStart, spanLength, covering: lineNumber);
+        MarkCoveredLines(lineNumber, state, source.Offset + sliceStart + spanLength);
         if (state.Virtual is { } activeVirtual)
         {
             activeVirtual.Refine(sliceLength, layout.VisualLines.Count, layout.Height);
@@ -861,30 +867,49 @@ public sealed class TextViewLayout : ITextViewLayout
         length = end - start;
     }
 
+    /// <summary>Starts every line over when the document changed its line count without a change to follow.</summary>
     private void EnsureStateCount()
     {
-        int lineCount = Math.Max(0, _document.LineCount);
-        if (_states.Length == lineCount)
+        if (_states.Count != _document.LineCount)
         {
-            return;
+            ReplaceStates(0, _states.Count, Math.Max(0, _document.LineCount));
+        }
+    }
+
+    /// <summary>
+    /// Replaces the states of the lines an edit took out by new ones for the lines it put in, and returns the last
+    /// line that has a new state. Every other line keeps its state, whatever its number is now.
+    /// </summary>
+    private int SpliceStates(int firstLine, int lastLine)
+    {
+        int growth = _document.LineCount - _states.Count;
+        int removed = Math.Max(0, lastLine - firstLine - growth);
+        int inserted = removed + growth;
+        if (firstLine + removed >= _states.Count)
+        {
+            EnsureStateCount();
+            return _states.Count - 1;
         }
 
-        var replacement = CreateStates(lineCount, _estimatedLineHeight);
-        int copy = Math.Min(_states.Length, replacement.Length);
-        Array.Copy(_states, replacement, copy);
-        for (int i = copy; i < replacement.Length; i++)
+        if (removed > 0 || inserted > 0)
         {
-            replacement[i] = new LineState(_estimatedLineHeight);
+            ReplaceStates(firstLine + 1, removed, inserted);
         }
-        if (replacement.Length < _states.Length)
+
+        return firstLine + inserted;
+    }
+
+    private void ReplaceStates(int index, int removed, int inserted)
+    {
+        for (int line = index; line < index + removed; line++)
         {
-            for (int i = replacement.Length; i < _states.Length; i++)
-            {
-                _engine.ManagedCache.ReleaseOwner(_states[i].Owner);
-            }
+            _engine.ManagedCache.ReleaseOwner(_states[line].Owner);
         }
-        _states = replacement;
-        _metrics.Reset(_states);
+
+        _states.RemoveRange(index, removed);
+        _states.InsertRange(index, CreateStates(inserted, _estimatedLineHeight));
+        _metrics.Remove(index, removed);
+        _metrics.Insert(index, inserted, _estimatedLineHeight);
         _materializedValid = false;
         ApplyLineCollapsing();
     }
@@ -893,7 +918,7 @@ public sealed class TextViewLayout : ITextViewLayout
     {
         if (_extensions.LineCollapsers.Count == 0) return;
         _materializedValid = false;
-        for (int lineNumber = 0; lineNumber < _states.Length; lineNumber++)
+        for (int lineNumber = 0; lineNumber < _states.Count; lineNumber++)
         {
             var source = _document.GetLineByNumber(lineNumber);
             var logical = new LogicalTextLine(source.LineNumber, source.Offset, source.Length, source.TotalLength);
@@ -922,9 +947,12 @@ public sealed class TextViewLayout : ITextViewLayout
         {
             _materializedValid = false;
         }
-        state.Height = height;
-        state.ExtentWidth = width;
-        _metrics.Update(lineNumber, height, width);
+        if (state.Height != height || state.ExtentWidth != width)
+        {
+            state.Height = height;
+            state.ExtentWidth = width;
+            _metrics.Set(lineNumber, height, width);
+        }
     }
 
     private int FindVisibleCaretLine(int lineNumber)
@@ -934,19 +962,19 @@ public sealed class TextViewLayout : ITextViewLayout
         {
             if (!_states[candidate].Collapsed) return candidate;
         }
-        for (int candidate = lineNumber + 1; candidate < _states.Length; candidate++)
+        for (int candidate = lineNumber + 1; candidate < _states.Count; candidate++)
         {
             if (!_states[candidate].Collapsed) return candidate;
         }
         return lineNumber;
     }
 
-    private static LineState[] CreateStates(int count, double estimate)
+    private static List<LineState> CreateStates(int count, double estimate)
     {
-        var states = new LineState[Math.Max(0, count)];
-        for (int i = 0; i < states.Length; i++)
+        var states = new List<LineState>(Math.Max(0, count));
+        for (int i = 0; i < count; i++)
         {
-            states[i] = new LineState(estimate);
+            states.Add(new LineState(estimate));
         }
         return states;
     }
@@ -1011,6 +1039,7 @@ public sealed class TextViewLayout : ITextViewLayout
         public object Owner { get; } = new();
         public long Version { get; set; } = -1;
         public bool Dirty { get; set; } = true;
+        public int SourceLine { get; set; } = -1;
         public int SourceOffset { get; set; } = -1;
         public int SourceLength { get; set; } = -1;
         public double Height { get; set; } = height;
@@ -1022,8 +1051,9 @@ public sealed class TextViewLayout : ITextViewLayout
         // Document length the layout actually covers: the slice, grown by any element reaching past
         // the logical line. Survives dirtying so the rebuild can withdraw the marks it left behind.
         public int SpanLength { get; set; } = -1;
-        // Line whose span swallowed this one, or -1.
-        public int CoveredBy { get; set; } = -1;
+        // Line whose span swallowed this one. A reference, because an edit further up changes line numbers.
+        public LineState? CoveredBy { get; set; }
+        public int CoveredLines { get; set; }
         public double Width { get; set; } = -1;
         public double ExtentWidth { get; set; }
         public bool Collapsed { get; set; }
@@ -1118,87 +1148,6 @@ public sealed class TextViewLayout : ITextViewLayout
             }
             double observed = measuredWidth / materializedLength;
             _averageCharacterWidth = Math.Max(0.01, _averageCharacterWidth * 0.75 + observed * 0.25);
-        }
-    }
-
-    private sealed class LineMetricsIndex
-    {
-        private double[] _heightTree = [];
-        private double[] _widthTree = [];
-        private int _leafBase;
-        private int _count;
-
-        public LineMetricsIndex(LineState[] states) => Reset(states);
-
-        public double TotalHeight => _count == 0 ? 0 : _heightTree[1];
-        public double MaxWidth => _count == 0 ? 0 : _widthTree[1];
-
-        public void Reset(LineState[] states)
-        {
-            _count = states.Length;
-            _leafBase = 1;
-            while (_leafBase < Math.Max(1, _count)) _leafBase <<= 1;
-            _heightTree = new double[_leafBase * 2];
-            _widthTree = new double[_leafBase * 2];
-            for (int index = 0; index < states.Length; index++)
-            {
-                _heightTree[_leafBase + index] = states[index].Height;
-                _widthTree[_leafBase + index] = states[index].ExtentWidth;
-            }
-            for (int node = _leafBase - 1; node > 0; node--)
-            {
-                _heightTree[node] = _heightTree[node * 2] + _heightTree[node * 2 + 1];
-                _widthTree[node] = Math.Max(_widthTree[node * 2], _widthTree[node * 2 + 1]);
-            }
-        }
-
-        public void Update(int index, double height, double width)
-        {
-            int node = _leafBase + index;
-            _heightTree[node] = height;
-            _widthTree[node] = width;
-            for (node >>= 1; node > 0; node >>= 1)
-            {
-                _heightTree[node] = _heightTree[node * 2] + _heightTree[node * 2 + 1];
-                _widthTree[node] = Math.Max(_widthTree[node * 2], _widthTree[node * 2 + 1]);
-            }
-        }
-
-        public double GetLineY(int lineNumber)
-        {
-            int left = _leafBase;
-            int right = _leafBase + Math.Clamp(lineNumber, 0, _count);
-            double sum = 0;
-            while (left < right)
-            {
-                if ((left & 1) != 0) sum += _heightTree[left++];
-                if ((right & 1) != 0) sum += _heightTree[--right];
-                left >>= 1;
-                right >>= 1;
-            }
-            return sum;
-        }
-
-        public int FindLineByY(double y)
-        {
-            if (_count == 0) return 0;
-            y = Math.Max(0, y);
-            if (y >= TotalHeight) return _count - 1;
-            int node = 1;
-            while (node < _leafBase)
-            {
-                int left = node * 2;
-                if (y < _heightTree[left])
-                {
-                    node = left;
-                }
-                else
-                {
-                    y -= _heightTree[left];
-                    node = left + 1;
-                }
-            }
-            return Math.Min(_count - 1, node - _leafBase);
         }
     }
 }
