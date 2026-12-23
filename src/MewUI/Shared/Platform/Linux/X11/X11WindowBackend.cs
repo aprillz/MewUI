@@ -71,7 +71,9 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
     // Stopwatch timestamp before which a repaint asked for by an invalidation waits.
     private long _nextRenderTimestamp;
     private bool _resizeRenderPending;
-    private const int MIN_RENDER_INTERVAL_MS = 16;
+    // Ticks between those repaints, read again once the host says the window may stand on another output.
+    private long _renderInterval;
+    private int _renderIntervalVersion = -1;
     // Pending configure size is kept in pixels: DpiScale can change between event arrival and
     // ApplyPendingConfigure (compositor resizes windows on scale change), so DIP conversion is
     // only valid at apply time.
@@ -2015,12 +2017,24 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
         // Advance the deadline instead of restarting from now: the loop wakes up to a millisecond past each
         // deadline, and adding that to every frame holds a 60 Hz screen below 60. A deadline further behind
         // than one interval is abandoned rather than chased, which would burst frames after a stall.
-        long interval = MIN_RENDER_INTERVAL_MS * System.Diagnostics.Stopwatch.Frequency / 1000;
+        long interval = GetRenderInterval();
         _nextRenderTimestamp = now - _nextRenderTimestamp > interval ? now + interval : _nextRenderTimestamp + interval;
 
         NeedsRender = false;
         _resizeRenderPending = false;
         Render();
+    }
+
+    private long GetRenderInterval()
+    {
+        if (_renderIntervalVersion != _host.RefreshVersion)
+        {
+            _renderIntervalVersion = _host.RefreshVersion;
+            _renderInterval = X11RefreshQuery.InvalidationInterval(
+                _host.ReadWindowRefreshHz(Handle), System.Diagnostics.Stopwatch.Frequency);
+        }
+
+        return _renderInterval;
     }
 
     internal int GetRenderDelayMs()
@@ -2043,7 +2057,7 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
 
         // Rounded up, so the wait does not return before the deadline and spin until it.
         long milliseconds = ((remaining * 1000) + System.Diagnostics.Stopwatch.Frequency - 1) / System.Diagnostics.Stopwatch.Frequency;
-        return (int)Math.Clamp(milliseconds, 1, MIN_RENDER_INTERVAL_MS);
+        return (int)Math.Clamp(milliseconds, 1, X11RefreshQuery.LONGEST_INTERVAL_MS);
     }
 
     internal void RenderNow()
