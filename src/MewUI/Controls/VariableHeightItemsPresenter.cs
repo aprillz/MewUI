@@ -32,7 +32,7 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
     private Size _extent;
     private double _extentWidth = double.NaN;
 
-    private readonly RowHeightTree _heights = new();
+    private readonly HeightTree _heights = new();
 
     private bool _isRequestingOffsetCorrection;
     private int _pendingScrollIntoViewIndex = -1;
@@ -749,7 +749,7 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
 
                 if (!HeightsEqual(_heights.GetHeight(index), alignedH))
                 {
-                    _heights.SetHeight(index, alignedH);
+                    _heights.Set(index, alignedH);
                     RecomputeExtent();
                 }
             }
@@ -809,7 +809,7 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
             return false;
         }
 
-        _heights.SetHeight(index, alignedH);
+        _heights.Set(index, alignedH);
         return true;
     }
 
