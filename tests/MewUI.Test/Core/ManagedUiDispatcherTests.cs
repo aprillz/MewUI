@@ -83,6 +83,79 @@ public sealed class ManagedUiDispatcherTests
         Assert.AreEqual(2, wakes);
     }
 
+    [TestMethod]
+    public void BackgroundWorkThatKeepsPostingItself_ReturnsToTheHost()
+    {
+        var dispatcher = new TestDispatcher();
+        bool stopped = false;
+        void Repost()
+        {
+            if (!stopped)
+            {
+                Thread.Sleep(1);
+                dispatcher.BeginInvoke(DispatcherPriority.Background, Repost);
+            }
+        }
+        dispatcher.BeginInvoke(DispatcherPriority.Background, Repost);
+        using var guard = new Timer(_ => stopped = true, null, 5000, Timeout.Infinite);
+
+        dispatcher.ProcessWorkItems();
+
+        Assert.IsFalse(stopped, "background work held the thread until it was told to stop");
+        Assert.IsTrue(dispatcher.HasDeferredWork);
+        Assert.IsTrue(dispatcher.HasPendingWork);
+    }
+
+    [TestMethod]
+    public void DeferredWork_RunsInOrderAndAfterNormalWork()
+    {
+        var dispatcher = new TestDispatcher();
+        var order = new List<int>();
+        for (int index = 0; index < 20; index++)
+        {
+            int number = index;
+            dispatcher.BeginInvoke(DispatcherPriority.Idle, () =>
+            {
+                Thread.Sleep(1);
+                order.Add(number);
+            });
+        }
+
+        dispatcher.ProcessWorkItems();
+        Assert.IsTrue(dispatcher.HasDeferredWork);
+        int ranBefore = order.Count;
+        dispatcher.BeginInvoke(() => order.Add(-1));
+        for (int pass = 0; pass < 100 && dispatcher.HasPendingWork; pass++)
+        {
+            dispatcher.ProcessWorkItems();
+        }
+
+        Assert.AreEqual(-1, order[ranBefore], "normal work waited for background work");
+        order.RemoveAt(ranBefore);
+        CollectionAssert.AreEqual(Enumerable.Range(0, 20).ToArray(), order);
+        Assert.IsFalse(dispatcher.HasDeferredWork);
+    }
+
+    [TestMethod]
+    public void NormalWork_IsNotCutShort()
+    {
+        var dispatcher = new TestDispatcher();
+        int ran = 0;
+        for (int index = 0; index < 20; index++)
+        {
+            dispatcher.BeginInvoke(() =>
+            {
+                Thread.Sleep(1);
+                ran++;
+            });
+        }
+
+        dispatcher.ProcessWorkItems();
+
+        Assert.AreEqual(20, ran);
+        Assert.IsFalse(dispatcher.HasDeferredWork);
+    }
+
     private sealed class TestDispatcher : ManagedUiDispatcher
     {
         protected override int MaxPumpIterations => 8;

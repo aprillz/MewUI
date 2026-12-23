@@ -344,6 +344,10 @@ internal sealed class BrowserPlatformHost : IPlatformHost
         private SynchronizationContext? _contextAfterRun;
 
         protected override int MaxPumpIterations => 8;
+
+        // No loop comes back for work left when the run ends.
+        protected override TimeSpan? BackgroundSlice => _runEnded ? null : base.BackgroundSlice;
+
         protected override int NoTimerPollTimeout(int maxMs) => maxMs;
         protected override void DispatchDueTimer(Action action) => action();
 

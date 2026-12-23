@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 
 namespace Aprillz.MewUI.Platform;
 
@@ -11,6 +12,9 @@ internal sealed class DispatcherQueue
         public ManualResetEventSlim? Signal { get; init; }
         public DispatcherOperation? Operation { get; init; }
     }
+
+    /// <summary>How long background and idle work may hold the UI thread before input and rendering get their turn.</summary>
+    internal static readonly TimeSpan BackgroundSlice = TimeSpan.FromMilliseconds(5);
 
     private readonly ConcurrentQueue<WorkItem>[] _queues;
     private readonly ConcurrentDictionary<DispatcherMergeKey, byte> _mergeKeys = new();
@@ -75,17 +79,39 @@ internal sealed class DispatcherQueue
         EnqueueInternal(priority, new WorkItem { Action = action, Signal = signal });
     }
 
-    public void Process()
+    /// <summary>
+    /// Runs the queued work, background and idle work for no longer than <paramref name="backgroundSlice"/>, and
+    /// returns whether such work was left for later. All of it runs when no slice is given.
+    /// </summary>
+    public bool Process(TimeSpan? backgroundSlice = null)
     {
         bool processedAny = false;
+        bool deferred = false;
+        long? sliceEnd = null;
 
         // Process highest priority first, going back up whenever an item posted higher-priority work:
         // layout requested by a background item has to run before the idle items queued behind it.
-        for (int priority = _queues.Length - 1; priority >= 0; priority--)
+        for (int priority = _queues.Length - 1; priority >= 0 && !deferred; priority--)
         {
             var queue = _queues[priority];
-            while (!HasWorkAbove(priority) && queue.TryDequeue(out var item))
+            while (!HasWorkAbove(priority) && !queue.IsEmpty)
             {
+                if (backgroundSlice is TimeSpan slice && priority <= (int)DispatcherPriority.Background)
+                {
+                    long now = Stopwatch.GetTimestamp();
+                    sliceEnd ??= now + (long)(slice.TotalSeconds * Stopwatch.Frequency);
+                    if (now >= sliceEnd)
+                    {
+                        deferred = true;
+                        break;
+                    }
+                }
+
+                if (!queue.TryDequeue(out var item))
+                {
+                    break;
+                }
+
                 // If the operation's priority was changed while pending,
                 // re-enqueue to the correct queue without running cleanup.
                 var op = item.Operation;
@@ -150,7 +176,7 @@ internal sealed class DispatcherQueue
                         Application.Shutdown();
                     }
 
-                    return;
+                    return false;
                 }
                 finally
                 {
@@ -176,6 +202,8 @@ internal sealed class DispatcherQueue
         {
             NotifyDrainCompleted();
         }
+
+        return deferred;
     }
 
     private bool HasWorkAbove(int priority)

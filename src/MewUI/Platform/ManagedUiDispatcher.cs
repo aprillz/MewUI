@@ -25,6 +25,15 @@ internal abstract class ManagedUiDispatcher : SynchronizationContext, IDispatche
     // on pending work; re-pump up to this many passes per ProcessWorkItems call.
     protected abstract int MaxPumpIterations { get; }
 
+    /// <summary>How long background work may run in one <see cref="ProcessWorkItems"/> call; null runs all of it.</summary>
+    protected virtual TimeSpan? BackgroundSlice => DispatcherQueue.BackgroundSlice;
+
+    /// <summary>
+    /// Whether the last <see cref="ProcessWorkItems"/> call left background work, which a host resumes only after
+    /// it has handled input and rendered.
+    /// </summary>
+    internal bool HasDeferredWork { get; private set; }
+
     /// <summary>
     /// The clock timer expiry is measured against, in <see cref="Stopwatch"/> ticks; a host that
     /// drives time itself overrides it and keeps the <see cref="Stopwatch.Frequency"/> unit.
@@ -111,10 +120,10 @@ internal abstract class ManagedUiDispatcher : SynchronizationContext, IDispatche
         int maxPasses = Math.Max(1, MaxPumpIterations);
         for (int i = 0; i < maxPasses; i++)
         {
-            _queue.Process();
+            HasDeferredWork = _queue.Process(BackgroundSlice);
             ProcessDueTimers();
 
-            if (i + 1 >= maxPasses)
+            if (HasDeferredWork || i + 1 >= maxPasses)
             {
                 break;
             }
