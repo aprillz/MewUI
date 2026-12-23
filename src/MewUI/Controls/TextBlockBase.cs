@@ -287,20 +287,44 @@ public abstract partial class TextBlockBase : TextElement, IDisposable
     {
         var wrapping = ResolveWrapping();
         alignmentOffset = 0;
-        if (wrapping == TextWrapping.NoWrap && TextTrimming == TextTrimming.None && TextAlignment == TextAlignment.Left)
+        if (wrapping == TextWrapping.NoWrap)
         {
-            // One unbroken line, neither cut nor moved inside the box, lays out the same at any box size, so the
-            // layout measure made is the one drawn and text that changes is laid out once, not twice.
-            return GetOrCreateTextLayout(_measureLayout, wrapping, double.PositiveInfinity, double.PositiveInfinity);
+            // Aligning leaves out the whitespace a line ends with, whose width only the engine knows.
+            if (TextAlignment == TextAlignment.Left || !char.IsWhiteSpace(DisplayText[^1]))
+            {
+                // One unbroken line that is not cut lays out the same at any box size and only moves inside the box, so
+                // the layout measure made is the one drawn and text that changes is laid out once, not twice.
+                var line = GetOrCreateTextLayout(_measureLayout, wrapping, double.PositiveInfinity, double.PositiveInfinity);
+                double lineWidth = line.Lines[0].Bounds.Width;
+                if (TextTrimming == TextTrimming.None || lineWidth <= bounds.Width)
+                {
+                    double room = Math.Max(0, bounds.Width - lineWidth);
+                    alignmentOffset = TextAlignment switch
+                    {
+                        TextAlignment.Center => -room * 0.5,
+                        TextAlignment.Right => -room,
+                        _ => 0,
+                    };
+                    return line;
+                }
+            }
+
+            return GetOrCreateTextLayout(_renderLayout, wrapping, bounds.Width, bounds.Height);
         }
 
-        if (wrapping == TextWrapping.NoWrap || !double.IsFinite(_measuredWrapWidth))
+        if (!double.IsFinite(_measuredWrapWidth))
         {
             return GetOrCreateTextLayout(_renderLayout, wrapping, bounds.Width, bounds.Height);
         }
 
         // As in WPF, lines break where measure broke them; a box a pixel narrower would push a word onto a line with no room.
-        var layout = GetOrCreateTextLayout(_renderLayout, wrapping, _measuredWrapWidth, bounds.Height);
+        // The height only decides which lines trimming drops, so without that the layout measure made is the one drawn.
+        var layout = GetOrCreateTextLayout(_measureLayout, wrapping, _measuredWrapWidth, double.PositiveInfinity);
+        if (TextTrimming != TextTrimming.None && layout.ContentHeight > bounds.Height)
+        {
+            layout = GetOrCreateTextLayout(_renderLayout, wrapping, _measuredWrapWidth, bounds.Height);
+        }
+
         double spare = _measuredWrapWidth - bounds.Width;
         alignmentOffset = TextAlignment switch
         {
