@@ -228,7 +228,7 @@ internal sealed class SceneCapture
             !attachmentChanged &&
             ReferenceEquals(node.ParentElement, parent) &&
             node.Captured.IsValid &&
-            node.Captured == key &&
+            node.Captured.Matches(in key) &&
             ReferenceEquals(node.Frame, frame) &&
             !frame.ForcesVisit)
         {
@@ -694,7 +694,9 @@ internal sealed class SceneCapture
     private static Rect Relative(Rect rect, Point origin)
         => new(rect.X - origin.X, rect.Y - origin.Y, rect.Width, rect.Height);
 
-    private static bool IsZero(Vector vector) => vector.X == 0 && vector.Y == 0;
+    /// <summary>Whether a frame has not moved, past the noise a fractional scale leaves in where it stands.</summary>
+    private static bool IsZero(Vector vector)
+        => LayoutRounding.IsSamePlace(vector.X, 0) && LayoutRounding.IsSamePlace(vector.Y, 0);
 
     // The reach of a recording that resets the clip around it: wherever the frame goes, it may ink in view.
     private static readonly Rect _everywhere = new(-1e9, -1e9, 2e9, 2e9);
