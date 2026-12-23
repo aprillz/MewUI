@@ -55,6 +55,19 @@ internal abstract partial class GraphicsContextBase : IGraphicsContext, ITextBac
     protected int FramePixelWidth { get; private set; }
     protected int FramePixelHeight { get; private set; }
 
+    /// <summary>The frame's surface, in its own DIP coordinates.</summary>
+    internal Rect FrameRect
+    {
+        get
+        {
+            double scale = DpiScale > 0 ? DpiScale : 1.0;
+            return new Rect(0, 0, FramePixelWidth / scale, FramePixelHeight / scale);
+        }
+    }
+
+    /// <summary>The context whose group this one draws, while it does; its drawing ends up on that context's surface.</summary>
+    internal IGraphicsContext? GroupOwner { get; set; }
+
     /// <summary>Whether this context has been permanently disposed.</summary>
     private bool _disposed;
 

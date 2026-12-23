@@ -73,6 +73,7 @@ internal struct OpacityGroup
             if (inner is GraphicsContextBase innerBase)
             {
                 innerBase.SetRootTransform(Matrix3x2.CreateTranslation((float)-left, (float)-top));
+                innerBase.GroupOwner = context;
             }
             else
             {
@@ -115,6 +116,11 @@ internal struct OpacityGroup
         try
         {
             _inner.EndFrame();
+            if (_inner is GraphicsContextBase innerBase)
+            {
+                innerBase.GroupOwner = null;
+            }
+
             _inner.Dispose();
             _inner = null;
 

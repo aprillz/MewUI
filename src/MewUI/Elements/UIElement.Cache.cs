@@ -121,6 +121,8 @@ public abstract partial class UIElement
     /// </summary>
     internal void RenderDetached(IGraphicsContext context)
     {
+        var outerFrameContext = RenderFrameContext;
+        RenderFrameContext = context;
         _cacheSnapshotDepth++;
         try
         {
@@ -129,6 +131,7 @@ public abstract partial class UIElement
         finally
         {
             _cacheSnapshotDepth--;
+            RenderFrameContext = outerFrameContext;
         }
     }
 
@@ -457,6 +460,8 @@ public abstract partial class UIElement
 
             var outerSnapshotReach = _cacheSnapshotReach;
             _cacheSnapshotReach = new Rect(0, 0, pixelWidth / effectiveDpiScale, pixelHeight / effectiveDpiScale);
+            var outerFrameContext = RenderFrameContext;
+            RenderFrameContext = cacheContext;
             _cacheSnapshotDepth++;
             try
             {
@@ -466,6 +471,7 @@ public abstract partial class UIElement
             finally
             {
                 _cacheSnapshotDepth--;
+                RenderFrameContext = outerFrameContext;
                 _cacheSnapshotReach = outerSnapshotReach;
             }
 

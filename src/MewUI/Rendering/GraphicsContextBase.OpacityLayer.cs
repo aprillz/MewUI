@@ -84,8 +84,7 @@ internal abstract partial class GraphicsContextBase
     /// <summary>What a layer can draw on, in the coordinates of the surface this context's drawing is meant for.</summary>
     private Rect OpacityLayerReach()
     {
-        double scale = DpiScale > 0 ? DpiScale : 1.0;
-        var frame = new Rect(0, 0, FramePixelWidth / scale, FramePixelHeight / scale);
+        var frame = FrameRect;
         if (_hasRootTransform)
         {
             frame = TransformRect(frame, _rootTransformInverse);
