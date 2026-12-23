@@ -67,6 +67,9 @@ public sealed partial class ScrollViewer : ContentControl
     private Border? _contentHost;
     private readonly ScrollController _scroll = new();
 
+    // A bar whose maximum drops coerces its old value and reports it, which would overwrite the offset being synced.
+    private bool _syncingScrollBars;
+
     private Size _extent = Size.Empty;
     private Size _viewport = Size.Empty;
     private Size _lastNotifiedExtent = Size.Empty;
@@ -314,6 +317,11 @@ public sealed partial class ScrollViewer : ContentControl
 
     private void OnVerticalBarValueChanged(double value)
     {
+        if (_syncingScrollBars)
+        {
+            return;
+        }
+
         VerticalOffset = value;
         RaiseScrolled();
         ReevaluateMouseOverAfterScroll();
@@ -322,6 +330,11 @@ public sealed partial class ScrollViewer : ContentControl
 
     private void OnHorizontalBarValueChanged(double value)
     {
+        if (_syncingScrollBars)
+        {
+            return;
+        }
+
         HorizontalOffset = value;
         RaiseScrolled();
         ReevaluateMouseOverAfterScroll();
@@ -968,6 +981,20 @@ public sealed partial class ScrollViewer : ContentControl
     private void RaiseScrolled() => RaiseRenderDirty(Rendering.Retained.RenderDirtyKind.State);
 
     private void SyncBars()
+    {
+        bool wasSyncing = _syncingScrollBars;
+        _syncingScrollBars = true;
+        try
+        {
+            SyncBarValues();
+        }
+        finally
+        {
+            _syncingScrollBars = wasSyncing;
+        }
+    }
+
+    private void SyncBarValues()
     {
         _scroll.DpiScale = DpiScale;
         double viewportW = _scroll.GetViewportDip(0);

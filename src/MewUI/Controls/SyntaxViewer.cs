@@ -63,6 +63,7 @@ public sealed partial class SyntaxViewer : Control, ITextContentAreaOwner, IVisu
     private bool _dragSelecting;
     private readonly ScrollBar _verticalScrollBar;
     private readonly ScrollBar _horizontalScrollBar;
+    private bool _syncingScrollBars;
     private ContextMenu? _defaultContextMenu;
 
     public SyntaxViewer()
@@ -76,8 +77,14 @@ public sealed partial class SyntaxViewer : Control, ITextContentAreaOwner, IVisu
         _horizontalScrollBar = new ScrollBar { Orientation = Orientation.Horizontal, IsVisible = false };
         _verticalScrollBar.Parent = this;
         _horizontalScrollBar.Parent = this;
-        _verticalScrollBar.ValueChanged += value => SetVerticalOffset(value);
-        _horizontalScrollBar.ValueChanged += value => SetHorizontalOffset(value);
+        _verticalScrollBar.ValueChanged += value =>
+        {
+            if (!_syncingScrollBars) SetVerticalOffset(value);
+        };
+        _horizontalScrollBar.ValueChanged += value =>
+        {
+            if (!_syncingScrollBars) SetHorizontalOffset(value);
+        };
         Commands.Register(StandardCommands.Copy, this,
             static viewer => viewer.Copy(),
             static viewer => viewer.SelectionLength > 0);
@@ -593,19 +600,29 @@ public sealed partial class SyntaxViewer : Control, ITextContentAreaOwner, IVisu
         {
             return;
         }
-        if (_verticalScrollBar.IsVisible)
+        // Shrinking Maximum below the bar's standing Value coerces it and fires ValueChanged, which would
+        // clobber a freshly set offset. The bars only mirror state here.
+        _syncingScrollBars = true;
+        try
         {
-            _verticalScrollBar.Minimum = 0;
-            _verticalScrollBar.Maximum = Math.Max(0, _view.ExtentHeight - _contentBounds.Height);
-            _verticalScrollBar.ViewportSize = _contentBounds.Height;
-            _verticalScrollBar.Value = _verticalOffset;
+            if (_verticalScrollBar.IsVisible)
+            {
+                _verticalScrollBar.Minimum = 0;
+                _verticalScrollBar.Maximum = Math.Max(0, _view.ExtentHeight - _contentBounds.Height);
+                _verticalScrollBar.ViewportSize = _contentBounds.Height;
+                _verticalScrollBar.Value = _verticalOffset;
+            }
+            if (_horizontalScrollBar.IsVisible)
+            {
+                _horizontalScrollBar.Minimum = 0;
+                _horizontalScrollBar.Maximum = Math.Max(0, _view.ExtentWidth - _contentBounds.Width);
+                _horizontalScrollBar.ViewportSize = _contentBounds.Width;
+                _horizontalScrollBar.Value = _horizontalOffset;
+            }
         }
-        if (_horizontalScrollBar.IsVisible)
+        finally
         {
-            _horizontalScrollBar.Minimum = 0;
-            _horizontalScrollBar.Maximum = Math.Max(0, _view.ExtentWidth - _contentBounds.Width);
-            _horizontalScrollBar.ViewportSize = _contentBounds.Width;
-            _horizontalScrollBar.Value = _horizontalOffset;
+            _syncingScrollBars = false;
         }
     }
 
