@@ -104,24 +104,32 @@ public abstract partial class UIElement
 
         // Children of a visual that moved ride along with it. Only the visual whose place inside its
         // parent changed has moved on its own, which keeps a scroll from queueing everything it carries.
-        var previousOrigin = _originInParent;
-        StoreOriginInParent();
-        if (previousOrigin != _originInParent || Parent is not UIElement)
+        // Subtracting the parent's place back out leaves noise at a fractional scale, which is no move. The
+        // stored place stays until it is one, so that steps too small to tell from noise still add up.
+        bool moved = !LayoutRounding.IsSamePlace(_originInParent, OriginInParent());
+        if (moved)
+        {
+            StoreOriginInParent();
+        }
+
+        if (moved || Parent is not UIElement)
         {
             RaiseRenderDirty(RenderDirtyKind.Placement);
         }
     }
 
-    private void StoreOriginInParent()
+    private void StoreOriginInParent() => _originInParent = OriginInParent();
+
+    private Point OriginInParent()
     {
         var bounds = Bounds;
         if (Parent is UIElement parent)
         {
-            _originInParent = new Point(bounds.X - parent.Bounds.X, bounds.Y - parent.Bounds.Y);
+            return new Point(bounds.X - parent.Bounds.X, bounds.Y - parent.Bounds.Y);
         }
         else
         {
-            _originInParent = new Point(bounds.X, bounds.Y);
+            return new Point(bounds.X, bounds.Y);
         }
     }
 

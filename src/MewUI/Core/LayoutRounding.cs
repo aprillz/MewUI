@@ -10,6 +10,25 @@ public static class LayoutRounding
     // three orders clear of both.
     private const int MIDPOINT_NOISE_DIGITS = 6;
 
+    // The same noise as a distance, for comparing two places that went through different sums.
+    private const double PLACE_NOISE = 1e-6;
+
+    /// <summary>Whether two DIP coordinates differ by no more than the noise of the arithmetic behind them.</summary>
+    internal static bool IsSamePlace(double first, double second) => Math.Abs(first - second) <= PLACE_NOISE;
+
+    /// <summary>Whether two points differ by no more than the noise of the arithmetic behind them.</summary>
+    internal static bool IsSamePlace(Point first, Point second)
+        => IsSamePlace(first.X, second.X) && IsSamePlace(first.Y, second.Y);
+
+    /// <summary>Whether two rectangles differ by no more than the noise of the arithmetic behind them.</summary>
+    internal static bool IsSamePlace(Rect first, Rect second)
+        => IsSamePlace(first.X, second.X) && IsSamePlace(first.Y, second.Y) &&
+           IsSamePlace(first.Width, second.Width) && IsSamePlace(first.Height, second.Height);
+
+    /// <summary>Converts a DIP value to device pixels, dropping the noise that would push a whole pixel off its boundary.</summary>
+    internal static double ToDevicePixels(double value, double dpiScale)
+        => Math.Round(value * dpiScale, MIDPOINT_NOISE_DIGITS);
+
     /// <summary>
     /// Snaps bounds geometry (background, border and layout boxes) to device pixels by rounding its edges.
     /// </summary>

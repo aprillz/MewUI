@@ -233,8 +233,8 @@ public abstract partial class UIElement
             // offset or squeezed by the ceil-sized snapshot.
             double blitScale = entry.DpiScale;
             var blitDest = new Rect(
-                Math.Floor(Bounds.Left * blitScale) / blitScale,
-                Math.Floor(Bounds.Top * blitScale) / blitScale,
+                Math.Floor(LayoutRounding.ToDevicePixels(Bounds.Left, blitScale)) / blitScale,
+                Math.Floor(LayoutRounding.ToDevicePixels(Bounds.Top, blitScale)) / blitScale,
                 entry.PixelWidth / blitScale,
                 entry.PixelHeight / blitScale);
             context.DrawImage(entry.Image, blitDest, new Rect(0, 0, entry.PixelWidth, entry.PixelHeight));
@@ -317,8 +317,10 @@ public abstract partial class UIElement
 
     private static int QuantizePixelPhase(Rect bounds, double scale)
     {
-        double xPhase = bounds.Left * scale - Math.Floor(bounds.Left * scale);
-        double yPhase = bounds.Top * scale - Math.Floor(bounds.Top * scale);
+        double left = LayoutRounding.ToDevicePixels(bounds.Left, scale);
+        double top = LayoutRounding.ToDevicePixels(bounds.Top, scale);
+        double xPhase = left - Math.Floor(left);
+        double yPhase = top - Math.Floor(top);
         return ((int)Math.Round(xPhase * 64) & 63) | (((int)Math.Round(yPhase * 64) & 63) << 6);
     }
 
@@ -337,11 +339,13 @@ public abstract partial class UIElement
         // fractional remainder inside the snapshot. Glyphs then rasterize at the same subpixel
         // phase the live subtree uses, so swapping between the blit and direct rendering does not
         // shift them; a capture anchored at the raw origin bakes a phase of zero instead.
-        double snappedLeft = Math.Floor(bounds.Left * effectiveDpiScale) / effectiveDpiScale;
-        double snappedTop = Math.Floor(bounds.Top * effectiveDpiScale) / effectiveDpiScale;
+        double leftPixel = Math.Floor(LayoutRounding.ToDevicePixels(bounds.Left, effectiveDpiScale));
+        double topPixel = Math.Floor(LayoutRounding.ToDevicePixels(bounds.Top, effectiveDpiScale));
+        double snappedLeft = leftPixel / effectiveDpiScale;
+        double snappedTop = topPixel / effectiveDpiScale;
         int phaseQuantized = QuantizePixelPhase(bounds, effectiveDpiScale);
-        int pixelWidth = Math.Max(1, (int)Math.Ceiling((bounds.Right - snappedLeft) * effectiveDpiScale));
-        int pixelHeight = Math.Max(1, (int)Math.Ceiling((bounds.Bottom - snappedTop) * effectiveDpiScale));
+        int pixelWidth = Math.Max(1, (int)(Math.Ceiling(LayoutRounding.ToDevicePixels(bounds.Right, effectiveDpiScale)) - leftPixel));
+        int pixelHeight = Math.Max(1, (int)(Math.Ceiling(LayoutRounding.ToDevicePixels(bounds.Bottom, effectiveDpiScale)) - topPixel));
         long version = _contentVersion;
         Color? opaqueFill = ResolveOpaqueCacheFill();
 

@@ -16,5 +16,19 @@ internal readonly record struct CaptureKey(
     Rect? AmbientClip,
     double DpiScale)
 {
+    /// <summary>
+    /// Whether both were reached the same way. The places are relative to a frame, and taking its origin back
+    /// out leaves noise at a fractional scale, so they are compared past that noise.
+    /// </summary>
+    internal bool Matches(in CaptureKey other)
+        => IsValid == other.IsValid &&
+           SubtreeVersion == other.SubtreeVersion &&
+           Transform == other.Transform &&
+           DpiScale == other.DpiScale &&
+           LayoutRounding.IsSamePlace(Bounds, other.Bounds) &&
+           (AmbientClip is Rect clip
+               ? other.AmbientClip is Rect otherClip && LayoutRounding.IsSamePlace(clip, otherClip)
+               : other.AmbientClip == null);
+
     public override string ToString() => nameof(CaptureKey);
 }
