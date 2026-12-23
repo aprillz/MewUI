@@ -32,7 +32,7 @@ Receiver: `Window` and derived types (`where T : Window`).
 | `OnDeactivated(Action handler)` | `event Deactivated` | Subscribes handler to Deactivated. Occurs when the window is deactivated. |
 | `OnDpiChanged(Action<uint, uint> handler)` | `event DpiChanged` | Subscribes handler to DpiChanged. Occurs when the DPI changes. |
 | `OnFirstFrameRendered(Action handler)` | `event FirstFrameRendered` | Subscribes handler to FirstFrameRendered. Occurs when the first frame is rendered. |
-| `OnFrameRendered(Action handler)` | `event FrameRendered` | Subscribes handler to FrameRendered. Occurs after each frame is rendered. |
+| `OnFrameRendered(Action handler)` | `event FrameRendered` | Subscribes handler to FrameRendered. Occurs after each frame is rendered and handed to the screen. |
 | `OnLoaded(Action handler)` | `event Loaded` | Subscribes handler to Loaded. Occurs when the window is loaded and ready. |
 | `OnPreviewKeyDown(Action<KeyEventArgs> handler)` | `event PreviewKeyDown` | Subscribes handler to PreviewKeyDown. Occurs before the focused element receives a key press; a handled event is not delivered to it and the text input the keystroke would produce is dropped. |
 | `OnPreviewKeyUp(Action<KeyEventArgs> handler)` | `event PreviewKeyUp` | Subscribes handler to PreviewKeyUp. Occurs before the focused element receives a key release; a handled event is not delivered to it. |

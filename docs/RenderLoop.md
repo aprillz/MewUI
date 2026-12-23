@@ -146,8 +146,8 @@ On Windows the values for `VSyncEnabled = true` apply to frames drawn on request
 
 ## 6. FPS and frame diagnostics
 
-- `Window.FrameRendered` (`event Action?`) fires after every rendered frame, in both scheduling
-  modes. `Window.FirstFrameRendered` fires once, the first time a frame is rendered.
+- `Window.FrameRendered` (`event Action?`) fires after every rendered frame has been handed to
+  the screen, in both scheduling modes. `Window.FirstFrameRendered` fires once, the first time a frame is rendered.
 - `Window.LastFrameStats` (`RenderStats`) holds the previous frame's `DrawCalls`, `CullCount`,
   `RenderedCalls`, and `CullRatio`.
 - The Sample and Gallery apps use `FrameRendered` to accumulate frames over a one-second window

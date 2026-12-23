@@ -1972,6 +1972,7 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
             _cachedLayeredSurface = surface;
         }
         _ = presenter.Present(Window, surface, _opacity);
+        Window.RaiseFrameEvents();
     }
 
     private Win32LayeredPresentSurface? _cachedLayeredSurface;
