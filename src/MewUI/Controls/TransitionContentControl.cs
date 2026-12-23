@@ -375,7 +375,7 @@ public class TransitionContentControl : Control, IVisualTreeHost
         }
 
         // Each call fades on its own, as the transition drew before it had slots; a group would blend the content once.
-        internal override double ChildAlpha => _alpha;
+        protected override double ChildAlpha => _alpha;
 
         // The content moves between pixels every tick; snapping its glyphs would make them jitter.
         internal override bool KeepsTextPixelSnapUnderChildTransform(Matrix3x2 transform) => false;
