@@ -375,6 +375,17 @@ internal static unsafe class D2D1VTable
         fn(rt, textRenderingParams);
     }
 
+    /// <summary>Gets the text rendering params of the target with a reference the caller releases, or 0 for the default ones.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static nint GetTextRenderingParams(ID2D1RenderTarget* rt)
+    {
+        // d2d1.h: GetTextRenderingParams (index 37) follows SetTextRenderingParams (36).
+        nint textRenderingParams = 0;
+        var fn = (delegate* unmanaged[Stdcall]<ID2D1RenderTarget*, nint*, void>)(rt->lpVtbl[37]);
+        fn(rt, &textRenderingParams);
+        return textRenderingParams;
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void DrawText(ID2D1RenderTarget* rt, ReadOnlySpan<char> text, nint textFormat, in D2D1_RECT_F layoutRect, nint brush)
     {

@@ -108,6 +108,8 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
     private float _previousDcDpiX; // saved DC dpi for restore at EndFrame (GPU pixel-surface path)
     private float _previousDcDpiY;
     private D2D1_MATRIX_3X2_F _previousDcTransform; // saved DC transform for restore at EndFrame
+    private D2D1_TEXT_ANTIALIAS_MODE _previousDcTextMode; // saved text state for restore at EndFrame
+    private nint _previousDcTextParams;
     private bool _hasPreviousDcTransform;
 
     protected override void OnBeginFrame(IRenderTarget target)
@@ -281,6 +283,11 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
         _previousDcTransform = D2D1VTable.GetTransform((ID2D1RenderTarget*)dc);
         _hasPreviousDcTransform = true;
 
+        // How text is drawn is set for each pass from its own target, so the parent's is kept as well: with it lost,
+        // the parent's text would lose ClearType, or its grid fitting, for the rest of the pass.
+        _previousDcTextMode = D2D1VTable.GetTextAntialiasMode((ID2D1RenderTarget*)dc);
+        _previousDcTextParams = D2D1VTable.GetTextRenderingParams((ID2D1RenderTarget*)dc);
+
         _globalAlpha = 1f;
         _textPixelSnap = true;
         _transform = Matrix3x2.Identity;
@@ -449,6 +456,11 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
                     D2D1VTable.SetTransform((ID2D1RenderTarget*)_renderTarget, _previousDcTransform);
                     _hasPreviousDcTransform = false;
                 }
+
+                D2D1VTable.SetTextAntialiasMode((ID2D1RenderTarget*)_renderTarget, _previousDcTextMode);
+                D2D1VTable.SetTextRenderingParams((ID2D1RenderTarget*)_renderTarget, _previousDcTextParams);
+                ComHelpers.Release(_previousDcTextParams);
+                _previousDcTextParams = 0;
                 _gpuPixelSurfaceBitmap = 0;
                 _gpuPixelSurfaceTarget = null;
             }
