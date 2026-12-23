@@ -1577,8 +1577,7 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
             return;
         }
 
-        hr = D2D1VTable.CreateLayer((ID2D1RenderTarget*)_renderTarget, out var layer);
-        if (hr < 0 || layer == 0)
+        if (!TryCreateClipLayer(out nint layer))
         {
             ComHelpers.Release(geometry);
             SetClip(rect);
@@ -1607,8 +1606,7 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
             return;
         }
 
-        int hr = D2D1VTable.CreateLayer((ID2D1RenderTarget*)_renderTarget, out var layer);
-        if (hr < 0 || layer == 0)
+        if (!TryCreateClipLayer(out nint layer))
         {
             if (ownsGeometry)
             {
@@ -1621,6 +1619,17 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
         var entry = new ClipEntry(ClipKind.Layer, ToRectF(bounds), NativeTransform(), layer, geometry, ownsGeometry);
         PushNativeClip(in entry, startsFromTarget: DrawsClearTypeText);
         _clipStack.Push(entry);
+    }
+
+    /// <summary>
+    /// Gets the layer a clip is pushed with. A device context takes none and reuses layers of its own, which an
+    /// explicit one keeps it from doing; only the older target needs one created for each clip.
+    /// </summary>
+    private bool TryCreateClipLayer(out nint layer)
+    {
+        layer = 0;
+        return _deviceContext != 0 ||
+            (D2D1VTable.CreateLayer((ID2D1RenderTarget*)_renderTarget, out layer) >= 0 && layer != 0);
     }
 
     private D2D1_MATRIX_3X2_F NativeTransform()
