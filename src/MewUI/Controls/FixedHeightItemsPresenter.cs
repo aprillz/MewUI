@@ -396,7 +396,8 @@ internal sealed class FixedHeightItemsPresenter : Control, IItemsPresenter
         // Following the end is expressed as "bring the last item into view" so it reuses the request
         // the owner already uses. The target is refreshed while following so a batch of inserts lands
         // on the newest item, and an explicit request clears the flag so it still wins.
-        if ((wasPinnedToEnd || (_followEndRequest && _pendingScrollIntoViewIndex >= 0)) && ItemsSource.Count > 0)
+        bool explicitRequest = _pendingScrollIntoViewIndex >= 0 && !_followEndRequest;
+        if (!explicitRequest && (wasPinnedToEnd || (_followEndRequest && _pendingScrollIntoViewIndex >= 0)) && ItemsSource.Count > 0)
         {
             RequestScrollIntoView(ItemsSource.Count - 1);
             _followEndRequest = true;

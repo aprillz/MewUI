@@ -139,6 +139,26 @@ public sealed class ItemsAnchorTests
     }
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void BottomAnchor_ExplicitScrollIntoViewMeasuredAtTheEnd_Wins(bool fixedHeight)
+    {
+        var items = new ObservableCollection<double>(Enumerable.Repeat(ITEM_HEIGHT, 20));
+        IItemsPresenter presenter = fixedHeight
+            ? CreateFixed(items, ItemsAnchor.Bottom)
+            : new VariableHeightItemsPresenter { ItemsSource = new ItemsView<double>(items), ItemTemplate = NewHeightTemplate(), Anchor = ItemsAnchor.Bottom };
+        presenter.OffsetCorrectionRequested += presenter.SetOffset;
+        Layout(presenter);
+        Layout(presenter);
+
+        presenter.RequestScrollIntoView(0);
+        ((Element)presenter).InvalidateMeasure();
+        Layout(presenter);
+
+        Assert.AreEqual(0, BoundsOf(presenter, 0).Top, 0.001, "The end was followed instead of the requested row.");
+    }
+
+    [TestMethod]
     public void SwitchingAnchor_WhileScrollable_DoesNotMoveContent()
     {
         // The anchor only decides where content shorter than the viewport rests, so switching it

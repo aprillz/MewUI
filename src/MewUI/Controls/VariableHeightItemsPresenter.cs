@@ -6,8 +6,8 @@ namespace Aprillz.MewUI.Controls;
 /// </summary>
 /// <remarks>
 /// This presenter maintains a per-index height cache (in DIPs) and uses an estimated height for
-/// items that haven't been measured yet. When measurements refine cached heights, it requests
-/// scroll offset corrections so the current viewport anchor remains stable (prevents jump).
+/// items that haven't been measured yet. Each arrange keeps one row in place and fills the viewport
+/// around it with measured heights, then requests the scroll offset that describes the result.
 /// </remarks>
 internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
 {
@@ -20,8 +20,6 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
     private readonly ResetHeldContainers _resetHeld = new();
     private readonly List<int> _recycleScratch = new();
     private readonly List<(int OldIndex, FrameworkElement Element)> _remapScratch = new();
-    private readonly List<double> _insertHeightScratch = new(); // reused -1 fill buffer for InsertRange, avoids Enumerable.Repeat allocation
-    private double[] _oldPrefixScratch = Array.Empty<double>(); // reused prefix-sum buffer for OnItemsChanged anchor calc, grow-only
     private HashSet<int>? _pendingRebind;
 
     private UIElement? _deferredFocusedElement;
@@ -34,28 +32,15 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
     private Size _extent;
     private double _extentWidth = double.NaN;
 
-    private readonly List<double> _heights = new(); // <=0 means unknown (uses estimate)
-    private double[]? _prefix; // length = count+1
-    private bool _prefixValid;
-
-    // Running statistics over measured heights - used to estimate unmeasured items.
-    // Replaces the fixed EstimatedItemHeight default for items that haven't been arranged yet.
-    private double _measuredHeightSum;
-    private int _measuredHeightCount;
+    private readonly RowHeightTree _heights = new();
 
     private bool _isRequestingOffsetCorrection;
     private int _pendingScrollIntoViewIndex = -1;
     private ItemsAnchor _anchor;
     private bool _followEndRequest;
 
-    // Tracks the DPI scale from the last layout pass so we can detect DPI changes
-    // and invalidate prefix sums (which are DPI-dependent due to per-item pixel rounding).
-    private double _lastDpiScale = 1.0;
-
-    // Set to true on a DPI change so that the very first anchor correction after the change
-    // is suppressed. ScrollViewer.OnDpiChanged already preserves the logical DIP offset;
-    // we must not let the anchor correction override it with a partially-updated prefix.
-    private bool _suppressAnchorCorrectionForDpiChange;
+    // Re-anchoring at the scroll target, at the end and at the start settles in this many fills.
+    private const int MAX_FILLS = 5;
 
     public event Action<Point>? OffsetCorrectionRequested;
 
@@ -162,7 +147,6 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
         {
             if (Set(ref field, value))
             {
-                InvalidatePrefix();
                 RecomputeExtent();
                 InvalidateMeasure();
                 InvalidateVisual();
@@ -228,12 +212,11 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
         for (int index = 0; index < count && total < limit; index++)
         {
             changed |= MeasureAndCacheItemHeight(index, viewportWidth, dpiScale);
-            total += _heights[index];
+            total += _heights.GetHeight(index);
         }
 
         if (changed)
         {
-            InvalidatePrefix();
             RecomputeExtent();
         }
 
@@ -331,259 +314,256 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
 
         var dpiScale = GetDpi() / 96.0;
 
-        // If DPI changed, prefix sums built from per-item pixel-rounded DIPs are stale.
-        // Invalidate so EnsurePrefix rebuilds them at the new scale. Also suppress the first
-        // anchor correction: ScrollViewer already preserved the logical DIP offset, and the
-        // prefix will be partially stale (only visible items re-measured) so the correction
-        // would produce a wrong result.
-        if (dpiScale != _lastDpiScale)
-        {
-            InvalidatePrefix();
-            _lastDpiScale = dpiScale;
-            _suppressAnchorCorrectionForDpiChange = true;
-        }
-
         var contentBounds = LayoutRounding.SnapViewportRectToPixels(bounds, dpiScale);
 
         // Keep offsets stable at fractional DPI.
         double alignedOffsetY = LayoutRounding.RoundToPixel(_offset.Y, dpiScale);
         double alignedOffsetX = LayoutRounding.RoundToPixel(_offset.X, dpiScale);
 
-        // Handle pending ScrollIntoView requests (estimate-based correction first).
-        // If the requested item isn't realized yet, we can't know its actual height immediately,
-        // but we can scroll based on cached/estimated heights and then refine once the item gets measured.
-        if (_pendingScrollIntoViewIndex >= 0 && !_isRequestingOffsetCorrection)
+        double viewportHeight = double.IsFinite(_viewport.Height) ? _viewport.Height : contentBounds.Height;
+        double width = UseHorizontalExtentForLayout
+            ? Math.Max(contentBounds.Width, Extent.Width)
+            : contentBounds.Width;
+        var viewport = new RowViewport(contentBounds.X - alignedOffsetX, contentBounds.Y, width, viewportHeight, dpiScale);
+        double onePx = dpiScale > 0 ? 1.0 / dpiScale : 1.0;
+
+        var anchor = ArrangeRows(viewport, alignedOffsetY, onePx);
+
+        double maxOffsetY = Math.Max(0, Extent.Height - viewportHeight);
+        double desiredOffsetY = LayoutRounding.RoundToPixel(Math.Clamp(GetTop(anchor.Index) - anchor.Y, 0, maxOffsetY), dpiScale);
+        if (!_isRequestingOffsetCorrection && Math.Abs(desiredOffsetY - alignedOffsetY) >= onePx * 0.99)
         {
-            // Measure the target before computing the initial offset. Appending a short item while
-            // pinned to the bottom otherwise scrolls using the running-height estimate, then discovers
-            // the smaller real height later in this same arrange pass. The owner accepts the corrected
-            // offset, but the containers have already been positioned with the estimated offset, leaving
-            // a one-frame blank strip at the bottom until another scroll triggers layout.
-            double targetMeasureWidth = UseHorizontalExtentForLayout
-                ? Math.Max(contentBounds.Width, Extent.Width)
-                : contentBounds.Width;
-            if (MeasureAndCacheItemHeight(_pendingScrollIntoViewIndex, targetMeasureWidth, dpiScale))
+            RequestOffsetCorrection(new Point(_offset.X, desiredOffsetY));
+            InvalidateMeasure();
+        }
+    }
+
+    /// <summary>The place rows are arranged in: window coordinates of the content origin, the row width and the visible height.</summary>
+    private readonly record struct RowViewport(double X, double Y, double Width, double Height, double DpiScale);
+
+    /// <summary>A row and where its top sits below the top of the viewport.</summary>
+    private readonly record struct RowAnchor(int Index, double Y);
+
+    /// <summary>The rows a fill realized and where they start and end below the top of the viewport.</summary>
+    private readonly record struct RowSpan(int Start, int End, double Top, double Bottom);
+
+    /// <summary>
+    /// Realizes and places the rows of the viewport around the row that has to stay put, and returns that row.
+    /// </summary>
+    private RowAnchor ArrangeRows(RowViewport viewport, double offsetY, double onePx)
+    {
+        int count = ItemsSource.Count;
+
+        var anchor = ChooseAnchor(viewport, offsetY, onePx);
+        bool targetAnchored = false;
+        if (_pendingScrollIntoViewIndex is var requested && requested >= 0)
+        {
+            bool above = GetTop(requested) < offsetY;
+            if (above || GetTop(requested + 1) > offsetY + viewport.Height)
             {
-                InvalidatePrefix();
+                anchor = AnchorAtRequest(viewport, above);
+                targetAnchored = true;
+            }
+        }
+
+        for (int fill = 0; fill < MAX_FILLS; fill++)
+        {
+            var span = FillAround(anchor, viewport, out bool heightChanged);
+            if (heightChanged)
+            {
                 RecomputeExtent();
             }
 
-            EnsurePrefix();
-            double top = _prefix![_pendingScrollIntoViewIndex];
-            double bottom = top + Math.Max(1, GetEstimatedHeightDip(_pendingScrollIntoViewIndex));
-            double viewportH = _viewport.Height;
-
-            double desiredOffsetY = alignedOffsetY;
-            if (top < alignedOffsetY)
+            if (_pendingScrollIntoViewIndex >= 0 && !targetAnchored && IsRequestOutOfView(span, viewport, onePx, out bool above))
             {
-                desiredOffsetY = top;
-            }
-            else if (bottom > alignedOffsetY + viewportH)
-            {
-                desiredOffsetY = bottom - viewportH;
+                anchor = AnchorAtRequest(viewport, above);
+                targetAnchored = true;
+                continue;
             }
 
-            desiredOffsetY = Math.Clamp(desiredOffsetY, 0, Math.Max(0, Extent.Height - viewportH));
-            double onePx0 = dpiScale > 0 ? 1.0 / dpiScale : 1.0;
-            if (Math.Abs(desiredOffsetY - alignedOffsetY) >= onePx0 * 0.99)
+            if (span.Start == 0 && span.End == count && span.Bottom - span.Top <= viewport.Height)
             {
-                // Apply the corrected offset immediately for this layout pass; the owner
-                // will then update _offset via SetOffset.
-                alignedOffsetY = desiredOffsetY;
-                RequestOffsetCorrection(new Point(_offset.X, desiredOffsetY));
-                InvalidateMeasure();
-            }
-        }
-
-        EnsurePrefix();
-
-        int anchorIndex = FindIndexByY(alignedOffsetY);
-        double anchorTop = _prefix![anchorIndex];
-        double anchorWithin = alignedOffsetY - anchorTop;
-
-        double onePx = dpiScale > 0 ? 1.0 / dpiScale : 1.0;
-
-        bool anyHeightChanged = LayoutContainers(alignedOffsetY);
-
-        // Realizes the range around the offset, measures it and positions the containers. Called
-        // again with a corrected offset so the containers already sit where the owner will scroll
-        // to; waiting for the next pass leaves them at the old offset until further input arrives.
-        bool LayoutContainers(double offsetY)
-        {
-            bool anyChanged = false;
-            for (int round = 0; round < 2; round++)
-            {
-                bool changed = LayoutContainersOnce(offsetY);
-                anyChanged |= changed;
-                if (!changed)
+                double restY = _anchor == ItemsAnchor.Bottom ? viewport.Height - (span.Bottom - span.Top) : 0;
+                if (Math.Abs(span.Top - restY) < onePx * 0.5)
                 {
                     break;
                 }
-                // Measured heights replaced estimates inside the range, so the range end moved.
-                InvalidatePrefix();
+
+                anchor = new RowAnchor(0, restY);
             }
-            return anyChanged;
-        }
-
-        bool LayoutContainersOnce(double offsetY)
-        {
-            EnsurePrefix();
-
-            // Visible range (with small overscan).
-            int first = Math.Max(0, FindIndexByY(Math.Max(0, offsetY - EstimatedItemHeight * 2)));
-            int lastExclusive = Math.Min(count, FindIndexByY(offsetY + contentBounds.Height + EstimatedItemHeight * 2) + 1);
-
-            // Recycle out-of-range (no allocations on hot path).
-            _recycleScratch.Clear();
-            foreach (var key in _realized.Keys)
+            else if (span.End == count && span.Bottom < viewport.Height - onePx * 0.5)
             {
-                if (key < first || key >= lastExclusive)
-                {
-                    if (!IsFocusedSubtree(key))
-                    {
-                        _recycleScratch.Add(key);
-                    }
-                    else
-                    {
-                        // Don't rebind focus-pinned items immediately - it can reset
-                        // user-interaction state (e.g. ToggleSwitch.IsChecked).
-                        // Defer rebind + style snap until the item re-enters the visible range.
-                        (_pendingRebind ??= new()).Add(key);
-                        _realized[key].IsHeldOutOfView = true;
-                    }
-                }
+                anchor = new RowAnchor(count - 1, viewport.Height - _heights.GetHeight(count - 1));
             }
-            for (int i = 0; i < _recycleScratch.Count; i++)
+            else if (span.Start == 0 && span.Top > onePx * 0.5)
             {
-                Recycle(_recycleScratch[i]);
-            }
-
-            bool heightChanged = false;
-
-            // Layout realized containers at absolute positions (window coordinates).
-            double width = UseHorizontalExtentForLayout
-                ? Math.Max(contentBounds.Width, Extent.Width)
-                : contentBounds.Width;
-            double x = contentBounds.X - alignedOffsetX;
-
-            double yContent = _prefix![first];
-            double y = contentBounds.Y + (yContent - offsetY) + GetAnchorShift();
-
-            double overscanBottom = contentBounds.Bottom + EstimatedItemHeight * 2;
-            for (int i = first; i < count; i++)
-            {
-                // The estimated range end is a floor: keep realizing while measured items still
-                // fall short of the viewport, so one pass always covers it.
-                if (i >= lastExclusive && y >= overscanBottom)
-                {
-                    break;
-                }
-                var element = GetOrCreate(i, ItemBindingGeneration);
-                heightChanged |= MeasureAndCacheItemHeight(i, width, dpiScale);
-                double alignedH = _heights[i];
-
-                var itemRect = new Rect(x, y, width, alignedH);
-                var containerRect = GetContainerRect != null ? GetContainerRect(i, itemRect) : itemRect;
-                containerRect = LayoutRounding.RoundRectToPixels(containerRect, dpiScale);
-
-                element.Arrange(containerRect);
-
-                y += alignedH;
-            }
-
-            // What the Reset held and no visible item took back has left the view.
-            ReleaseResetHeld();
-            FlushRecycledByIndexToPool();
-            return heightChanged;
-        }
-
-        if (anyHeightChanged)
-        {
-            InvalidatePrefix();
-            RecomputeExtent();
-
-            // After refining heights, re-run ScrollIntoView correction for the pending target
-            // using the now-accurate prefix/height data.
-            if (_pendingScrollIntoViewIndex >= 0)
-            {
-                EnsurePrefix();
-                double top = _prefix![_pendingScrollIntoViewIndex];
-                double bottom = top + Math.Max(1, GetEstimatedHeightDip(_pendingScrollIntoViewIndex));
-                double viewportH = _viewport.Height;
-
-                double desiredOffsetY = alignedOffsetY;
-                if (top < alignedOffsetY)
-                {
-                    desiredOffsetY = top;
-                }
-                else if (bottom > alignedOffsetY + viewportH)
-                {
-                    desiredOffsetY = bottom - viewportH;
-                }
-
-                desiredOffsetY = Math.Clamp(desiredOffsetY, 0, Math.Max(0, Extent.Height - viewportH));
-                if (!_isRequestingOffsetCorrection && Math.Abs(desiredOffsetY - alignedOffsetY) >= onePx * 0.99)
-                {
-                    RequestOffsetCorrection(new Point(_offset.X, desiredOffsetY));
-                    InvalidateMeasure();
-                    LayoutContainers(desiredOffsetY);
-                }
-                else
-                {
-                    // Target is in view with the updated measurements.
-                    _pendingScrollIntoViewIndex = -1;
-                }
-                return;
-            }
-
-            // Anchor correction: preserve the logical position within the anchor item.
-            // Skip on the first render after a DPI change: ScrollViewer already preserved the
-            // logical DIP offset, and only visible items have been re-measured so the prefix is
-            // partially stale - computing a correction from it would produce a wrong result.
-            if (_suppressAnchorCorrectionForDpiChange)
-            {
-                _suppressAnchorCorrectionForDpiChange = false;
+                anchor = new RowAnchor(0, 0);
             }
             else
             {
-                // Re-laying out at the corrected offset realizes new items whose measurements can
-                // move the anchor again, so the correction is re-evaluated once more.
-                for (int attempt = 0; attempt < 2 && anchorIndex >= 0 && anchorIndex < count; attempt++)
-                {
-                    EnsurePrefix();
-                    double newAnchorTop = _prefix![anchorIndex];
-                    double desiredOffsetY = newAnchorTop + anchorWithin;
-                    desiredOffsetY = Math.Clamp(desiredOffsetY, 0, Math.Max(0, Extent.Height - _viewport.Height));
-
-                    // Only request correction when the difference is at least one device pixel.
-                    if (_isRequestingOffsetCorrection || Math.Abs(desiredOffsetY - alignedOffsetY) < onePx * 0.99)
-                    {
-                        break;
-                    }
-                    RequestOffsetCorrection(new Point(_offset.X, desiredOffsetY));
-                    InvalidateMeasure();
-                    alignedOffsetY = desiredOffsetY;
-                    if (!LayoutContainers(desiredOffsetY))
-                    {
-                        break;
-                    }
-                    InvalidatePrefix();
-                    RecomputeExtent();
-                }
+                break;
             }
         }
 
-        // Clear pending request once the target is actually realized (measured) and within view.
-        if (_pendingScrollIntoViewIndex >= 0 && _realized.ContainsKey(_pendingScrollIntoViewIndex))
+        // Kept until here: while it is pending, a changing extent does not start following the end instead.
+        _pendingScrollIntoViewIndex = -1;
+        return anchor;
+    }
+
+    private RowAnchor ChooseAnchor(RowViewport viewport, double offsetY, double onePx)
+    {
+        int count = ItemsSource.Count;
+        double maxOffsetY = Math.Max(0, Extent.Height - viewport.Height);
+        if (offsetY > 0 && offsetY >= maxOffsetY - onePx && _heights.GetHeight(count - 1) <= 0)
         {
-            EnsurePrefix();
-            double top = _prefix![_pendingScrollIntoViewIndex];
-            double bottom = top + Math.Max(1, GetEstimatedHeightDip(_pendingScrollIntoViewIndex));
-            double viewportH = _viewport.Height;
-            if (top >= alignedOffsetY - onePx * 0.99 && bottom <= alignedOffsetY + viewportH + onePx * 0.99)
+            // The end is an estimate until the last row is measured; the offset asks for the end itself.
+            MeasureRow(count - 1, viewport);
+            return new RowAnchor(count - 1, viewport.Height - _heights.GetHeight(count - 1));
+        }
+
+        double shift = GetAnchorShift();
+        double bottom = offsetY + viewport.Height;
+        int first = Math.Min(FindIndexByY(offsetY), count - 1);
+        int measured = -1;
+        for (int index = first; index < count && GetTop(index) < bottom; index++)
+        {
+            if (_heights.GetHeight(index) <= 0)
             {
-                _pendingScrollIntoViewIndex = -1;
+                continue;
             }
+
+            // A row already on screen is the one the reader sees move.
+            if (_realized.TryGetValue(index, out var element) && !element.IsHeldOutOfView)
+            {
+                return new RowAnchor(index, GetTop(index) - offsetY + shift);
+            }
+
+            if (measured < 0)
+            {
+                measured = index;
+            }
+        }
+
+        int anchor = measured >= 0 ? measured : first;
+        return new RowAnchor(anchor, GetTop(anchor) - offsetY + shift);
+    }
+
+    private RowAnchor AnchorAtRequest(RowViewport viewport, bool above)
+    {
+        int index = _pendingScrollIntoViewIndex;
+        MeasureRow(index, viewport);
+
+        // Following the end shows the end of the last row even when the row is taller than the viewport.
+        return new RowAnchor(index, above && !_followEndRequest ? 0 : viewport.Height - _heights.GetHeight(index));
+    }
+
+    private void MeasureRow(int index, RowViewport viewport)
+    {
+        if (MeasureAndCacheItemHeight(index, viewport.Width, viewport.DpiScale))
+        {
+            RecomputeExtent();
+        }
+    }
+
+    private bool IsRequestOutOfView(RowSpan span, RowViewport viewport, double onePx, out bool above)
+    {
+        int index = _pendingScrollIntoViewIndex;
+        if (index < span.Start || index >= span.End)
+        {
+            above = index < span.Start;
+            return true;
+        }
+
+        double top = span.Top;
+        for (int row = span.Start; row < index; row++)
+        {
+            top += _heights.GetHeight(row);
+        }
+
+        above = top <= -onePx * 0.99;
+        return above || top + _heights.GetHeight(index) >= viewport.Height + onePx * 0.99;
+    }
+
+    /// <summary>
+    /// Realizes rows down from the anchor and then up from it until measured heights cover the viewport and
+    /// its overscan, and recycles every other row.
+    /// </summary>
+    private RowSpan FillAround(RowAnchor anchor, RowViewport viewport, out bool heightChanged)
+    {
+        int count = ItemsSource.Count;
+        double overscan = EstimatedItemHeight * 2;
+        heightChanged = false;
+
+        // Rows far from the new place are recycled first, so their containers serve the rows realized below.
+        // A pixel of slack keeps a row that ends on the limit, which the sums below may still take in.
+        double anchorOffset = GetTop(anchor.Index) - anchor.Y;
+        double kept = overscan + (viewport.DpiScale > 0 ? 1.0 / viewport.DpiScale : 1.0);
+        RecycleOutside(
+            FindIndexByY(Math.Max(0, anchorOffset - kept)),
+            Math.Min(count, FindIndexByY(anchorOffset + viewport.Height + kept) + 1));
+
+        int end = anchor.Index;
+        double bottom = anchor.Y;
+        while (end < count && (end == anchor.Index || bottom < viewport.Height + overscan))
+        {
+            heightChanged |= MeasureAndCacheItemHeight(end, viewport.Width, viewport.DpiScale);
+            ArrangeRow(end, bottom, viewport);
+            bottom += _heights.GetHeight(end);
+            end++;
+        }
+
+        int start = anchor.Index;
+        double top = anchor.Y;
+        while (start > 0 && top > -overscan)
+        {
+            start--;
+            heightChanged |= MeasureAndCacheItemHeight(start, viewport.Width, viewport.DpiScale);
+            top -= _heights.GetHeight(start);
+            ArrangeRow(start, top, viewport);
+        }
+
+        RecycleOutside(start, end);
+
+        // What the Reset held and no visible item took back has left the view.
+        ReleaseResetHeld();
+        FlushRecycledByIndexToPool();
+        return new RowSpan(start, end, top, bottom);
+    }
+
+    private void ArrangeRow(int index, double top, RowViewport viewport)
+    {
+        var itemRect = new Rect(viewport.X, viewport.Y + top, viewport.Width, _heights.GetHeight(index));
+        var containerRect = GetContainerRect != null ? GetContainerRect(index, itemRect) : itemRect;
+        _realized[index].Arrange(LayoutRounding.RoundRectToPixels(containerRect, viewport.DpiScale));
+    }
+
+    private void RecycleOutside(int start, int endExclusive)
+    {
+        _recycleScratch.Clear();
+        foreach (var key in _realized.Keys)
+        {
+            if (key >= start && key < endExclusive)
+            {
+                continue;
+            }
+
+            if (!IsFocusedSubtree(key))
+            {
+                _recycleScratch.Add(key);
+            }
+            else
+            {
+                // Don't rebind focus-pinned items immediately - it can reset
+                // user-interaction state (e.g. ToggleSwitch.IsChecked).
+                // Defer rebind + style snap until the item re-enters the visible range.
+                (_pendingRebind ??= new()).Add(key);
+                _realized[key].IsHeldOutOfView = true;
+            }
+        }
+
+        for (int i = 0; i < _recycleScratch.Count; i++)
+        {
+            Recycle(_recycleScratch[i]);
         }
     }
 
@@ -724,7 +704,6 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
         }
 
         EnsureHeightsCapacity(count);
-        EnsurePrefix();
 
         double shift = GetAnchorShift();
         if (yContent < shift)
@@ -749,7 +728,6 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
         }
 
         EnsureHeightsCapacity(count);
-        EnsurePrefix();
 
         // If the container is realized, prefer measuring it with the current viewport width so we can
         // return an accurate range (instead of estimated heights). This is especially important for
@@ -769,24 +747,21 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
                     alignedH = Math.Max(1, LayoutRounding.RoundToPixel(GetEstimatedHeightDip(index), dpiScale));
                 }
 
-                if (!HeightsEqual(_heights[index], alignedH))
+                if (!HeightsEqual(_heights.GetHeight(index), alignedH))
                 {
-                    RemoveMeasuredHeight(_heights[index]);
-                    _heights[index] = alignedH;
-                    AddMeasuredHeight(alignedH);
-                    InvalidatePrefix();
+                    _heights.SetHeight(index, alignedH);
                     RecomputeExtent();
                 }
             }
         }
 
-        double h = _heights[index];
+        double h = _heights.GetHeight(index);
         if (h <= 0 || double.IsNaN(h) || double.IsInfinity(h))
         {
             h = Math.Max(0, GetEstimatedHeightDip(index));
         }
 
-        top = _prefix![index] + GetAnchorShift();
+        top = GetTop(index) + GetAnchorShift();
         bottom = top + h;
         return true;
     }
@@ -806,18 +781,14 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
 
     private double GetEstimatedHeightDip(int index)
     {
-        var h = _heights[index];
+        var h = _heights.GetHeight(index);
         if (h > 0)
         {
             return h;
         }
 
-        // Pixel-align the estimate so the prefix sum advances in the same whole-pixel
-        // increments that anchor correction applies to the offset. Measured heights are
-        // already pixel-rounded at measurement; matching the estimate keeps the prefix
-        // grid consistent for both measured and unmeasured items, eliminating sub-pixel
-        // drift across rapid INCC bursts where many unmeasured items are inserted.
-        return Math.Max(1, GetRunningEstimateOrDefault());
+        // On whole pixels like the measured heights, so that row tops stay on the pixels the offset is corrected to.
+        return GetUnmeasuredHeight();
     }
 
     private bool MeasureAndCacheItemHeight(int index, double width, double dpiScale)
@@ -833,79 +804,31 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
             alignedH = Math.Max(1, LayoutRounding.RoundToPixel(GetEstimatedHeightDip(index), dpiScale));
         }
 
-        if (HeightsEqual(_heights[index], alignedH))
+        if (HeightsEqual(_heights.GetHeight(index), alignedH))
         {
             return false;
         }
 
-        RemoveMeasuredHeight(_heights[index]);
-        _heights[index] = alignedH;
-        AddMeasuredHeight(alignedH);
+        _heights.SetHeight(index, alignedH);
         return true;
     }
 
     private double GetRunningEstimateOrDefault()
     {
-        double raw = _measuredHeightCount > 0
-            ? _measuredHeightSum / _measuredHeightCount
+        double raw = _heights.MeasuredCount > 0
+            ? _heights.MeasuredSum / _heights.MeasuredCount
             : EstimatedItemHeight;
         double dpiScale = GetDpi() / 96.0;
         if (dpiScale <= 0) dpiScale = 1.0;
         return LayoutRounding.RoundToPixel(raw, dpiScale);
     }
 
-    private void AddMeasuredHeight(double height)
-    {
-        if (height > 0)
-        {
-            _measuredHeightSum += height;
-            _measuredHeightCount++;
-        }
-    }
+    private double GetTop(int index) => _heights.GetTop(index, GetUnmeasuredHeight());
 
-    private void RemoveMeasuredHeight(double height)
-    {
-        if (height > 0 && _measuredHeightCount > 0)
-        {
-            _measuredHeightSum = Math.Max(0, _measuredHeightSum - height);
-            _measuredHeightCount--;
-            if (_measuredHeightCount == 0)
-            {
-                _measuredHeightSum = 0;
-            }
-        }
-    }
+    private int FindIndexByY(double yContent) => _heights.FindIndex(yContent, GetUnmeasuredHeight());
 
-    private int FindIndexByY(double yContent)
-    {
-        int count = ItemsSource.Count;
-        if (count <= 0)
-        {
-            return 0;
-        }
-
-        yContent = Math.Clamp(yContent, 0, Math.Max(0, _prefix![count]));
-
-        // Find largest i such that prefix[i] <= yContent. prefix is non-decreasing.
-        // Use Array.BinarySearch over prefix[0..count] and adjust.
-        var prefix = _prefix!;
-        int lo = 0;
-        int hi = count;
-        while (lo < hi)
-        {
-            int mid = lo + ((hi - lo) / 2);
-            if (prefix[mid + 1] <= yContent)
-            {
-                lo = mid + 1;
-            }
-            else
-            {
-                hi = mid;
-            }
-        }
-
-        return lo;
-    }
+    /// <summary>The height a row counts for until it is measured.</summary>
+    private double GetUnmeasuredHeight() => Math.Max(1, GetRunningEstimateOrDefault());
 
     private void EnsureHeightsCapacity(int count)
     {
@@ -916,52 +839,15 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
 
         if (_heights.Count < count)
         {
-            int add = count - _heights.Count;
-            for (int i = 0; i < add; i++)
-            {
-                _heights.Add(-1);
-            }
+            _heights.Insert(_heights.Count, count - _heights.Count);
         }
         else
         {
-            for (int i = count; i < _heights.Count; i++)
-            {
-                RemoveMeasuredHeight(_heights[i]);
-            }
-            _heights.RemoveRange(count, _heights.Count - count);
+            _heights.Remove(count, _heights.Count - count);
         }
 
-        InvalidatePrefix();
         RecomputeExtent();
     }
-
-    private void EnsurePrefix()
-    {
-        int count = ItemsSource.Count;
-        if (_prefixValid && _prefix != null && _prefix.Length == count + 1)
-        {
-            return;
-        }
-
-        _prefix ??= new double[count + 1];
-        if (_prefix.Length != count + 1)
-        {
-            _prefix = new double[count + 1];
-        }
-
-        _prefix[0] = 0;
-        double sum = 0;
-        for (int i = 0; i < count; i++)
-        {
-            double h = GetEstimatedHeightDip(i);
-            sum += h;
-            _prefix[i + 1] = sum;
-        }
-
-        _prefixValid = true;
-    }
-
-    private void InvalidatePrefix() => _prefixValid = false;
 
     /// <summary>
     /// Discards all cached item heights without recycling the realized containers. Call when
@@ -974,13 +860,8 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
         int count = _heights.Count;
         if (count == 0) return;
 
-        for (int i = 0; i < count; i++)
-        {
-            _heights[i] = -1;
-        }
-        _measuredHeightSum = 0;
-        _measuredHeightCount = 0;
-        InvalidatePrefix();
+        _heights.Clear();
+        _heights.Insert(0, count);
         RecomputeExtent();
         InvalidateMeasure();
         InvalidateArrange();
@@ -989,10 +870,6 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
     private void ResetHeights()
     {
         _heights.Clear();
-        _measuredHeightSum = 0;
-        _measuredHeightCount = 0;
-        _prefix = null;
-        _prefixValid = false;
         RecomputeExtent();
     }
 
@@ -1011,26 +888,7 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
         }
         else
         {
-            if (_prefixValid && _prefix != null && _prefix.Length == count + 1)
-            {
-                height = _prefix[count];
-            }
-            else
-            {
-                double sum = 0;
-                for (int i = 0; i < count && i < _heights.Count; i++)
-                {
-                    sum += GetEstimatedHeightDip(i);
-                }
-
-                int remaining = count - _heights.Count;
-                if (remaining > 0)
-                {
-                    sum += remaining * Math.Max(1, EstimatedItemHeight);
-                }
-
-                height = sum;
-            }
+            height = _heights.GetTotal(GetUnmeasuredHeight()) + Math.Max(0, count - _heights.Count) * Math.Max(1, EstimatedItemHeight);
         }
 
         _extent = new Size(Math.Max(0, width), Math.Max(0, height));
@@ -1040,7 +898,8 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
         // scroll-into-view request is the machinery that keeps refining until the target is reached.
         // The target is refreshed while following so a batch of inserts lands on the newest item,
         // and an explicit request clears the flag so it still wins.
-        if ((wasPinnedToEnd || (_followEndRequest && _pendingScrollIntoViewIndex >= 0)) && ItemsSource.Count > 0)
+        bool explicitRequest = _pendingScrollIntoViewIndex >= 0 && !_followEndRequest;
+        if (!explicitRequest && (wasPinnedToEnd || (_followEndRequest && _pendingScrollIntoViewIndex >= 0)) && ItemsSource.Count > 0)
         {
             RequestScrollIntoView(ItemsSource.Count - 1);
             _followEndRequest = true;
@@ -1425,7 +1284,7 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
     {
         // Keep height cache aligned with indices so prepend/append doesn't destroy scroll anchor.
         // IMPORTANT: ItemsSource.Count is already the NEW count when this callback runs, so we must
-        // capture the anchor using the OLD count/_heights BEFORE touching EnsurePrefix().
+        // capture the anchor using the OLD count/_heights BEFORE changing the cache.
         int newCount = ItemsSource.Count;
         int heightsCount = _heights.Count;
 
@@ -1450,24 +1309,7 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
         var dpiScale = GetDpi() / 96.0;
         double alignedOffsetY = LayoutRounding.RoundToPixel(_offset.Y, dpiScale);
 
-        // Local prefix for old count (pre-change), to avoid IndexOutOfRange during Add/Remove.
-        // Reuses a grow-only scratch buffer instead of allocating a new array every mutation.
-        if (_oldPrefixScratch.Length < oldCountForAnchor + 1)
-        {
-            _oldPrefixScratch = new double[oldCountForAnchor + 1];
-        }
-
-        double[] oldPrefix = _oldPrefixScratch;
-        double sum = 0;
-        oldPrefix[0] = 0;
-        for (int i = 0; i < oldCountForAnchor; i++)
-        {
-            sum += GetEstimatedHeightDip(i);
-            oldPrefix[i + 1] = sum;
-        }
-
-        int anchorIndex = FindIndexByY(oldPrefix, oldCountForAnchor, alignedOffsetY);
-        double anchorWithin = alignedOffsetY - oldPrefix[anchorIndex];
+        int anchorIndex = Math.Min(FindIndexByY(alignedOffsetY), oldCountForAnchor);
 
         bool requestAnchorCorrection = false;
         double correctionDelta = 0;
@@ -1483,12 +1325,7 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
                 if (change.Count > 0)
                 {
                     int insertIndex = Math.Clamp(change.Index, 0, _heights.Count);
-                    _insertHeightScratch.Clear();
-                    for (int i = 0; i < change.Count; i++)
-                    {
-                        _insertHeightScratch.Add(-1d);
-                    }
-                    _heights.InsertRange(insertIndex, _insertHeightScratch);
+                    _heights.Insert(insertIndex, change.Count);
                     RemapRealizedIndicesAfterInsert(insertIndex, change.Count);
 
                     if (insertIndex <= anchorIndex)
@@ -1513,22 +1350,10 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
                             requestAnchorCorrection = true;
 
                             int affected = Math.Min(removeCount, anchorIndex - removeIndex);
-                            double removed = 0;
-                            for (int i = 0; i < affected; i++)
-                            {
-                                removed += GetEstimatedHeightDip(removeIndex + i);
-                            }
-
-                            correctionDelta = -removed;
+                            correctionDelta = GetTop(removeIndex) - GetTop(removeIndex + affected);
                         }
 
-                        // Drop measured-height stats for all removed items (independent of anchor position).
-                        for (int i = 0; i < removeCount; i++)
-                        {
-                            RemoveMeasuredHeight(_heights[removeIndex + i]);
-                        }
-
-                        _heights.RemoveRange(removeIndex, removeCount);
+                        _heights.Remove(removeIndex, removeCount);
                         RemapRealizedIndicesAfterRemove(removeIndex, removeCount);
                     }
                 }
@@ -1539,11 +1364,8 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
                 {
                     int start = Math.Clamp(change.Index, 0, _heights.Count);
                     int c = Math.Min(change.Count, _heights.Count - start);
-                    for (int i = 0; i < c; i++)
-                    {
-                        RemoveMeasuredHeight(_heights[start + i]);
-                        _heights[start + i] = -1;
-                    }
+                    _heights.Remove(start, c);
+                    _heights.Insert(start, c);
 
                     // Rebind realized containers in the replaced range once (no per-frame rebinding).
                     for (int i = 0; i < c; i++)
@@ -1567,7 +1389,6 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
 
         // Normalize cache size to the new count.
         EnsureHeightsCapacity(newCount);
-        InvalidatePrefix();
         RecomputeExtent();
 
         if (requestAnchorCorrection && !_isRequestingOffsetCorrection)
@@ -1584,33 +1405,6 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
 
         InvalidateMeasure();
         InvalidateVisual();
-    }
-
-    private static int FindIndexByY(double[] prefix, int count, double yContent)
-    {
-        if (count <= 0)
-        {
-            return 0;
-        }
-
-        yContent = Math.Clamp(yContent, 0, Math.Max(0, prefix[count]));
-
-        int lo = 0;
-        int hi = count;
-        while (lo < hi)
-        {
-            int mid = lo + ((hi - lo) / 2);
-            if (prefix[mid + 1] <= yContent)
-            {
-                lo = mid + 1;
-            }
-            else
-            {
-                hi = mid;
-            }
-        }
-
-        return lo;
     }
 
     private static bool HeightsEqual(double a, double b)
