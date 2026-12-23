@@ -66,6 +66,15 @@ public sealed class RenderLoopSettings
     /// </remarks>
     public bool IsContinuous => !VSyncEnabled || Continuous || AnimationActive;
 
+    /// <summary>Set by the platform host while it draws a frame it started on a schedule of its own.</summary>
+    internal bool LoopPacesFrames { get; set; }
+
+    /// <summary>
+    /// Whether a present waits for the display. In a loop that already runs at the display's rate it must not: frames
+    /// queued by one late refresh would never drain, and every present after it would hold the UI thread.
+    /// </summary>
+    internal bool PresentWaitsForDisplay => VSyncEnabled && !LoopPacesFrames;
+
     /// <summary>Sets <see cref="Continuous"/>.</summary>
     public void SetContinuous(bool enabled) => Continuous = enabled;
 

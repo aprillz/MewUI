@@ -140,6 +140,8 @@ A frame does not repaint the whole window. Elements invalidated since the previo
 GDI still fully participates in on-request/continuous scheduling (that mechanism lives in the
 platform host, not the graphics backend) - `VSyncEnabled` just has nothing to control there.
 
+On Windows the values for `VSyncEnabled = true` apply to frames drawn on request. While the loop runs continuously it starts each frame by the display's own refresh times and presents with interval `0`, so a present never holds the UI thread.
+
 ---
 
 ## 6. FPS and frame diagnostics
