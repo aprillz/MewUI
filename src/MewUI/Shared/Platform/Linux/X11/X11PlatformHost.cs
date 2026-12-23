@@ -1236,7 +1236,7 @@ public sealed class X11PlatformHost : IPlatformHost
             // the platform loop can become a busy loop. Pump a bounded amount of dispatcher
             // work before deciding whether we still need to spin.
             const int MaxPumps = 8;
-            for (int i = 0; i < MaxPumps; i++)
+            for (int i = 0; i < MaxPumps && !dispatcher.HasDeferredWork; i++)
             {
                 dispatcher.ProcessWorkItems();
                 if (!dispatcher.HasPendingWork)

@@ -17,6 +17,9 @@ internal sealed class HeadlessDispatcher : ManagedUiDispatcher
 
     protected override int MaxPumpIterations => 32;
 
+    // No user is waiting, and a run has to draw the same frames however fast the machine is.
+    protected override TimeSpan? BackgroundSlice => null;
+
     protected override long GetTimestamp() => _clock.GetTimestamp();
 
     protected override int NoTimerPollTimeout(int maxMs) => maxMs;

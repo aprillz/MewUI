@@ -295,11 +295,15 @@ public sealed partial class Win32PlatformHost : IPlatformHost
             }
             else
             {
-                WaitForMessagesOrRender(0xFFFFFFFF, renderOnSignal: true);
+                WaitForMessagesOrRender(_dispatcher?.HasDeferredWork == true ? 0 : 0xFFFFFFFF, renderOnSignal: true);
 
                 try
                 {
                     ProcessMessages();
+                    if (_running && _dispatcher?.HasDeferredWork == true)
+                    {
+                        _dispatcher.ResumeDeferredWork();
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -478,12 +482,6 @@ public sealed partial class Win32PlatformHost : IPlatformHost
                 case Win32Dispatcher.WM_INVOKE:
                     _dispatcher?.ClearInvokeRequest();
                     _dispatcher?.ProcessWorkItems();
-                    if (_dispatcher?.HasPendingWork == true)
-                    {
-                        _dispatcher?.BeginInvoke(DispatcherPriority.Background, () =>
-                        {
-                        });
-                    }
                     return 0;
 
                 case WindowMessages.WM_TIMER:
@@ -642,6 +640,14 @@ public sealed partial class Win32PlatformHost : IPlatformHost
             if (remaining <= 0)
             {
                 return;
+            }
+
+            if (_dispatcher?.HasDeferredWork == true &&
+                remaining > (long)(DispatcherQueue.BackgroundSlice.TotalSeconds * ticksPerSecond))
+            {
+                ProcessMessages();
+                _dispatcher?.ResumeDeferredWork();
+                continue;
             }
 
             uint result;

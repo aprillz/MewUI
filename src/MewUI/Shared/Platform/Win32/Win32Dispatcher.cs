@@ -19,6 +19,9 @@ public sealed class Win32Dispatcher : SynchronizationContext, IDispatcher, IDisp
 
     internal const uint WM_INVOKE = WindowMessages.WM_USER + 1;
 
+    // Timer ids count up from 1, so the highest one is free.
+    private const nuint RESUME_TIMER_ID = uint.MaxValue;
+
     internal Win32Dispatcher(nint hwnd)
     {
         _hwnd = hwnd;
@@ -129,6 +132,12 @@ public sealed class Win32Dispatcher : SynchronizationContext, IDispatcher, IDisp
 
     internal bool ProcessTimer(nuint timerId)
     {
+        if (timerId == RESUME_TIMER_ID)
+        {
+            ResumeDeferredWork();
+            return true;
+        }
+
         int key = unchecked((int)timerId);
         if (!_timerCallbacks.TryGetValue(key, out var callback))
         {
@@ -165,10 +174,35 @@ public sealed class Win32Dispatcher : SynchronizationContext, IDispatcher, IDisp
     /// <summary>Processes a batch of queued work items on the UI thread.</summary>
     public void ProcessWorkItems()
     {
-        _queue.Process();
+        // The posted wake message comes ahead of input, so it must not carry on with work that was left for input.
+        ProcessWorkItems(HasDeferredWork ? TimeSpan.Zero : DispatcherQueue.BackgroundSlice);
     }
 
-    internal bool HasPendingWork => _queue.HasWork;
+    /// <summary>Whether background work was left for after input and rendering.</summary>
+    internal bool HasDeferredWork { get; private set; }
+
+    /// <summary>Carries on with background work; called when no message is waiting.</summary>
+    internal void ResumeDeferredWork() => ProcessWorkItems(DispatcherQueue.BackgroundSlice);
+
+    private void ProcessWorkItems(TimeSpan backgroundSlice)
+    {
+        bool deferred = _queue.Process(backgroundSlice);
+        if (deferred == HasDeferredWork)
+        {
+            return;
+        }
+
+        HasDeferredWork = deferred;
+        if (deferred)
+        {
+            // A native modal loop does not run the host loop, but it delivers timers, after input and painting.
+            _ = User32.SetTimer(_hwnd, RESUME_TIMER_ID, 1, 0);
+        }
+        else
+        {
+            User32.KillTimer(_hwnd, RESUME_TIMER_ID);
+        }
+    }
 
     internal void ClearInvokeRequest()
         => Interlocked.Exchange(ref _invokeRequested, 0);

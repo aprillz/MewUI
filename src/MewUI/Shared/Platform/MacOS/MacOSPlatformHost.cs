@@ -526,7 +526,7 @@ public sealed class MacOSPlatformHost : IPlatformHost
                 // render request at a priority already passed this Process() pass) so one update settles in a
                 // single render instead of spilling a second render into the next iteration.
                 int cascadeDrainGuard = 0;
-                while (_dispatcher!.HasPendingWork && cascadeDrainGuard < 8)
+                while (_dispatcher!.HasPendingWork && !_dispatcher.HasDeferredWork && cascadeDrainGuard < 8)
                 {
                     _dispatcher.ProcessWorkItems();
                     cascadeDrainGuard++;
@@ -572,7 +572,7 @@ public sealed class MacOSPlatformHost : IPlatformHost
                 // Work posted during the frame must not turn the budget into a spin: run it now, then park
                 // for whatever is left. An animation posts a dispatcher wake every frame.
                 int drainGuard = 0;
-                while (_dispatcher!.HasPendingWork && drainGuard < 8)
+                while (_dispatcher!.HasPendingWork && !_dispatcher.HasDeferredWork && drainGuard < 8)
                 {
                     _dispatcher.ProcessWorkItems();
                     drainGuard++;
