@@ -425,7 +425,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
             {
                 foreach (var filePath in resolved.Value.FilePaths)
                 {
-                    added |= Win32Fonts.EnsurePrivateFontFamily(filePath);
+                    added |= Win32Fonts.EnsurePrivateFont(filePath);
                 }
             }
 

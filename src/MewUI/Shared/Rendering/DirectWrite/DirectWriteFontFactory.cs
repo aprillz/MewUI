@@ -128,7 +128,7 @@ internal sealed unsafe class DirectWriteFontFactory : IDisposable
             {
                 foreach (var filePath in resolved.Value.FilePaths)
                 {
-                    Win32Fonts.EnsurePrivateFontFamily(filePath);
+                    Win32Fonts.EnsurePrivateFont(filePath);
                 }
             }
 
