@@ -871,8 +871,9 @@ public class Grid : Panel
         bool finiteWidth,
         bool finiteHeight)
     {
-        foreach (var placement in placements)
+        for (int placementIndex = 0; placementIndex < placements.Count; placementIndex++)
         {
+            var placement = placements[placementIndex];
             if (GetCellGroup(placement, rows, columns, finiteWidth, finiteHeight) != targetGroup)
             {
                 continue;
@@ -900,8 +901,9 @@ public class Grid : Panel
         bool finiteWidth,
         bool finiteHeight)
     {
-        foreach (var placement in placements)
+        for (int placementIndex = 0; placementIndex < placements.Count; placementIndex++)
         {
+            var placement = placements[placementIndex];
             if (GetCellGroup(placement, rows, columns, finiteWidth, finiteHeight) == group)
             {
                 return true;
@@ -935,8 +937,9 @@ public class Grid : Panel
     private static void EqualizeStarMeasureSizes<T>(IReadOnlyList<T> definitions) where T : GridDefinitionBase
     {
         double sharedUnit = 0;
-        foreach (var def in definitions)
+        for (int defIndex = 0; defIndex < definitions.Count; defIndex++)
         {
+            var def = definitions[defIndex];
             if (!def.UserSize.IsStar) continue;
             double weight = Math.Max(0.0001, def.UserSize.Value);
             double unit = def.MeasureSize / weight;
@@ -945,8 +948,9 @@ public class Grid : Panel
 
         if (sharedUnit <= 0) return;
 
-        foreach (var def in definitions)
+        for (int defIndex = 0; defIndex < definitions.Count; defIndex++)
         {
+            var def = definitions[defIndex];
             if (!def.UserSize.IsStar) continue;
             double weight = Math.Max(0.0001, def.UserSize.Value);
             def.MeasureSize = ClampDefinitionSize(def, sharedUnit * weight);
@@ -980,10 +984,10 @@ public class Grid : Panel
         bool finiteWidth,
         bool finiteHeight)
     {
-        bool rowHasStar = SpanHas(rows, placement.Row, placement.RowSpan, definition => GetMeasureUnitType(definition, finiteHeight) == GridUnitType.Star);
-        bool rowHasAuto = SpanHas(rows, placement.Row, placement.RowSpan, definition => GetMeasureUnitType(definition, finiteHeight) == GridUnitType.Auto);
-        bool columnHasStar = SpanHas(columns, placement.Column, placement.ColumnSpan, definition => GetMeasureUnitType(definition, finiteWidth) == GridUnitType.Star);
-        bool columnHasAuto = SpanHas(columns, placement.Column, placement.ColumnSpan, definition => GetMeasureUnitType(definition, finiteWidth) == GridUnitType.Auto);
+        bool rowHasStar = SpanHas(rows, placement.Row, placement.RowSpan, finiteHeight, GridUnitType.Star);
+        bool rowHasAuto = SpanHas(rows, placement.Row, placement.RowSpan, finiteHeight, GridUnitType.Auto);
+        bool columnHasStar = SpanHas(columns, placement.Column, placement.ColumnSpan, finiteWidth, GridUnitType.Star);
+        bool columnHasAuto = SpanHas(columns, placement.Column, placement.ColumnSpan, finiteWidth, GridUnitType.Auto);
 
         if (!rowHasStar && !columnHasStar)
         {
@@ -1003,11 +1007,12 @@ public class Grid : Panel
         return CellGroup.Group4;
     }
 
-    private static bool SpanHas<T>(IReadOnlyList<T> definitions, int start, int span, Func<T, bool> predicate)
+    private static bool SpanHas<T>(IReadOnlyList<T> definitions, int start, int span, bool finiteConstraint, GridUnitType unitType)
+        where T : GridDefinitionBase
     {
         for (int i = start; i < start + span; i++)
         {
-            if (predicate(definitions[i]))
+            if (GetMeasureUnitType(definitions[i], finiteConstraint) == unitType)
             {
                 return true;
             }
@@ -1136,8 +1141,9 @@ public class Grid : Panel
         InitializeMeasureSizes(definitions);
         _spanRequestScratch.Clear();
 
-        foreach (var placement in placements)
+        for (int placementIndex = 0; placementIndex < placements.Count; placementIndex++)
         {
+            var placement = placements[placementIndex];
             int start = isColumn ? placement.Column : placement.Row;
             int span = isColumn ? placement.ColumnSpan : placement.RowSpan;
             double desired = GetDesiredSize(placement.Child, isColumn);
@@ -1172,16 +1178,18 @@ public class Grid : Panel
             EnsureMinSizeInDefinitionRange(definitions, spanRequest.Key.Start, spanRequest.Key.Span, spanRequest.Value);
         }
 
-        foreach (var definition in definitions)
+        for (int definitionIndex = 0; definitionIndex < definitions.Count; definitionIndex++)
         {
+            var definition = definitions[definitionIndex];
             definition.MeasureSize = ClampDefinitionSize(definition, definition.MeasureSize);
         }
     }
 
     private static void InitializeMeasureSizes<T>(IReadOnlyList<T> definitions) where T : GridDefinitionBase
     {
-        foreach (var definition in definitions)
+        for (int definitionIndex = 0; definitionIndex < definitions.Count; definitionIndex++)
         {
+            var definition = definitions[definitionIndex];
             if (definition.UserSize.IsAbsolute)
             {
                 definition.MeasureSize = ClampDefinitionSize(definition, definition.UserSize.Value);
@@ -1487,13 +1495,15 @@ public class Grid : Panel
         IReadOnlyList<RowDefinition> rows,
         bool useFinal)
     {
-        foreach (var column in columns)
+        for (int columnIndex = 0; columnIndex < columns.Count; columnIndex++)
         {
+            var column = columns[columnIndex];
             column.ActualWidth = useFinal ? column.FinalSize : column.MeasureSize;
         }
 
-        foreach (var row in rows)
+        for (int rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
+            var row = rows[rowIndex];
             row.ActualHeight = useFinal ? row.FinalSize : row.MeasureSize;
         }
     }
@@ -1501,8 +1511,9 @@ public class Grid : Panel
     private static void CalculateOffsets<T>(IReadOnlyList<T> definitions, double spacing) where T : GridDefinitionBase
     {
         double offset = 0;
-        foreach (var definition in definitions)
+        for (int definitionIndex = 0; definitionIndex < definitions.Count; definitionIndex++)
         {
+            var definition = definitions[definitionIndex];
             definition.Offset = offset;
             offset += definition.FinalSize + spacing;
         }
