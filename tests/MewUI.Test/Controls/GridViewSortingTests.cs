@@ -188,7 +188,7 @@ public sealed class GridViewSortingTests
     }
 
     [TestMethod]
-    public void ActiveSort_RebuildsAfterSourceChangesAndRaisesDisplayReset()
+    public void ActiveSort_PlacesAnAddedRowAndAnnouncesItWhereItIsShown()
     {
         var rows = new ObservableCollection<Row>
         {
@@ -205,7 +205,108 @@ public sealed class GridViewSortingTests
 
         AssertDisplayIds(core, 2, 1, 0);
         Assert.IsNotNull(observed);
-        Assert.AreEqual(ItemsChangeKind.Reset, observed.Value.Kind);
+        Assert.AreEqual(new ItemsChange(ItemsChangeKind.Add, 0, 1), observed.Value);
+    }
+
+    [TestMethod]
+    [DataRow(GridViewSortDirection.Ascending)]
+    [DataRow(GridViewSortDirection.Descending)]
+    public void ActiveSort_FollowsRandomChangesAsAFullSortWould(GridViewSortDirection direction)
+    {
+        var random = new Random(5);
+        int nextId = 0;
+        Row NewRow() => new(nextId++, "", random.Next(12));
+        var rows = new ObservableCollection<Row>(Enumerable.Range(0, 20).Select(_ => NewRow()));
+        var source = ItemsView.Create(rows);
+        source.SelectionMode = ItemsSelectionMode.Extended;
+        Comparison<object?> comparison = (left, right) => ((Row)left!).Value.CompareTo(((Row)right!).Value);
+        var core = CreateCore(source, Column(comparison));
+        core.SortByColumn(0, direction);
+
+        var shown = Displayed(core);
+        core.ItemsChanged += change => Replay(shown, change, core);
+        core.SelectionChanged += _ => AssertSelectionIsMapped(core);
+
+        for (int step = 0; step < 1500; step++)
+        {
+            int index = random.Next(rows.Count);
+            switch (rows.Count < 5 ? 0 : random.Next(6))
+            {
+                case 0 or 1:
+                    rows.Insert(random.Next(rows.Count + 1), NewRow());
+                    break;
+                case 2:
+                    rows.RemoveAt(index);
+                    break;
+                case 3:
+                    rows[index] = random.Next(2) == 0 ? rows[index] with { Id = nextId++ } : NewRow();
+                    break;
+                case 4:
+                    rows.Move(index, random.Next(rows.Count));
+                    break;
+                default:
+                    core.MultiView!.SelectSingle(index);
+                    core.MultiView.SetSelected(random.Next(rows.Count), true);
+                    break;
+            }
+
+            var expected = GridViewSortPermutation.Build(source, comparison, direction).Select(item => rows[item].Id).ToArray();
+            CollectionAssert.AreEqual(expected, Displayed(core).ConvertAll(row => row.Id), $"step {step}: rows are out of order");
+            CollectionAssert.AreEqual(expected, shown.ConvertAll(row => row.Id), $"step {step}: the announced changes lead elsewhere");
+            AssertSelectionIsMapped(core);
+        }
+    }
+
+    [TestMethod]
+    public void ActiveSort_DoesNotSortAgainForOneRowOrASelection()
+    {
+        int comparisons = 0;
+        var rows = new ObservableCollection<Row>(Enumerable.Range(0, 1000).Select(index => new Row(index, "", index * 37 % 1000)));
+        var core = CreateCore(rows, Column((left, right) =>
+        {
+            comparisons++;
+            return ((Row)left!).Value.CompareTo(((Row)right!).Value);
+        }));
+        core.SortByColumn(0, GridViewSortDirection.Ascending);
+
+        comparisons = 0;
+        core.SelectedIndex = 500;
+        Assert.AreEqual(0, comparisons, "Selecting a row compared rows.");
+
+        rows.Insert(0, new Row(1000, "", 400));
+        Assert.IsLessThanOrEqualTo(12, comparisons, "Adding a row compared more rows than finding its place takes.");
+        Assert.AreEqual(501, core.SelectedIndex);
+    }
+
+    private static List<Row> Displayed(GridView.GridViewCore core)
+        => Enumerable.Range(0, core.ItemsSource.Count).Select(index => (Row)core.ItemsSource.GetItem(index)!).ToList();
+
+    private static void Replay(List<Row> shown, ItemsChange change, GridView.GridViewCore core)
+    {
+        switch (change.Kind)
+        {
+            case ItemsChangeKind.Add:
+                shown.Insert(change.Index, (Row)core.ItemsSource.GetItem(change.Index)!);
+                break;
+            case ItemsChangeKind.Remove:
+                shown.RemoveAt(change.Index);
+                break;
+            case ItemsChangeKind.Replace:
+                shown[change.Index] = (Row)core.ItemsSource.GetItem(change.Index)!;
+                break;
+            default:
+                shown.Clear();
+                shown.AddRange(Displayed(core));
+                break;
+        }
+    }
+
+    private static void AssertSelectionIsMapped(GridView.GridViewCore core)
+    {
+        if (core.SelectedIndex >= 0)
+        {
+            Assert.AreSame(core.SelectedItem, core.ItemsSource.GetItem(core.SelectedIndex), "The selected index shows another row.");
+        }
     }
 
     [TestMethod]
