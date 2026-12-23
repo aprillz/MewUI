@@ -162,10 +162,14 @@ public abstract partial class UIElement
     internal virtual bool KeepsTextPixelSnapUnderChildTransform(Matrix3x2 transform) => TransformHost.KeepsTextPixelSnap(transform);
 
     /// <summary>
-    /// Alpha every drawing call of the children is multiplied by, 1 for none. Unlike <see cref="Opacity"/> it
-    /// blends each call on its own, which is what a content transition fades with.
+    /// Gets the alpha every drawing call of the children is multiplied by, from 0 to 1. Call
+    /// <see cref="InvalidateVisual"/> when the value changes.
     /// </summary>
-    internal virtual double ChildAlpha => 1.0;
+    /// <remarks>
+    /// Unlike <see cref="Opacity"/> each call blends on its own, so children that overlap show through each
+    /// other. The children keep taking input at 0.
+    /// </remarks>
+    protected virtual double ChildAlpha => 1.0;
 
     /// <summary>True when the type draws something over its children, so its composition has a second content slot.</summary>
     internal bool HasOverlay
@@ -382,7 +386,9 @@ public abstract partial class UIElement
     private ChildScope GetChildScope()
     {
         bool transformed = TryGetChildTransform(out var transform) && !transform.IsIdentity;
-        return new ChildScope(transformed, transform, transformed && !KeepsTextPixelSnapUnderChildTransform(transform), ChildAlpha);
+        double alpha = ChildAlpha;
+        alpha = double.IsNaN(alpha) ? 1.0 : Math.Clamp(alpha, 0.0, 1.0);
+        return new ChildScope(transformed, transform, transformed && !KeepsTextPixelSnapUnderChildTransform(transform), alpha);
     }
 
     /// <summary>The transform and alpha a host draws its children under, inside each child's clip.</summary>

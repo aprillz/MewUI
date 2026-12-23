@@ -73,6 +73,34 @@ public sealed class RetainedRelativeAlphaTests
         Assert.AreEqual(expected, CenterPixel(surface), "the retained frame and the frame drawn straight from the visuals differ");
     }
 
+    [TestMethod]
+    [DataRow(-0.5, 0.0)]
+    [DataRow(1.5, 1.0)]
+    [DataRow(double.NaN, 1.0)]
+    public void ChildAlphaOutsideItsRange_DrawsAsTheNearestValidAlpha(double alpha, double validAlpha)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("GDI backend is Windows-only.");
+        }
+
+        using var factory = new GdiGraphicsFactory();
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
+
+        Assert.AreEqual(DrawFill(factory, validAlpha), DrawFill(factory, alpha));
+    }
+
+    private static (Color Retained, Color Reference) DrawFill(GdiGraphicsFactory factory, double alpha)
+    {
+        var window = HeadlessWindow.Create(WIDTH, HEIGHT);
+        window.Content = new FadingHost(new DimmedFill()) { Alpha = alpha };
+        using var surface = Surface(factory);
+        RenderFrames(window, surface);
+        using var reference = Surface(factory);
+        window.RenderReferenceFrameToSurface(reference);
+        return (CenterPixel(surface), CenterPixel(reference));
+    }
+
     private static void RenderFrames(Window window, IRenderSurface surface)
     {
         for (int index = 0; index < 2; index++)
@@ -142,7 +170,7 @@ public sealed class RetainedRelativeAlphaTests
             }
         }
 
-        internal override double ChildAlpha => _alpha;
+        protected override double ChildAlpha => _alpha;
 
         protected override Size MeasureContent(Size availableSize)
         {
