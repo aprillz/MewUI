@@ -65,6 +65,8 @@ public sealed class ItemTextWidthCostTests
             var list = new ListBox
             {
                 ItemsSource = ItemsView.Create(items),
+                // Rows as high as their content take the width of the viewport, so the list goes by the item texts.
+                ItemsLayout = new RowsLayout(),
                 HorizontalAlignment = HorizontalAlignment.Left,
                 Height = 100,
             };

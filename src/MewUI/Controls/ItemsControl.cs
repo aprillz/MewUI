@@ -22,7 +22,7 @@ public partial class ItemsControl : ScrollableItemsBase, IOwnerStyleSource
 
     private protected IItemsPresenter _presenter;
     private readonly IDataTemplate _defaultItemTemplate;
-    private protected readonly ItemTextWidths _itemTextWidths = new();
+    private readonly ItemTextWidths _itemTextWidths = new();
     private ItemsArea? _itemsArea;
     private Border? _itemsHost;
     private IDisposable? _itemsHostCorner;
@@ -263,6 +263,9 @@ public partial class ItemsControl : ScrollableItemsBase, IOwnerStyleSource
     private Size MeasureItemsArea(Size availableSize, double borderInset)
     {
         _presenter.ItemBindingGeneration = ItemBindingGeneration;
+
+        // Measuring can realize items, and a radius that changes after that would prepare them a second time.
+        UpdateItemCornerRadius();
         if (_presenter is PanelItemsPresenter)
         {
             // A panel decides its own size, so the text of the items says nothing about it.
@@ -277,93 +280,15 @@ public partial class ItemsControl : ScrollableItemsBase, IOwnerStyleSource
     /// <summary>Measures the control from the natural width of its items and the height the presenter prefers.</summary>
     private protected virtual Size MeasureItems(Size availableSize, double borderInset)
     {
-        var dpi = GetDpi();
-
         double widthLimit = double.IsPositiveInfinity(availableSize.Width)
             ? double.PositiveInfinity
             : Math.Max(0, availableSize.Width - Padding.HorizontalThickness - borderInset * 2);
 
-        double maxWidth;
-        int count = ItemsSource.Count;
-
         // Some presenters (Variable, Stack, Wrap) fill available width by their own contract.
         // Alignment must not leak into Measure: desired width is the natural item width, stretch
         // is applied by the arrange pass (issue #199).
-        bool useFullWidth = !double.IsPositiveInfinity(widthLimit) && _presenter.FillsAvailableWidth;
-
-        if (useFullWidth)
-        {
-            maxWidth = widthLimit;
-        }
-        else
-        {
-            var style = GetTextRunStyle();
-            _itemTextWidths.Begin(GetGraphicsFactory(), dpi, in style, LetterSpacing, count);
-            maxWidth = 0;
-
-            if (count > 0 && widthLimit > 0)
-            {
-                double itemPadW = MeasuredItemPadding.HorizontalThickness;
-
-                if (count > 4096)
-                {
-                    double itemHeightEstimate = RowHeight;
-                    double viewportEstimate = double.IsPositiveInfinity(availableSize.Height)
-                        ? _presenter.PreferredViewportHeight
-                        : Math.Max(0, availableSize.Height - Padding.VerticalThickness - borderInset * 2);
-
-                    int visibleEstimate = itemHeightEstimate <= 0 ? count : (int)Math.Ceiling(viewportEstimate / itemHeightEstimate) + 1;
-                    int sampleCount = Math.Clamp(visibleEstimate, 32, 256);
-                    sampleCount = Math.Min(sampleCount, count);
-                    for (int i = 0; i < sampleCount; i++)
-                    {
-                        var text = ItemsSource.GetText(i);
-                        if (string.IsNullOrEmpty(text))
-                        {
-                            continue;
-                        }
-
-                        maxWidth = Math.Max(maxWidth, _itemTextWidths.Measure(text) + itemPadW);
-                        if (maxWidth >= widthLimit)
-                        {
-                            // Stop measuring, but keep the uncapped width: the scroll extent must
-                            // stay natural (desired is clamped separately).
-                            break;
-                        }
-                    }
-                }
-                else
-                {
-                    for (int i = 0; i < count; i++)
-                    {
-                        var text = ItemsSource.GetText(i);
-                        if (string.IsNullOrEmpty(text))
-                        {
-                            continue;
-                        }
-
-                        maxWidth = Math.Max(maxWidth, _itemTextWidths.Measure(text) + itemPadW);
-                        if (maxWidth >= widthLimit)
-                        {
-                            // Stop measuring, but keep the uncapped width: the scroll extent must
-                            // stay natural (desired is clamped separately).
-                            break;
-                        }
-                    }
-                }
-            }
-
-        }
-
-        double itemHeight = RowHeight;
-        _presenter.ItemHeightHint = itemHeight;
-        _presenter.ExtentWidth = maxWidth;
-
-        // Let ScrollViewer update bar visibility/metrics for the current slot.
-        var childAvailable = new Size(
-            double.IsPositiveInfinity(availableSize.Width) ? double.PositiveInfinity : Math.Max(0, availableSize.Width - borderInset * 2),
-            double.IsPositiveInfinity(availableSize.Height) ? double.PositiveInfinity : Math.Max(0, availableSize.Height - borderInset * 2));
-        ScrollHost.Measure(childAvailable);
+        double? givenWidth = !double.IsPositiveInfinity(widthLimit) && _presenter.FillsAvailableWidth ? widthLimit : null;
+        double width = MeasureScrollHost(availableSize, borderInset, widthLimit, givenWidth);
 
         double heightLimit = double.IsPositiveInfinity(availableSize.Height)
             ? double.PositiveInfinity
@@ -375,8 +300,94 @@ public partial class ItemsControl : ScrollableItemsBase, IOwnerStyleSource
         double desiredHeight = Math.Min(_presenter.PreferredViewportHeight, heightLimit);
 
         return new Size(
-            Math.Max(0, Math.Min(maxWidth, widthLimit) + Padding.HorizontalThickness + borderInset * 2),
+            Math.Max(0, Math.Min(width, widthLimit) + Padding.HorizontalThickness + borderInset * 2),
             Math.Max(0, desiredHeight + Padding.VerticalThickness + borderInset * 2));
+    }
+
+    /// <summary>
+    /// Measures the scroll viewer and returns the natural width of the items, which can be more than
+    /// <paramref name="widthLimit"/> so that wide items can scroll. A <paramref name="givenWidth"/> stands for it.
+    /// </summary>
+    private protected double MeasureScrollHost(Size availableSize, double borderInset, double widthLimit, double? givenWidth = null)
+    {
+        _presenter.ItemHeightHint = RowHeight;
+
+        var rows = _presenter as FixedHeightItemsPresenter;
+        if (rows != null)
+        {
+            rows.SizesToRows = true;
+            var inputs = new RowWidthInputs(GetTextRunStyle(), LetterSpacing, ItemPadding, Theme);
+            if (_rowWidthInputs != inputs)
+            {
+                _rowWidthInputs = inputs;
+                rows.ResetRowsWidth();
+            }
+        }
+        else
+        {
+            // These give a row the width of the viewport, so a row cannot tell how wide its item would like to be.
+            _presenter.ExtentWidth = givenWidth ?? MeasureItemTexts(availableSize, borderInset, widthLimit);
+        }
+
+        // Let ScrollViewer update bar visibility/metrics for the current slot.
+        ScrollHost.Measure(new Size(
+            double.IsPositiveInfinity(availableSize.Width) ? double.PositiveInfinity : Math.Max(0, availableSize.Width - borderInset * 2),
+            double.IsPositiveInfinity(availableSize.Height) ? double.PositiveInfinity : Math.Max(0, availableSize.Height - borderInset * 2)));
+
+        return rows != null ? rows.Extent.Width : _presenter.ExtentWidth;
+    }
+
+    // What makes every row narrower or wider at once. The rows are recycled, so those out of view are not seen to change.
+    private readonly record struct RowWidthInputs(TextRunStyle Style, double LetterSpacing, Thickness? ItemPadding, Theme? Theme);
+
+    private RowWidthInputs _rowWidthInputs;
+
+    private double MeasureItemTexts(Size availableSize, double borderInset, double widthLimit)
+    {
+        int count = ItemsSource.Count;
+        if (count == 0 || widthLimit <= 0)
+        {
+            return 0;
+        }
+
+        int measuredCount = count;
+        if (count > 4096)
+        {
+            double itemHeight = RowHeight;
+            double viewport = double.IsPositiveInfinity(availableSize.Height)
+                ? itemHeight * 12
+                : Math.Max(0, availableSize.Height - Padding.VerticalThickness - borderInset * 2);
+            int visible = itemHeight <= 0 ? count : (int)Math.Ceiling(viewport / itemHeight) + 1;
+            measuredCount = Math.Clamp(visible, 32, 256);
+        }
+
+        var style = GetTextRunStyle();
+        _itemTextWidths.Begin(GetGraphicsFactory(), GetDpi(), in style, LetterSpacing, count);
+        double padding = MeasuredItemPadding.HorizontalThickness;
+        double widest = 0;
+
+        // Measuring stops at the limit, but the width stays uncapped: the scroll extent must stay natural (desired is
+        // clamped separately).
+        for (int i = 0; i < measuredCount && widest < widthLimit; i++)
+        {
+            Include(i);
+        }
+
+        if (this is SelectingItemsControl { SelectedIndex: int selected } && selected >= measuredCount && selected < count && widest < widthLimit)
+        {
+            Include(selected);
+        }
+
+        return widest;
+
+        void Include(int index)
+        {
+            string? text = ItemsSource.GetText(index);
+            if (!string.IsNullOrEmpty(text))
+            {
+                widest = Math.Max(widest, _itemTextWidths.Measure(text) + padding);
+            }
+        }
     }
 
     protected override void ArrangeContent(Rect bounds)

@@ -1,6 +1,4 @@
 using Aprillz.MewUI.Input;
-using Aprillz.MewUI.Rendering;
-using Aprillz.MewUI.Text;
 
 namespace Aprillz.MewUI.Controls;
 
@@ -107,96 +105,20 @@ public partial class ListBox : SelectingItemsControl, IVirtualizedTabNavigationH
 
     private protected override Size MeasureItems(Size availableSize, double borderInset)
     {
-        var dpi = GetDpi();
         double widthLimit = double.IsPositiveInfinity(availableSize.Width)
             ? double.PositiveInfinity
             : Math.Max(0, availableSize.Width - Padding.HorizontalThickness - borderInset * 2);
 
-        double maxWidth;
-        int count = ItemsSource.Count;
-
         // Desired width is the natural item width regardless of alignment: stretch is an arrange
         // concern, and echoing the constraint made fit-content sizing impossible.
-        {
-            var style = GetTextRunStyle();
-            _itemTextWidths.Begin(GetGraphicsFactory(), dpi, in style, LetterSpacing, count);
-
-            maxWidth = 0;
-            if (count > 4096)
-            {
-                double itemHeightEstimate = RowHeight;
-                double viewportEstimate = double.IsPositiveInfinity(availableSize.Height)
-                    ? Math.Min(count * itemHeightEstimate, itemHeightEstimate * 12)
-                    : Math.Max(0, availableSize.Height - Padding.VerticalThickness - borderInset * 2);
-
-                int visibleEstimate = itemHeightEstimate <= 0 ? count : (int)Math.Ceiling(viewportEstimate / itemHeightEstimate) + 1;
-                int sampleCount = Math.Clamp(visibleEstimate, 32, 256);
-                sampleCount = Math.Min(sampleCount, count);
-                double itemPadW = MeasuredItemPadding.HorizontalThickness;
-
-                for (int i = 0; i < sampleCount; i++)
-                {
-                    var item = ItemsSource.GetText(i);
-                    if (string.IsNullOrEmpty(item))
-                    {
-                        continue;
-                    }
-
-                    maxWidth = Math.Max(maxWidth, _itemTextWidths.Measure(item) + itemPadW);
-                    if (maxWidth >= widthLimit)
-                    {
-                        // Stop measuring, but keep the uncapped width: the scroll extent must stay
-                        // natural (desired is clamped separately) so wide items can h-scroll.
-                        break;
-                    }
-                }
-
-                if (SelectedIndex >= sampleCount && SelectedIndex < count && maxWidth < widthLimit)
-                {
-                    var item = ItemsSource.GetText(SelectedIndex);
-                    if (!string.IsNullOrEmpty(item))
-                    {
-                        maxWidth = Math.Max(maxWidth, _itemTextWidths.Measure(item) + itemPadW);
-                    }
-                }
-            }
-            else
-            {
-                double itemPadW = MeasuredItemPadding.HorizontalThickness;
-                for (int i = 0; i < count; i++)
-                {
-                    var item = ItemsSource.GetText(i);
-                    if (string.IsNullOrEmpty(item))
-                    {
-                        continue;
-                    }
-
-                    maxWidth = Math.Max(maxWidth, _itemTextWidths.Measure(item) + itemPadW);
-                    if (maxWidth >= widthLimit)
-                    {
-                        // Stop measuring, but keep the uncapped width: the scroll extent must stay
-                        // natural (desired is clamped separately) so wide items can h-scroll.
-                        break;
-                    }
-                }
-            }
-        }
-
-        double itemHeight = RowHeight;
-
-        _presenter.ItemHeightHint = itemHeight;
-        _presenter.ExtentWidth = maxWidth;
-
-        ScrollHost.Measure(new Size(
-            double.IsPositiveInfinity(availableSize.Width) ? double.PositiveInfinity : Math.Max(0, availableSize.Width - borderInset * 2),
-            double.IsPositiveInfinity(availableSize.Height) ? double.PositiveInfinity : Math.Max(0, availableSize.Height - borderInset * 2)));
+        double width = MeasureScrollHost(availableSize, borderInset, widthLimit);
 
         double height = _presenter.PreferredViewportHeight;
         if (height <= 0)
-            height = count * itemHeight;
+            height = ItemsSource.Count * RowHeight;
 
         return new Size(
-            Math.Max(0, Math.Min(maxWidth, widthLimit) + Padding.HorizontalThickness + borderInset * 2),
+            Math.Max(0, Math.Min(width, widthLimit) + Padding.HorizontalThickness + borderInset * 2),
             Math.Max(0, height + Padding.VerticalThickness + borderInset * 2));
     }
 

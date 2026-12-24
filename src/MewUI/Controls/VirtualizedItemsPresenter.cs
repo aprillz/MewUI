@@ -20,6 +20,8 @@ internal sealed class VirtualizedItemsPresenter
     private readonly Stack<FrameworkElement> _pool = new();
     private readonly Dictionary<int, FrameworkElement> _recycledByIndex = new();
     private HashSet<int>? _pendingRebind;
+    private readonly HashSet<FrameworkElement> _widthMeasured = new();
+    private double _widthConstraint = double.NaN;
     private UIElement? _deferredFocusedElement;
     private UIElement? _deferredFocusOwner;
     private int? _deferredFocusedIndex;
@@ -224,26 +226,7 @@ internal sealed class VirtualizedItemsPresenter
             return;
         }
 
-        var realizedKeys = GetSortedKeys();
-        for (int i = 0; i < realizedKeys.Length; i++)
-        {
-            int key = realizedKeys[i];
-            if (key < first || key >= lastExclusive)
-            {
-                if (!IsFocusedSubtree(key))
-                {
-                    Recycle(key);
-                }
-                else
-                {
-                    // Don't rebind focus-pinned items immediately - it can reset
-                    // user-interaction state (e.g. ToggleSwitch.IsChecked).
-                    // Defer rebind + style snap until the item re-enters the visible range.
-                    (_pendingRebind ??= new()).Add(key);
-                    _realized[key].IsHeldOutOfView = true;
-                }
-            }
-        }
+        RecycleOutside(first, lastExclusive);
 
         double dpiScale = _owner.GetDpiScaleCached();
         int baseYPx = LayoutRounding.RoundToPixelInt(yStart, dpiScale);
@@ -268,6 +251,73 @@ internal sealed class VirtualizedItemsPresenter
         ReleaseResetHeld();
         FlushRecycledByIndexToPool();
     }
+
+    /// <summary>Recycles the realized containers outside a range, except one that holds the focus.</summary>
+    public void RecycleOutside(int first, int lastExclusive)
+    {
+        var realizedKeys = GetSortedKeys();
+        for (int i = 0; i < realizedKeys.Length; i++)
+        {
+            int key = realizedKeys[i];
+            if (key < first || key >= lastExclusive)
+            {
+                if (!IsFocusedSubtree(key))
+                {
+                    Recycle(key);
+                }
+                else
+                {
+                    // Don't rebind focus-pinned items immediately - it can reset
+                    // user-interaction state (e.g. ToggleSwitch.IsChecked).
+                    // Defer rebind + style snap until the item re-enters the visible range.
+                    (_pendingRebind ??= new()).Add(key);
+                    _realized[key].IsHeldOutOfView = true;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Measures the realized containers whose width is not known yet or may have changed, and returns the widest of
+    /// those; 0 when there was none to measure.
+    /// </summary>
+    public double MeasureNewWidths(int itemCount, double widthConstraint, double itemHeight, uint itemBindingGeneration)
+    {
+        if (!_widthConstraint.Equals(widthConstraint))
+        {
+            _widthConstraint = widthConstraint;
+            _widthMeasured.Clear();
+        }
+
+        double widest = 0;
+        var keys = GetSortedKeys();
+        for (int i = 0; i < keys.Length; i++)
+        {
+            int index = keys[i];
+            if (index >= itemCount || _realized[index].IsHeldOutOfView)
+            {
+                continue;
+            }
+
+            var element = GetOrCreate(index, itemBindingGeneration);
+            if (!_widthMeasured.Add(element) && !element.IsMeasureDirty)
+            {
+                continue;
+            }
+
+            element.Measure(new Size(widthConstraint, itemHeight));
+            double width = element.DesiredSize.Width;
+            if (double.IsFinite(width))
+            {
+                widest = Math.Max(widest, width);
+            }
+        }
+
+        return widest;
+    }
+
+    /// <summary>Makes the next <see cref="MeasureNewWidths"/> measure every realized container again.</summary>
+    public void ForgetWidths() => _widthMeasured.Clear();
 
     internal FrameworkElement GetOrCreate(int index, uint itemBindingGeneration)
     {
@@ -370,6 +420,7 @@ internal sealed class VirtualizedItemsPresenter
 
         _unbind?.Invoke(element);
         _itemBindingGenerations.Remove(element);
+        _widthMeasured.Remove(element);
         _resetHeld.Forget(element);
         element.IsHeldOutOfView = false;
         element.Parent = null;

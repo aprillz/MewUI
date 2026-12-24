@@ -49,6 +49,10 @@ public sealed class RetainedOverhangingMoveTests
         var scroll = (ScrollViewer?)VisualTree.Find(list, static element => element is ScrollViewer);
         Assert.IsNotNull(scroll, "the list has no scroll viewer");
 
+        // The list is as wide as the rows it has shown, so the long row comes into view before scrolling sideways.
+        scroll.SetScrollOffsets(0, 60);
+        Frames(window, surface, 2);
+
         // From the second step on, the long row overhangs the viewport on both sides.
         for (int step = 1; step <= 4; step++)
         {
