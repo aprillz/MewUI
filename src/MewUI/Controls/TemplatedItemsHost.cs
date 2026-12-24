@@ -101,6 +101,25 @@ internal sealed class TemplatedItemsHost : IDisposable
             Layout.ItemBindingGeneration);
     }
 
+    /// <summary>Realizes the items of a range that are not realized yet, without placing them.</summary>
+    public void Realize(int first, int lastExclusive, uint itemBindingGeneration)
+    {
+        for (int index = first; index < lastExclusive; index++)
+        {
+            _presenter.GetOrCreate(index, itemBindingGeneration);
+        }
+    }
+
+    /// <inheritdoc cref="VirtualizedItemsPresenter.RecycleOutside"/>
+    public void RecycleOutside(int first, int lastExclusive) => _presenter.RecycleOutside(first, lastExclusive);
+
+    /// <inheritdoc cref="VirtualizedItemsPresenter.MeasureNewWidths"/>
+    public double MeasureNewWidths(int itemCount, double widthConstraint, double itemHeight, uint itemBindingGeneration)
+        => _presenter.MeasureNewWidths(itemCount, widthConstraint, itemHeight, itemBindingGeneration);
+
+    /// <inheritdoc cref="VirtualizedItemsPresenter.ForgetWidths"/>
+    public void ForgetWidths() => _presenter.ForgetWidths();
+
     private FrameworkElement CreateItemContainer() => _contexts.Build(_itemTemplate);
 
     private void BindItemContainer(FrameworkElement element, int index)

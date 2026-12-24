@@ -12,6 +12,12 @@ internal sealed class FixedHeightItemsPresenter : Control, IItemsPresenter
     private Point _offset;
     private Size _extent;
     private double _extentWidth = double.NaN;
+
+    // The widest row realized since the last reset. It only grows, so the list does not change width back and forth
+    // as rows come and go.
+    private double _rowsWidth;
+    private double _rowWidthConstraint = double.PositiveInfinity;
+    private bool _realizesRowsInMeasure = true;
     private double _itemRadius;
     private int _pendingScrollIntoViewIndex = -1;
     private ItemsAnchor _anchor;
@@ -41,6 +47,7 @@ internal sealed class FixedHeightItemsPresenter : Control, IItemsPresenter
             _itemsSource = value;
             _itemsSource.Changed += OnItemsChanged;
 
+            ResetRowsWidth();
             InvalidateMeasure();
             InvalidateVisual();
         }
@@ -55,6 +62,7 @@ internal sealed class FixedHeightItemsPresenter : Control, IItemsPresenter
         {
             ArgumentNullException.ThrowIfNull(value);
             _itemsHost.ItemTemplate = value;
+            ResetRowsWidth();
             InvalidateMeasure();
             InvalidateVisual();
         }
@@ -109,7 +117,46 @@ internal sealed class FixedHeightItemsPresenter : Control, IItemsPresenter
         set => ItemHeight = value;
     }
 
-    public bool UseHorizontalExtentForLayout { get; set; }
+    public bool UseHorizontalExtentForLayout
+    {
+        get;
+        set
+        {
+            if (Set(ref field, value))
+            {
+                ResetRowsWidth();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether the extent is as wide as the widest row realized so far, in place of <see cref="ExtentWidth"/>.
+    /// </summary>
+    public bool SizesToRows
+    {
+        get;
+        set
+        {
+            if (Set(ref field, value))
+            {
+                ResetRowsWidth();
+            }
+        }
+    }
+
+    /// <summary>Forgets how wide the rows seen so far were; the next measure works it out from the rows in view.</summary>
+    public void ResetRowsWidth()
+    {
+        if (!SizesToRows)
+        {
+            return;
+        }
+
+        _rowsWidth = 0;
+        _realizesRowsInMeasure = true;
+        _itemsHost.ForgetWidths();
+        InvalidateMeasure();
+    }
 
     public ItemsAnchor Anchor
     {
@@ -252,10 +299,55 @@ internal sealed class FixedHeightItemsPresenter : Control, IItemsPresenter
     {
         // We are scroll-driven; desired size is the viewport slot.
         // Extent is reported via IScrollContent.Extent.
+        if (SizesToRows)
+        {
+            MeasureRowsWidth(availableSize);
+        }
+
         RecomputeExtent();
         return new Size(
             Math.Max(0, availableSize.Width),
             Math.Max(0, availableSize.Height));
+    }
+
+    private void MeasureRowsWidth(Size availableSize)
+    {
+        int count = ItemsSource.Count;
+        double itemHeight = GetPixelAlignedItemHeight();
+        if (count == 0 || itemHeight <= 0)
+        {
+            return;
+        }
+
+        // Rows that can scroll sideways take the width they ask for; the others get the width there is.
+        _rowWidthConstraint = UseHorizontalExtentForLayout ? double.PositiveInfinity : Math.Max(0, availableSize.Width);
+        if (_realizesRowsInMeasure)
+        {
+            // Only what the list asks to show: arrange realizes the rest of a taller viewport, and one that is wider
+            // widens the extent then.
+            _realizesRowsInMeasure = false;
+            double height = Math.Max(itemHeight, Math.Min(availableSize.Height, PreferredViewportHeight));
+            double offset = Math.Clamp(_offset.Y, 0, Math.Max(0, count * itemHeight - height));
+            ItemsViewportMath.ComputeVisibleRange(count, itemHeight, height, 0, offset, out int first, out int lastExclusive, out _, out _);
+            _itemsHost.Realize(first, lastExclusive, ItemBindingGeneration);
+        }
+
+        _rowsWidth = Math.Max(_rowsWidth, _itemsHost.MeasureNewWidths(count, _rowWidthConstraint, itemHeight, ItemBindingGeneration));
+    }
+
+    /// <summary>Realizes the rows about to be placed and widens the extent when one of them is wider than any before.</summary>
+    private void WidenToRows(int first, int lastExclusive, double itemHeight)
+    {
+        // Rows that left the view go first, so their containers serve the rows that came into it.
+        _itemsHost.RecycleOutside(first, lastExclusive);
+        _itemsHost.Realize(first, lastExclusive, ItemBindingGeneration);
+        double width = _itemsHost.MeasureNewWidths(ItemsSource.Count, _rowWidthConstraint, itemHeight, ItemBindingGeneration);
+        if (width > _rowsWidth)
+        {
+            _rowsWidth = width;
+            RecomputeExtent();
+            InvalidateMeasure();
+        }
     }
 
     protected override void ArrangeContent(Rect bounds)
@@ -322,6 +414,11 @@ internal sealed class FixedHeightItemsPresenter : Control, IItemsPresenter
             out int lastExclusive,
             out double yStart,
             out _);
+
+        if (SizesToRows && lastExclusive > first)
+        {
+            WidenToRows(first, lastExclusive, alignedItemHeight);
+        }
 
         double layoutWidth = UseHorizontalExtentForLayout
             ? Math.Max(contentBounds.Width, Extent.Width)
@@ -390,7 +487,7 @@ internal sealed class FixedHeightItemsPresenter : Control, IItemsPresenter
         double itemHeight = GetPixelAlignedItemHeight();
         double height = ItemsSource.Count == 0 || itemHeight <= 0 ? 0 : ItemsSource.Count * itemHeight;
 
-        double width = double.IsNaN(_extentWidth) ? _viewport.Width : _extentWidth;
+        double width = SizesToRows ? _rowsWidth : double.IsNaN(_extentWidth) ? _viewport.Width : _extentWidth;
         _extent = new Size(Math.Max(0, width), Math.Max(0, height));
 
         // Following the end is expressed as "bring the last item into view" so it reuses the request
@@ -438,8 +535,18 @@ internal sealed class FixedHeightItemsPresenter : Control, IItemsPresenter
         return Math.Max(0, _viewport.Height - _extent.Height);
     }
 
-    private void OnItemsChanged(ItemsChange _)
+    private void OnItemsChanged(ItemsChange change)
     {
+        if (change.Kind is ItemsChangeKind.Add or ItemsChangeKind.Move)
+        {
+            // Every row seen so far is still there, so the list does not get narrower.
+            _realizesRowsInMeasure = true;
+        }
+        else
+        {
+            ResetRowsWidth();
+        }
+
         RecomputeExtent();
         InvalidateMeasure();
         InvalidateVisual();
@@ -509,6 +616,12 @@ internal sealed class FixedHeightItemsPresenter : Control, IItemsPresenter
         _pendingScrollIntoViewIndex = index;
         _followEndRequest = false;
         InvalidateArrange();
+    }
+
+    protected override void OnDpiChanged(uint oldDpi, uint newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        ResetRowsWidth();
     }
 
     protected override void OnDispose()
