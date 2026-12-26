@@ -12,6 +12,8 @@ internal static class PreviewInputMapper
     {
         1 => MouseButton.Middle,
         2 => MouseButton.Right,
+        3 => MouseButton.XButton1,
+        4 => MouseButton.XButton2,
         _ => MouseButton.Left,
     };
 
