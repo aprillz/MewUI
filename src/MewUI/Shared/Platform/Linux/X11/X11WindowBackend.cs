@@ -2164,7 +2164,7 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
                 !args.Modifiers.HasFlag(ModifierKeys.Control) &&
                 !args.Modifiers.HasFlag(ModifierKeys.Alt))
             {
-                string? committed = XimInputMethod.LookupStringWithoutIc(ref e);
+                string? committed = X11KeyTranslation.TypedText(e);
                 if (committed != null)
                 {
                     DeliverCommittedText(committed);

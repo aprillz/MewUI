@@ -1,3 +1,5 @@
+using System.Text;
+
 using Aprillz.MewUI.Native;
 
 using NativeX11 = Aprillz.MewUI.Native.X11;
@@ -22,6 +24,28 @@ internal static class X11KeyTranslation
         byte* text = stackalloc byte[8];
         NativeX11.XLookupString(ref keyEvent, text, 8, out nint keysym, null);
         return keysym.ToInt64();
+    }
+
+    /// <summary>The text a press types on its own, without an input method, or null when it types nothing.</summary>
+    public static unsafe string? TypedText(XKeyEvent keyEvent)
+    {
+        const int CAPACITY = 32;
+        byte* text = stackalloc byte[CAPACITY];
+        int count = NativeX11.XLookupString(ref keyEvent, text, CAPACITY, out nint keysym, null);
+        return TypedText(new ReadOnlySpan<byte>(text, Math.Clamp(count, 0, CAPACITY)), keysym.ToInt64(), keyEvent.state);
+    }
+
+    /// <summary>The text for what XLookupString answered: its bytes, the keysym and the modifier state of the press.</summary>
+    internal static string? TypedText(ReadOnlySpan<byte> lookup, long keysym, uint state)
+    {
+        // XLookupString answers in the encoding of the locale, Latin-1 or nothing outside UTF-8, so only ASCII is read from it.
+        if (!lookup.IsEmpty && Ascii.IsValid(lookup))
+        {
+            return Encoding.ASCII.GetString(lookup);
+        }
+
+        bool isCommand = (state & (CONTROL_MASK | MOD1_MASK | MOD4_MASK)) != 0;
+        return isCommand || KeysymText.IsDeadKeysym(keysym) ? null : KeysymText.ToText(keysym);
     }
 
     /// <summary>
