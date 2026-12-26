@@ -263,6 +263,8 @@ internal sealed unsafe class Direct2DImageFilterExecutor : IImageFilterExecutor
                 System.Diagnostics.Debug.WriteLine($"[D2DBlur] CreateEffect failed: 0x{hr:X8}");
             return false;
         }
+
+        bool drawn = true;
         try
         {
             ConfigureBlur(effect, sigma, extendsEdges);
@@ -328,10 +330,8 @@ internal sealed unsafe class Direct2DImageFilterExecutor : IImageFilterExecutor
                         int endHr = D2D1VTable.EndDraw((ID2D1RenderTarget*)dc);
                         if (endHr < 0)
                         {
-                            _ = _factory.NotifyGpuDeviceLost(endHr);
-                            // Release prevTarget if we acquired it but are bailing.
-                            if (prevTarget != 0) ComHelpers.Release(prevTarget);
-                            return false;
+                            _ = _factory.NotifyGpuDeviceLost(endHr, dstGpu.DeviceGeneration);
+                            drawn = false;
                         }
                     }
 
@@ -356,7 +356,7 @@ internal sealed unsafe class Direct2DImageFilterExecutor : IImageFilterExecutor
         {
             ComHelpers.Release(effect);
         }
-        return true;
+        return drawn;
     }
 
     private bool RunDibRoundtripBlur(Direct2DPixelRenderSurface srcDib, Direct2DPixelRenderSurface dstDib, float sigma, bool extendsEdges)
@@ -676,8 +676,10 @@ internal sealed unsafe class Direct2DImageFilterExecutor : IImageFilterExecutor
             D2D1VTable.Clear((ID2D1RenderTarget*)dc, new D2D1_COLOR_F(0, 0, 0, 0));
             for (int i = 0; i < inputs.Count; i++)
             {
-                if (inputs[i].UnderlyingSurface is not Direct2DGpuPixelRenderSurface srcGpu || !srcGpu.IsDeviceCurrent) { ok = false; break; }
-                D2D1VTable.DrawImage((ID2D1DeviceContext*)dc, srcGpu.Bitmap,
+                // Read once: another thread can lose the device between a check and the draw.
+                nint source = inputs[i].UnderlyingSurface is Direct2DGpuPixelRenderSurface srcGpu ? srcGpu.Bitmap : 0;
+                if (source == 0) { ok = false; break; }
+                D2D1VTable.DrawImage((ID2D1DeviceContext*)dc, source,
                     D2D1_INTERPOLATION_MODE.LINEAR, D2D1_COMPOSITE_MODE.SOURCE_OVER);
             }
             if (issuedBeginDraw)
@@ -685,7 +687,7 @@ internal sealed unsafe class Direct2DImageFilterExecutor : IImageFilterExecutor
                 int endHr = D2D1VTable.EndDraw((ID2D1RenderTarget*)dc);
                 if (endHr < 0)
                 {
-                    _ = _factory.NotifyGpuDeviceLost(endHr);
+                    _ = _factory.NotifyGpuDeviceLost(endHr, dstGpu.DeviceGeneration);
                     ok = false;
                 }
             }
@@ -781,7 +783,7 @@ internal sealed unsafe class Direct2DImageFilterExecutor : IImageFilterExecutor
                     int endHr = D2D1VTable.EndDraw((ID2D1RenderTarget*)dc);
                     if (endHr < 0)
                     {
-                        _ = _factory.NotifyGpuDeviceLost(endHr);
+                        _ = _factory.NotifyGpuDeviceLost(endHr, dstGpu.DeviceGeneration);
                         ok = false;
                     }
                 }

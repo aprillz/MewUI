@@ -228,6 +228,11 @@ public partial class Window
             RenderFrameCore(frameSurface, clientSize);
         }
 
+        if (IsFrameLost())
+        {
+            return true;
+        }
+
         var view = GraphicsFactory.CreateImageView(frameSurface);
         try
         {
@@ -350,11 +355,12 @@ public partial class Window
         _sceneCapture ??= new SceneCapture();
         _renderDirty ??= new RenderDirtyRegistry();
 
-        // Recorded resources belong to the device they were taken from.
-        _renderScene.SetDeviceGeneration(DeviceGeneration);
-
         // The dirty region of the frame being drawn now, not of every frame since the scene was built.
         _renderScene.ResetDirtyRegion();
+
+        // Recorded resources belong to the device they were taken from. A new device asks for a whole frame, so
+        // this comes after the reset.
+        _renderScene.SetDeviceGeneration(DeviceGeneration);
 
         var recorder = _sceneRecorder;
         if (recorder == null || !ReferenceEquals(recorder.Inner, context))
@@ -683,6 +689,11 @@ public partial class Window
             _mayDrawRootsOverTheFrame = false;
         }
 
+        if (IsFrameLost())
+        {
+            return true;
+        }
+
         // A frame drawn without the scene drew every root into the surface itself.
         if (_frameDrewEveryRoot)
         {
@@ -717,8 +728,8 @@ public partial class Window
             LastRetainedDirtyRect is Rect &&
             _frameDirtyRects.Count > 0;
 
+        // Cleared before the copy, so that a device lost during it sets it again.
         _presentedFrameLost = false;
-        _presents++;
 
         var view = GraphicsFactory.CreateImageView(frameSurface);
         try
@@ -783,8 +794,73 @@ public partial class Window
             view.Dispose();
         }
 
+        if (!IsFrameLost())
+        {
+            _presents++;
+        }
 
         return true;
+    }
+
+    // How often the device was lost. Told apart from the other reasons for a new device generation, since
+    // only a loss takes the frame being drawn with it. Any thread may report one.
+    private int _deviceLosses;
+    private int _deviceLossesAtFrameStart;
+
+    // Frames in a row given up because they failed or their device was lost while they were drawn.
+    private int _lostFrames;
+    private IDisposable? _lostFrameRetry;
+
+    private const int IMMEDIATE_LOST_FRAME_RETRIES = 3;
+    private static readonly TimeSpan _lostFrameRetryInterval = TimeSpan.FromSeconds(1);
+
+    /// <summary>Starts watching for the loss of the frame about to be drawn.</summary>
+    private void WatchForFrameLoss()
+    {
+        _deviceLossesAtFrameStart = Volatile.Read(ref _deviceLosses);
+        ClearFailure(_renderContext);
+        ClearFailure(_presentSurfaceContext);
+
+        static void ClearFailure(IGraphicsContext? context)
+        {
+            if (context is IFrameFailureContext failing)
+            {
+                failing.HasFrameFailed = false;
+            }
+        }
+    }
+
+    /// <summary>True when the frame being drawn failed, or its device was lost since it began, so nothing of it can be shown.</summary>
+    private bool IsFrameLost()
+        => Volatile.Read(ref _deviceLosses) != _deviceLossesAtFrameStart ||
+           _renderContext is IFrameFailureContext { HasFrameFailed: true } ||
+           _presentSurfaceContext is IFrameFailureContext { HasFrameFailed: true } ||
+           _retainedFrameSurface is IPersistentFrameSurface { IsContentLost: true };
+
+    /// <summary>Gives up the frame being drawn after it was lost, and asks for a whole new one.</summary>
+    private void DiscardLostFrame()
+    {
+        _frameEventsDue = false;
+        NotePresentedFrameLost();
+        _lostFrames++;
+        if (_lostFrames <= IMMEDIATE_LOST_FRAME_RETRIES || ApplicationDispatcher is not IDispatcherCore dispatcher)
+        {
+            InvalidateVisual();
+            return;
+        }
+
+        // Frames that all fail would otherwise be drawn again as fast as the loop turns.
+        _lostFrameRetry ??= dispatcher.Schedule(_lostFrameRetryInterval, () =>
+        {
+            _lostFrameRetry = null;
+            InvalidateVisual();
+        });
+    }
+
+    private void CancelLostFrameRetry()
+    {
+        _lostFrameRetry?.Dispose();
+        _lostFrameRetry = null;
     }
 
     // Layer roots left out of the kept frame and drawn over it on its way to the screen, in drawing order.
@@ -906,10 +982,17 @@ public partial class Window
         }
     }
 
-    /// <summary>Returns the frame surface matching the target, creating it when it does not match.</summary>
+    // The device generation the frame surface was made in.
+    private int _retainedFrameGeneration;
+
+    /// <summary>Returns the frame surface matching the target and the current device, creating it when it does not match.</summary>
     private IRenderSurface? AcquireRetainedFrameSurface(IRenderTarget target)
     {
+        // Read before the surface is made: a device lost meanwhile then leaves it out of date, not the other way round.
+        int deviceGeneration = DeviceGeneration;
         if (_retainedFrameSurface != null &&
+            _retainedFrameGeneration == deviceGeneration &&
+            _retainedFrameSurface is not IPersistentFrameSurface { IsContentLost: true } &&
             _retainedFrameSurface.PixelWidth == target.PixelWidth &&
             _retainedFrameSurface.PixelHeight == target.PixelHeight &&
             Math.Abs(_retainedFrameSurface.DpiScale - target.DpiScale) < 0.0001)
@@ -937,6 +1020,7 @@ public partial class Window
         }
 
         _retainedFrameSurface = surface;
+        _retainedFrameGeneration = deviceGeneration;
         return surface;
     }
 
@@ -944,9 +1028,10 @@ public partial class Window
     /// Renders a frame into <paramref name="surface"/>, a surface the window presenter keeps for this window
     /// and hands in every frame. The context drawing into it is kept until the presenter hands in another
     /// surface or calls <see cref="ReleasePresentSurfaceContext"/>. The host calls <see cref="RaiseFrameEvents"/>
-    /// once the presenter has put the surface on the screen.
+    /// once the presenter has put the surface on the screen. Returns false when the frame was lost with its
+    /// device and must not be shown; another one is on its way.
     /// </summary>
-    internal void RenderFrameToPresentSurface(IRenderSurface surface)
+    internal bool RenderFrameToPresentSurface(IRenderSurface surface)
     {
         ArgumentNullException.ThrowIfNull(surface);
         if (!ReferenceEquals(surface, _presentSurface))
@@ -955,7 +1040,30 @@ public partial class Window
             _presentSurface = surface;
         }
 
-        DrawFrameToSurface(surface);
+        if (_lostFrameRetry != null)
+        {
+            return false;
+        }
+
+        bool lost;
+        try
+        {
+            lost = !DrawFrameToSurface(surface);
+        }
+        catch (InvalidOperationException) when (IsFrameLost())
+        {
+            // Taking an image of a surface that went with the device throws.
+            lost = true;
+        }
+
+        if (lost)
+        {
+            DiscardLostFrame();
+            return false;
+        }
+
+        _lostFrames = 0;
+        return true;
     }
 
     /// <summary>

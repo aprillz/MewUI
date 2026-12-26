@@ -79,6 +79,16 @@ internal interface IPersistentFrameSurface
 {
     /// <summary>When true the surface keeps the previous frame's pixels at the next BeginFrame.</summary>
     bool PreserveContentsOnBeginFrame { get; set; }
+
+    /// <summary>True once the pixels are gone, with their device or in a pass that failed, after which the surface has to be made again.</summary>
+    bool IsContentLost => false;
+}
+
+/// <summary>A context that can tell that its last frame never reached the target.</summary>
+internal interface IFrameFailureContext
+{
+    /// <summary>Gets or sets whether a frame failed as a whole since this was last cleared, so it has to be drawn again.</summary>
+    bool HasFrameFailed { get; set; }
 }
 
 /// <summary>A factory whose rendering depends on the platform host's display connection.</summary>

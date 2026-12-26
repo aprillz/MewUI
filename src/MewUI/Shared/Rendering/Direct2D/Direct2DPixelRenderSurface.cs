@@ -12,8 +12,6 @@ namespace Aprillz.MewUI.Rendering.Direct2D;
 /// </summary>
 internal sealed unsafe class Direct2DPixelRenderSurface : IPixelBufferSource, ICpuPixelSurface, IDeferredCpuReadableSurface, IRetainableSurface, IDisposable, IWin32HdcSource, IPersistentFrameSurface
 {
-    private static int _generationCounter;
-
     private readonly nint _dibSection;
     private readonly nint _oldBitmap;
     private readonly nint _dibBits;
@@ -28,6 +26,7 @@ internal sealed unsafe class Direct2DPixelRenderSurface : IPixelBufferSource, IC
     // dict unboundedly until D2D / GPU memory OOMed).
     private nint _dcRenderTarget;
     private int _dcRenderTargetGeneration;
+    private int _dcRenderTargetDeviceGeneration;
 
     private byte[]? _lockBuffer;
     private Action? _releaseAction;
@@ -70,6 +69,12 @@ internal sealed unsafe class Direct2DPixelRenderSurface : IPixelBufferSource, IC
     public int PixelHeight { get; }
     public double DpiScale { get; }
     public bool PreserveContentsOnBeginFrame { get; set; }
+
+    bool IPersistentFrameSurface.IsContentLost => HasFailedPass;
+
+    /// <summary>Gets or sets whether a pass on this surface failed, which leaves its pixels undefined.</summary>
+    internal bool HasFailedPass { get; set; }
+
     public int StrideBytes => PixelWidth * 4;
     public int Version => Volatile.Read(ref _version);
 
@@ -229,14 +234,21 @@ internal sealed unsafe class Direct2DPixelRenderSurface : IPixelBufferSource, IC
     /// first request. The DC render target lives for the surface's lifetime and is released in
     /// <see cref="Dispose"/>. <paramref name="d2dFactory"/> is the
     /// <c>ID2D1Factory</c> pointer that creates the DC RT (we don't own it; the caller
-    /// keeps it alive). The generation field changes only when the underlying handle
-    /// changes (currently never within a single pixel surface lifetime), letting consumers
-    /// cache resources keyed against it.</summary>
-    internal (nint RenderTarget, int Generation) GetOrCreateDcRenderTarget(nint d2dFactory)
+    /// keeps it alive). It draws through a device of its own that is lost with the GPU, so a
+    /// new <paramref name="deviceGeneration"/> makes a new one over the same pixels. The
+    /// returned generation changes with the handle, letting consumers cache resources keyed
+    /// against it.</summary>
+    internal (nint RenderTarget, int Generation) GetOrCreateDcRenderTarget(nint d2dFactory, int deviceGeneration)
     {
         if (_disposed)
         {
             throw new ObjectDisposedException(nameof(Direct2DPixelRenderSurface));
+        }
+
+        if (_dcRenderTarget != 0 && _dcRenderTargetDeviceGeneration != deviceGeneration)
+        {
+            ComHelpers.Release(_dcRenderTarget);
+            _dcRenderTarget = 0;
         }
 
         if (_dcRenderTarget != 0)
@@ -276,7 +288,8 @@ internal sealed unsafe class Direct2DPixelRenderSurface : IPixelBufferSource, IC
             throw new InvalidOperationException($"ID2D1DCRenderTarget::BindDC failed: 0x{hr:X8}");
         }
 
-        _dcRenderTargetGeneration = Interlocked.Increment(ref _generationCounter);
+        _dcRenderTargetGeneration = Direct2DGraphicsFactory.NextRenderTargetGeneration();
+        _dcRenderTargetDeviceGeneration = deviceGeneration;
         return (_dcRenderTarget, _dcRenderTargetGeneration);
     }
 

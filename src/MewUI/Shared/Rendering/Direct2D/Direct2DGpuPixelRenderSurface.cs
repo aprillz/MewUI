@@ -25,7 +25,8 @@ internal sealed unsafe class Direct2DGpuPixelRenderSurface : IPixelBufferSource,
 
     private readonly Direct2DGraphicsFactory _factory;
     private readonly object _gate = new();
-    private readonly nint _deviceContext;
+    private readonly Direct2DGraphicsFactory.ThreadDeviceContext _threadContext;
+    private readonly nint _deviceContext; // the thread context's, with a reference of this surface's own
     private nint _bitmap;
     private nint _dxgiSurface;
     private nint _texture2D;
@@ -33,7 +34,7 @@ internal sealed unsafe class Direct2DGpuPixelRenderSurface : IPixelBufferSource,
     private byte[]? _readbackBuffer;    // cached managed buffer for Lock()
     private int _readbackVersion = -1;
     private int _version;
-    private bool _deviceLost;
+    private volatile bool _deviceLost;
     private bool _disposed;
 
     public Direct2DGpuPixelRenderSurface(Direct2DGraphicsFactory factory, int pixelWidth, int pixelHeight, double dpiScale, bool hasAlpha = true)
@@ -49,11 +50,9 @@ internal sealed unsafe class Direct2DGpuPixelRenderSurface : IPixelBufferSource,
         DpiScale = dpiScale;
         HasAlpha = hasAlpha;
 
-        nint dc = factory.GetOrCreateCurrentThreadDeviceContext();
-        if (dc == 0)
-        {
-            throw new InvalidOperationException("D2D device context is unavailable; D3D11/D2D1 device init failed.");
-        }
+        _threadContext = factory.RetainCurrentThreadDeviceContext()
+            ?? throw new InvalidOperationException("D2D device context is unavailable; D3D11/D2D1 device init failed.");
+        nint dc = _threadContext.Handle;
         _deviceContext = dc;
 
         // Opaque RTs (video frames, JPEG-backed bitmaps, etc.) get ALPHA_MODE.IGNORE so the
@@ -75,6 +74,7 @@ internal sealed unsafe class Direct2DGpuPixelRenderSurface : IPixelBufferSource,
             out _bitmap);
         if (hr < 0 || _bitmap == 0)
         {
+            ComHelpers.Release(dc);
             throw new InvalidOperationException($"ID2D1DeviceContext::CreateBitmap (TARGET) failed: 0x{hr:X8}");
         }
 
@@ -128,9 +128,7 @@ internal sealed unsafe class Direct2DGpuPixelRenderSurface : IPixelBufferSource,
     bool IRenderSurface.IsDisposed => _disposed;
 
     public GpuResourceAffinity? Affinity =>
-        new(null, _factory.NativeD3D11Device == 0
-            ? null
-            : new GpuDeviceIdentity((ulong)_factory.NativeD3D11Device, 0, _factory.NativeD3D11Device));
+        new(null, new GpuDeviceIdentity((ulong)_threadContext.D3D11Device, 0, _threadContext.D3D11Device));
 
     ReadOnlySpan<byte> ICpuPixelSurface.GetReadOnlyPixelSpan() => GetPixelSpan();
 
@@ -146,6 +144,17 @@ internal sealed unsafe class Direct2DGpuPixelRenderSurface : IPixelBufferSource,
 
     internal bool IsDeviceCurrent
         => !_disposed && !_deviceLost && _bitmap != 0;
+
+    bool IPersistentFrameSurface.IsContentLost => _deviceLost || HasFailedPass;
+
+    /// <summary>Gets or sets whether a pass on this surface failed, which leaves its pixels undefined.</summary>
+    internal bool HasFailedPass { get; set; }
+
+    /// <summary>Gets the generation of the device this surface was made on.</summary>
+    internal int DeviceGeneration => _threadContext.DeviceGeneration;
+
+    /// <summary>Gets the number that tells this surface's device context from any other render target.</summary>
+    internal int RenderTargetGeneration => _threadContext.RenderTargetGeneration;
 
     bool IReusableScratchSurface.CanReturnToPool => IsDeviceCurrent;
 
@@ -405,19 +414,27 @@ internal sealed unsafe class Direct2DGpuPixelRenderSurface : IPixelBufferSource,
     private sealed class ExternalWriteScope : IExternalGpuWriteScope, IGpuResourceAffinityProvider
     {
         private readonly Direct2DGpuPixelRenderSurface _surface;
+
+        // References of its own: losing the device meanwhile takes the surface's.
+        private readonly nint _texture2D;
+        private readonly nint _dxgiSurface;
         private bool _disposed;
 
         public ExternalWriteScope(Direct2DGpuPixelRenderSurface surface)
         {
             _surface = surface;
+            _texture2D = surface._texture2D;
+            _dxgiSurface = surface._dxgiSurface;
+            ComHelpers.AddRef(_texture2D);
+            ComHelpers.AddRef(_dxgiSurface);
         }
 
         public int PixelWidth => _surface.PixelWidth;
         public int PixelHeight => _surface.PixelHeight;
         public bool YFlipped => false;
-        public nint NativeHandle => _surface._texture2D;
-        public nint NativeAlternateHandle => _surface._dxgiSurface;
-        public nint NativeDeviceHandle => _surface._factory.NativeD3D11Device;
+        public nint NativeHandle => _texture2D;
+        public nint NativeAlternateHandle => _dxgiSurface;
+        public nint NativeDeviceHandle => _surface._threadContext.D3D11Device;
         public GpuResourceAffinity? Affinity => _surface.Affinity;
 
         public void Flush()
@@ -437,6 +454,8 @@ internal sealed unsafe class Direct2DGpuPixelRenderSurface : IPixelBufferSource,
             }
 
             _disposed = true;
+            ComHelpers.Release(_texture2D);
+            ComHelpers.Release(_dxgiSurface);
             Monitor.Exit(_surface._gate);
         }
     }
@@ -487,27 +506,43 @@ internal sealed unsafe class Direct2DGpuPixelRenderSurface : IPixelBufferSource,
 
     internal void NotifyDeviceLost()
     {
-        lock (_gate)
+        _deviceLost = true;
+
+        // The thread inside may be waiting for the device chain, which the caller holds. What is left here goes on Dispose.
+        if (!Monitor.TryEnter(_gate))
         {
-            _deviceLost = true;
-            if (_readbackBitmap != 0)
-            {
-                ComHelpers.Release(_readbackBitmap);
-                _readbackBitmap = 0;
-            }
-            if (_texture2D != 0)
-            {
-                ComHelpers.Release(_texture2D);
-                _texture2D = 0;
-            }
-            if (_dxgiSurface != 0)
-            {
-                ComHelpers.Release(_dxgiSurface);
-                _dxgiSurface = 0;
-            }
-            _readbackBuffer = null;
-            _readbackVersion = -1;
+            return;
         }
+
+        try
+        {
+            ReleaseReadbackAndExternalHandles();
+        }
+        finally
+        {
+            Monitor.Exit(_gate);
+        }
+    }
+
+    private void ReleaseReadbackAndExternalHandles()
+    {
+        if (_readbackBitmap != 0)
+        {
+            ComHelpers.Release(_readbackBitmap);
+            _readbackBitmap = 0;
+        }
+        if (_texture2D != 0)
+        {
+            ComHelpers.Release(_texture2D);
+            _texture2D = 0;
+        }
+        if (_dxgiSurface != 0)
+        {
+            ComHelpers.Release(_dxgiSurface);
+            _dxgiSurface = 0;
+        }
+        _readbackBuffer = null;
+        _readbackVersion = -1;
     }
 
     // Image views alias this surface, and a recorded frame can outlive the owner that made them,
@@ -543,22 +578,7 @@ internal sealed unsafe class Direct2DGpuPixelRenderSurface : IPixelBufferSource,
             ComHelpers.Release(_bitmap);
             _bitmap = 0;
         }
-        if (_texture2D != 0)
-        {
-            ComHelpers.Release(_texture2D);
-            _texture2D = 0;
-        }
-        if (_dxgiSurface != 0)
-        {
-            ComHelpers.Release(_dxgiSurface);
-            _dxgiSurface = 0;
-        }
-        if (_readbackBitmap != 0)
-        {
-            ComHelpers.Release(_readbackBitmap);
-            _readbackBitmap = 0;
-        }
-        _readbackBuffer = null;
+        ReleaseReadbackAndExternalHandles();
+        ComHelpers.Release(_deviceContext);
     }
 }
-

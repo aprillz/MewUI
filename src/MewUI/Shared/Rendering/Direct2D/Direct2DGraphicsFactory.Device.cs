@@ -9,10 +9,13 @@ namespace Aprillz.MewUI.Rendering.Direct2D;
 public sealed unsafe partial class Direct2DGraphicsFactory : ID3D11RenderTargetDeviceProvider
 {
     private const int D2DERR_RECREATE_TARGET = unchecked((int)0x8899000C);
-    private const int D2DERR_WRONG_RESOURCE_DOMAIN = unchecked((int)0x88990015);
+    internal const int D2DERR_WRONG_RESOURCE_DOMAIN = unchecked((int)0x88990015);
     private const int DXGI_ERROR_DEVICE_REMOVED = unchecked((int)0x887A0005);
     private const int DXGI_ERROR_DEVICE_HUNG = unchecked((int)0x887A0006);
     private const int DXGI_ERROR_DEVICE_RESET = unchecked((int)0x887A0007);
+    private const int DXGI_ERROR_DRIVER_INTERNAL_ERROR = unchecked((int)0x887A0020);
+    internal const int DXGI_ERROR_NOT_CURRENTLY_AVAILABLE = unchecked((int)0x887A0022);
+    private const int E_FAIL = unchecked((int)0x80004005);
     private const uint MONITOR_DEFAULTTONEAREST = 0x00000002;
 
     // Controls whether the factory creates its default internal D3D11 -> DXGI -> D2D
@@ -35,23 +38,51 @@ public sealed unsafe partial class Direct2DGraphicsFactory : ID3D11RenderTargetD
     private nint _d3dDevice;
     private nint _dxgiDevice;
     private nint _d2dDevice;
-    private GpuDeviceState _gpuDeviceState;
+    private volatile GpuDeviceState _gpuDeviceState;
     private readonly List<WeakReference<Direct2DGpuPixelRenderSurface>> _trackedGpuPixelSurfaces = [];
 
-    // Every ID2D1DeviceContext this factory has handed out via GetOrCreateCurrentThreadDeviceContext,
-    // for release on device-lost/Dispose. Generation bump on reset invalidates any thread's
-    // cached ThreadDeviceState without needing to reach into other threads' storage.
+    // The factory's own reference to every thread context made on the current device, released with that device.
     private readonly List<nint> _threadDeviceContexts = [];
+
+    // Moves on the moment a device stops being usable, not when its replacement is made, so nothing made on
+    // the lost one matches in between. Written under _gpuDeviceInitLock.
     private int _gpuDeviceGeneration;
+
+    /// <summary>Gets the generation of the device in use, which changes as soon as that device is lost.</summary>
+    internal int GpuDeviceGeneration => Volatile.Read(ref _gpuDeviceGeneration);
+
+    private static int _renderTargetGenerations;
+
+    /// <summary>
+    /// Returns a number no render target had before. Resources cached for a target are keyed by its address and
+    /// this number, since a new target can be allocated where a released one was.
+    /// </summary>
+    internal static int NextRenderTargetGeneration() => Interlocked.Increment(ref _renderTargetGenerations);
+
+    /// <summary>One thread's device context on one device, with how deep its draws are nested.</summary>
+    internal sealed class ThreadDeviceContext(nint handle, nint d3dDevice, int deviceGeneration, ThreadDeviceContext? outer)
+    {
+        internal nint Handle { get; } = handle;
+
+        /// <summary>The <c>ID3D11Device*</c> under this context, which lives for as long as the context does.</summary>
+        internal nint D3D11Device { get; } = d3dDevice;
+
+        internal int DeviceGeneration { get; } = deviceGeneration;
+
+        internal int RenderTargetGeneration { get; } = NextRenderTargetGeneration();
+
+        internal int DrawDepth { get; set; }
+
+        /// <summary>The context this one replaced while a pass was still open on it.</summary>
+        internal ThreadDeviceContext? Outer { get; set; } = outer;
+    }
 
     /// <summary>Per (factory instance, calling thread) device context and nesting state -
     /// keyed by factory (not a plain <c>[ThreadStatic]</c> field) so two factories on the
     /// same thread never share a context.</summary>
     private sealed class ThreadDeviceState
     {
-        public nint Context;
-        public int DeviceGeneration = -1;
-        public int DrawDepth;
+        public ThreadDeviceContext? Current;
         public int BackgroundScopeDepth;
     }
 
@@ -71,16 +102,17 @@ public sealed unsafe partial class Direct2DGraphicsFactory : ID3D11RenderTargetD
     internal nint GetOrCreateCurrentThreadDeviceContext()
     {
         var state = GetThreadState();
-        if (state.Context != 0 && state.DeviceGeneration == _gpuDeviceGeneration)
+        if (state.Current is ThreadDeviceContext current && current.DeviceGeneration == GpuDeviceGeneration)
         {
-            return state.Context;
+            return current.Handle;
         }
 
         EnsureGpuDeviceChain();
 
         lock (_gpuDeviceInitLock)
         {
-            if (_d2dDevice == 0)
+            // The device can be lost again before the lock is taken; the next caller recovers it.
+            if (_gpuDeviceState != GpuDeviceState.Ready || _d2dDevice == 0)
             {
                 return 0;
             }
@@ -92,16 +124,47 @@ public sealed unsafe partial class Direct2DGraphicsFactory : ID3D11RenderTargetD
             }
 
             _threadDeviceContexts.Add(dc);
-            state.Context = dc;
-            state.DeviceGeneration = _gpuDeviceGeneration;
+
+            // A pass still open on the replaced context has to find it again to close.
+            var replaced = state.Current;
+            var outer = replaced == null || replaced.DrawDepth > 0 ? replaced : replaced.Outer;
+            state.Current = new ThreadDeviceContext(dc, _d3dDevice, _gpuDeviceGeneration, outer);
             return dc;
         }
+    }
+
+    /// <summary>
+    /// Returns the calling thread's device context with a reference added for the caller to release, or null when
+    /// there is none. The reference keeps the context alive after another thread replaces the device.
+    /// </summary>
+    internal ThreadDeviceContext? RetainCurrentThreadDeviceContext()
+    {
+        const int ATTEMPTS = 2;
+        for (int attempt = 0; attempt < ATTEMPTS; attempt++)
+        {
+            if (GetOrCreateCurrentThreadDeviceContext() == 0)
+            {
+                return null;
+            }
+
+            lock (_gpuDeviceInitLock)
+            {
+                var current = GetThreadState().Current;
+                if (current != null && current.DeviceGeneration == _gpuDeviceGeneration)
+                {
+                    ComHelpers.AddRef(current.Handle);
+                    return current;
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>True when <paramref name="dc"/> is the calling thread's own device context -
     /// the invariant a GPU pixel surface's draw/readback must satisfy, since a surface's
     /// context is only ever current on the thread that created it.</summary>
-    internal bool IsCurrentThreadDeviceContext(nint dc) => dc != 0 && dc == GetThreadState().Context;
+    internal bool IsCurrentThreadDeviceContext(nint dc) => dc != 0 && dc == GetThreadState().Current?.Handle;
 
     /// <summary>Nested-BeginDraw gate for the calling thread's device context - D2D rejects a
     /// second <c>BeginDraw</c> on the same context without an intervening <c>EndDraw</c>, but
@@ -109,31 +172,44 @@ public sealed unsafe partial class Direct2DGraphicsFactory : ID3D11RenderTargetD
     /// then an inner filter pass retargets the same context via <c>SetTarget</c> without a
     /// fresh <c>BeginDraw</c>). Returns true only for the outermost <c>Enter</c>/matching
     /// <c>Exit</c>; only the outermost call should bracket the real <c>BeginDraw</c>/<c>EndDraw</c>.
-    /// <paramref name="dc"/> must be the calling thread's own context
-    /// (<see cref="IsCurrentThreadDeviceContext"/>) - thread-local state, so no
-    /// <c>Interlocked</c> is needed.</summary>
+    /// <paramref name="dc"/> must be the calling thread's own context - its current one, or one
+    /// of a lost device that a pass is still open on - so no <c>Interlocked</c> is needed.</summary>
     internal bool EnterCurrentThreadDcDraw(nint dc)
-    {
-        var state = GetThreadState();
-        if (state.Context != dc)
-        {
-            throw new InvalidOperationException(
-                "Direct2D device context draw must happen on the thread that created it.");
-        }
-
-        return ++state.DrawDepth == 1;
-    }
+        => ++FindThreadContext(GetThreadState(), dc).DrawDepth == 1;
 
     internal bool ExitCurrentThreadDcDraw(nint dc)
     {
         var state = GetThreadState();
-        if (state.Context != dc)
+        var context = FindThreadContext(state, dc);
+        if (--context.DrawDepth > 0)
         {
-            throw new InvalidOperationException(
-                "Direct2D device context draw must happen on the thread that created it.");
+            return false;
         }
 
-        return --state.DrawDepth == 0;
+        for (var newer = state.Current; newer != null; newer = newer.Outer)
+        {
+            if (ReferenceEquals(newer.Outer, context))
+            {
+                newer.Outer = context.Outer;
+                break;
+            }
+        }
+
+        return true;
+    }
+
+    private static ThreadDeviceContext FindThreadContext(ThreadDeviceState state, nint dc)
+    {
+        for (var context = state.Current; context != null; context = context.Outer)
+        {
+            if (context.Handle == dc)
+            {
+                return context;
+            }
+        }
+
+        throw new InvalidOperationException(
+            "Direct2D device context draw must happen on the thread that created it.");
     }
 
     /// <summary>See <see cref="IGraphicsFactory.AcquireBackgroundRenderScope"/>. For Direct2D
@@ -210,7 +286,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : ID3D11RenderTargetD
         EnsureGpuDeviceChain();
 
         nint device = 0;
-        lock (_rtLock)
+        lock (_gpuDeviceInitLock)
         {
             device = _d3dDevice;
 
@@ -282,36 +358,38 @@ public sealed unsafe partial class Direct2DGraphicsFactory : ID3D11RenderTargetD
             return false;
         }
 
-        if (TryCreateInternalD3D11Device())
+        if (_hadHardwareDevice)
         {
-            _gpuDeviceState = GpuDeviceState.Ready;
-            return true;
+            // Before the attempt, so adapters that change while it runs are noticed.
+            WatchAdaptersLocked();
         }
 
-        _gpuDeviceState = GpuDeviceState.Unavailable;
-        return false;
+        bool created = TryCreateInternalD3D11Device(out bool isSoftware);
+        _gpuDeviceState = created ? GpuDeviceState.Ready : GpuDeviceState.Unavailable;
+        if (created && !isSoftware)
+        {
+            _hadHardwareDevice = true;
+            ForgetStandInDeviceLocked();
+        }
+        else if (_hadHardwareDevice)
+        {
+            // A machine that never gave a hardware device is not asked for one again.
+            UseStandInDeviceLocked();
+        }
+
+        return created;
     }
 
-    private bool TryCreateInternalD3D11Device()
+    private bool TryCreateInternalD3D11Device(out bool isSoftware)
     {
         ResetGpuDeviceChain();
 
-        int hr = D2D1.D3D11CreateDevice(
-            pAdapter: 0,
-            driverType: (uint)D3D_DRIVER_TYPE.HARDWARE,
-            software: 0,
-            flags: (uint)(D3D11_CREATE_DEVICE_FLAG.BGRA_SUPPORT | D3D11_CREATE_DEVICE_FLAG.VIDEO_SUPPORT),
-            pFeatureLevels: 0,
-            featureLevels: 0,
-            sdkVersion: 7,
-            ppDevice: out _d3dDevice,
-            pFeatureLevel: out _,
-            ppImmediateContext: out var d3dCtx);
+        isSoftware = false;
+        int hr = CreateD3D11Device(D3D_DRIVER_TYPE.HARDWARE, out _d3dDevice, out var d3dCtx);
         if (hr < 0 || _d3dDevice == 0)
         {
-            hr = D2D1.D3D11CreateDevice(0, (uint)D3D_DRIVER_TYPE.WARP, 0,
-                (uint)(D3D11_CREATE_DEVICE_FLAG.BGRA_SUPPORT | D3D11_CREATE_DEVICE_FLAG.VIDEO_SUPPORT), 0, 0, 7,
-                out _d3dDevice, out _, out d3dCtx);
+            isSoftware = true;
+            hr = CreateD3D11Device(D3D_DRIVER_TYPE.WARP, out _d3dDevice, out d3dCtx);
             if (hr < 0 || _d3dDevice == 0)
             {
                 return false;
@@ -333,9 +411,22 @@ public sealed unsafe partial class Direct2DGraphicsFactory : ID3D11RenderTargetD
         return false;
     }
 
+    private static int CreateD3D11Device(D3D_DRIVER_TYPE driverType, out nint device, out nint immediateContext)
+        => D2D1.D3D11CreateDevice(
+            pAdapter: 0,
+            driverType: (uint)driverType,
+            software: 0,
+            flags: (uint)(D3D11_CREATE_DEVICE_FLAG.BGRA_SUPPORT | D3D11_CREATE_DEVICE_FLAG.VIDEO_SUPPORT),
+            pFeatureLevels: 0,
+            featureLevels: 0,
+            sdkVersion: 7,
+            ppDevice: out device,
+            pFeatureLevel: out _,
+            ppImmediateContext: out immediateContext);
+
     private bool TryCreateD2DDeviceChainFromD3D11Device(nint d3d11Device)
     {
-        if (TryCreateD2DDeviceChainFromD3D11Device(d3d11Device, out var dxgiDevice, out var d2dDevice))
+        if (TryCreateD2DDeviceChainFromD3D11Device(_d2dFactory, d3d11Device, out var dxgiDevice, out var d2dDevice))
         {
             _dxgiDevice = dxgiDevice;
             _d2dDevice = d2dDevice;
@@ -345,7 +436,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : ID3D11RenderTargetD
         return false;
     }
 
-    private bool TryCreateD2DDeviceChainFromD3D11Device(nint d3d11Device, out nint dxgiDevice, out nint d2dDevice)
+    private static bool TryCreateD2DDeviceChainFromD3D11Device(nint d2dFactory, nint d3d11Device, out nint dxgiDevice, out nint d2dDevice)
     {
         dxgiDevice = 0;
         d2dDevice = 0;
@@ -359,7 +450,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : ID3D11RenderTargetD
             return false;
         }
 
-        int hr = D2D1VTable.CreateDevice((ID2D1Factory*)_d2dFactory, dxgiDevice, out d2dDevice);
+        int hr = D2D1VTable.CreateDevice((ID2D1Factory*)d2dFactory, dxgiDevice, out d2dDevice);
         if (hr < 0 || d2dDevice == 0)
         {
             ComHelpers.Release(dxgiDevice);
@@ -370,14 +461,20 @@ public sealed unsafe partial class Direct2DGraphicsFactory : ID3D11RenderTargetD
         return true;
     }
 
-    internal bool NotifyGpuDeviceLost(int hr)
+    /// <summary>Drops everything made on the device when the failure <paramref name="hr"/> comes from losing it, and returns whether it does.</summary>
+    internal bool NotifyGpuDeviceLost(int hr) => NotifyGpuDeviceLost(hr, GpuDeviceGeneration);
+
+    /// <summary>
+    /// Drops everything made on the device of <paramref name="deviceGeneration"/> when the failure
+    /// <paramref name="hr"/> of a call on it comes from losing it, and returns whether it does. A device already
+    /// replaced is left at that, so a pass that outlived it does not take the new device down.
+    /// </summary>
+    internal bool NotifyGpuDeviceLost(int hr, int deviceGeneration)
     {
-        if (!IsRecoverableGpuDeviceChainFailure(hr))
+        if (hr >= 0)
         {
             return false;
         }
-
-        bool shouldInvalidateFactoryTargets = false;
 
         lock (_gpuDeviceInitLock)
         {
@@ -386,17 +483,65 @@ public sealed unsafe partial class Direct2DGraphicsFactory : ID3D11RenderTargetD
                 return false;
             }
 
-            InvalidateTrackedGpuPixelSurfaces();
-            _gpuDeviceState = GpuDeviceState.Lost;
-            shouldInvalidateFactoryTargets = true;
+            if (deviceGeneration == _gpuDeviceGeneration && !IsCausedByDeviceLossLocked(hr))
+            {
+                return false;
+            }
         }
 
-        if (shouldInvalidateFactoryTargets)
+        return DiscardGpuDevice(deviceGeneration, $"hr=0x{hr:X8}");
+    }
+
+    /// <summary>
+    /// Drops the device of <paramref name="deviceGeneration"/> with everything made on it, so the next use makes
+    /// another, and does nothing when it is already gone. Returns false only for a disposed factory.
+    /// </summary>
+    private bool DiscardGpuDevice(int deviceGeneration, string cause)
+    {
+        // Locks are always taken in this order: the window targets, then the device chain.
+        lock (_rtLock)
         {
+            lock (_gpuDeviceInitLock)
+            {
+                if (_gpuDeviceState == GpuDeviceState.Disposed)
+                {
+                    return false;
+                }
+
+                if (deviceGeneration != _gpuDeviceGeneration)
+                {
+                    return true;
+                }
+
+                _gpuDeviceState = GpuDeviceState.Lost;
+                unchecked { Volatile.Write(ref _gpuDeviceGeneration, _gpuDeviceGeneration + 1); }
+                InvalidateTrackedGpuPixelSurfaces();
+            }
+
             InvalidateAllFactoryRenderTargetsForDeviceLost();
         }
 
+        DiagLog.Write($"[D2D] device lost gen={deviceGeneration} {cause}");
+
+        // Outside the locks: the handlers draw, and take locks of their own.
+        OnGpuInteropInvalidated(new GpuInteropInvalidatedEventArgs(
+            GpuInteropInvalidationReason.DeviceLost,
+            renderTargetDeviceChanged: true,
+            externalResourceMismatch: true));
         return true;
+    }
+
+    /// <summary>
+    /// Tells the owners of external resources that one of another device was drawn, which failed the whole pass. The
+    /// device itself is fine and stays.
+    /// </summary>
+    internal void NotifyExternalResourceMismatch(nint hwnd)
+    {
+        DiagLog.Write($"[D2D] pass failed: a resource of another device was drawn hwnd=0x{hwnd:X}");
+        OnGpuInteropInvalidated(new GpuInteropInvalidatedEventArgs(
+            GpuInteropInvalidationReason.ExternalResourceMismatch,
+            externalResourceMismatch: true,
+            renderTargetHandle: hwnd));
     }
 
     internal bool TryRecoverGpuDeviceChain()
@@ -418,12 +563,25 @@ public sealed unsafe partial class Direct2DGraphicsFactory : ID3D11RenderTargetD
         return TryEnsureGpuDeviceChainCore();
     }
 
-    internal static bool IsRecoverableGpuDeviceChainFailure(int hr)
-        => hr == D2DERR_RECREATE_TARGET
-        || hr == D2DERR_WRONG_RESOURCE_DOMAIN
-        || hr == DXGI_ERROR_DEVICE_REMOVED
-        || hr == DXGI_ERROR_DEVICE_HUNG
-        || hr == DXGI_ERROR_DEVICE_RESET;
+    /// <summary>
+    /// Whether a failure comes from losing the device in use. Not every call names the loss, so for any other result
+    /// the device is asked. The caller holds <c>_gpuDeviceInitLock</c>.
+    /// </summary>
+    private bool IsCausedByDeviceLossLocked(int hr)
+        => hr is D2DERR_RECREATE_TARGET
+            or DXGI_ERROR_DEVICE_REMOVED
+            or DXGI_ERROR_DEVICE_HUNG
+            or DXGI_ERROR_DEVICE_RESET
+            or DXGI_ERROR_DRIVER_INTERNAL_ERROR
+        || (_d3dDevice != 0 && _gpuDeviceState == GpuDeviceState.Ready && D2D1VTable.GetDeviceRemovedReason(_d3dDevice) < 0);
+
+    private bool IsCausedByDeviceLoss(int hr)
+    {
+        lock (_gpuDeviceInitLock)
+        {
+            return IsCausedByDeviceLossLocked(hr);
+        }
+    }
 
     internal void RegisterGpuPixelSurface(Direct2DGpuPixelRenderSurface target)
     {
@@ -437,33 +595,43 @@ public sealed unsafe partial class Direct2DGraphicsFactory : ID3D11RenderTargetD
                 }
             }
 
+            if (target.DeviceGeneration != _gpuDeviceGeneration)
+            {
+                // The device was lost while the surface was being made, after the others were told.
+                target.NotifyDeviceLost();
+                return;
+            }
+
             _trackedGpuPixelSurfaces.Add(new WeakReference<Direct2DGpuPixelRenderSurface>(target));
         }
     }
 
     private void InvalidateTrackedGpuPixelSurfaces()
     {
-        for (int i = _trackedGpuPixelSurfaces.Count - 1; i >= 0; i--)
+        foreach (var tracked in _trackedGpuPixelSurfaces)
         {
-            if (_trackedGpuPixelSurfaces[i].TryGetTarget(out var target))
+            if (tracked.TryGetTarget(out var target))
             {
                 target.NotifyDeviceLost();
-                continue;
             }
-
-            _trackedGpuPixelSurfaces.RemoveAt(i);
         }
+
+        _trackedGpuPixelSurfaces.Clear();
     }
 
     private void ResetGpuDeviceChain()
     {
-        // Release before the owning device goes away; generation bump invalidates thread caches.
+        // A context still in use by a surface or an open pass lives on through the reference that holds.
         foreach (nint dc in _threadDeviceContexts)
         {
             if (dc != 0) ComHelpers.Release(dc);
         }
         _threadDeviceContexts.Clear();
-        unchecked { _gpuDeviceGeneration++; }
+        if (_gpuDeviceState is GpuDeviceState.Ready or GpuDeviceState.Disposed)
+        {
+            // A lost device moved the generation on when it was lost.
+            unchecked { Volatile.Write(ref _gpuDeviceGeneration, _gpuDeviceGeneration + 1); }
+        }
 
         if (_d2dDevice != 0) { ComHelpers.Release(_d2dDevice); _d2dDevice = 0; }
         if (_dxgiDevice != 0) { ComHelpers.Release(_dxgiDevice); _dxgiDevice = 0; }
