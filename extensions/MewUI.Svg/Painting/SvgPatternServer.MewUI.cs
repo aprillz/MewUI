@@ -24,6 +24,7 @@ public partial class SvgPatternServer
     private SvgCoordinateUnits _cachedTilePatternContentUnits;
     private IRenderSurface? _cachedTileSurface;
     private IImage? _cachedTileImage;
+    private RenderDeviceIdentity _cachedTileDevice;
 
     /// <summary>
     /// Creates a tiling image brush by rendering this pattern's children to an offscreen
@@ -133,8 +134,11 @@ public partial class SvgPatternServer
             var contentBoundsForOBB = patternContentUnits == SvgCoordinateUnits.ObjectBoundingBox
                 ? renderer.GetBoundable().Bounds
                 : default;
+            // The tile is lost with the device it was made on.
+            var device = factory.RenderIdentity;
             bool cacheHit = _cachedTileImage is not null
                 && _cachedTileSurface is not null
+                && _cachedTileDevice == device
                 && _cachedTilePixelWidth == pixelWidth
                 && _cachedTilePixelHeight == pixelHeight
                 && _cachedTileScaleX == width
@@ -202,6 +206,7 @@ public partial class SvgPatternServer
 
                     _cachedTileImage = renderDevice.CreateImageView(newSurface);
                     _cachedTileSurface = newSurface;
+                    _cachedTileDevice = device;
                     _cachedTilePixelWidth = pixelWidth;
                     _cachedTilePixelHeight = pixelHeight;
                     _cachedTileScaleX = width;

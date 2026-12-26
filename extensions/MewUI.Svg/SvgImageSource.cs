@@ -39,6 +39,7 @@ public sealed class SvgImageSource : MewObject, IVectorImageSource, INotifyImage
     // CreateImage raster-fallback cache (the vector Render path does not use these).
     private IRenderSurface? _surface;
     private IImage? _image;
+    private RenderDeviceIdentity _imageDevice;
     private (int Width, int Height, uint Tint) _cacheKey;
     private bool _disposed;
 
@@ -160,7 +161,9 @@ public sealed class SvgImageSource : MewObject, IVectorImageSource, INotifyImage
 
         // CreateImage rasterizes at the intrinsic/RasterWidth size, which is the same for every consumer of
         // this source, so a single self-managed entry suffices here (unlike the per-control display size).
-        if (_image is not null && _cacheKey == (width, height, tintKey))
+        // The raster is lost with the device it was made on.
+        var device = factory.RenderIdentity;
+        if (_image is not null && _imageDevice == device && _cacheKey == (width, height, tintKey))
         {
             return _image;
         }
@@ -187,6 +190,7 @@ public sealed class SvgImageSource : MewObject, IVectorImageSource, INotifyImage
 
         _image = factory.CreateImageView(surface);
         _surface = surface;
+        _imageDevice = device;
         _cacheKey = (width, height, tintKey);
         return _image;
     }
