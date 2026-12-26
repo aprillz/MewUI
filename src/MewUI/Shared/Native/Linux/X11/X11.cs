@@ -403,6 +403,8 @@ internal static class X11MouseButton
     public const uint WheelDown = 5;
     public const uint WheelLeft = 6;
     public const uint WheelRight = 7;
+    public const uint Back = 8;
+    public const uint Forward = 9;
 }
 
 /// <summary>
