@@ -75,7 +75,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
     private readonly ulong _renderDeviceId = RenderDeviceIdentity.AllocateDeviceId();
 
     /// <inheritdoc/>
-    public RenderDeviceIdentity RenderIdentity => new(_renderDeviceId, unchecked((uint)_gpuDeviceGeneration));
+    public RenderDeviceIdentity RenderIdentity => new(_renderDeviceId, unchecked((uint)GpuDeviceGeneration));
     // Opaque windows use ID2D1HwndRenderTarget by default. Windows that render external
     // DXGI images are promoted to a device-context swap-chain target because those
     // images need ID2D1DeviceContext bitmap creation and same-device resource binding.
@@ -152,8 +152,12 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
         ComHelpers.Release(_unsnappedTextRenderingParams);
         _unsnappedTextRenderingParams = 0;
 
-        _gpuDeviceState = GpuDeviceState.Disposed;
-        ResetGpuDeviceChain();
+        lock (_gpuDeviceInitLock)
+        {
+            _gpuDeviceState = GpuDeviceState.Disposed;
+            ForgetStandInDeviceLocked();
+            ResetGpuDeviceChain();
+        }
 
         _fontFactory.Dispose();
         _dwriteFactory = 0;
@@ -521,7 +525,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
         EnsureInitialized();
 
         // Pre-warm the cached window target so the first BeginFrame doesn't pay the cost.
-        GetOrCreateCachedWindowTarget(hwnd, dpiScale, transparentComposition, displayIdentity);
+        ComHelpers.Release(RetainCachedWindowTarget(hwnd, dpiScale, transparentComposition, displayIdentity).renderTarget);
 
         var ctx = new Direct2DGraphicsContext(
             this,
@@ -541,7 +545,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
                 var currentDisplay = t is WindowRenderTarget currentWrt
                     ? currentWrt.Surface.DisplayIdentity
                     : displayIdentity;
-                return GetOrCreateCachedWindowTarget(hwnd, t.DpiScale, transparent, currentDisplay);
+                return RetainCachedWindowTarget(hwnd, t.DpiScale, transparent, currentDisplay);
             });
         ctx.TextTracker = _textTracker;
         return ctx;
@@ -562,7 +566,13 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
             onPresentTarget: () => { target.IncrementVersion(); return 0; },
             ownsRenderTarget: false,
             textFormatCache: TextFormatCache,
-            resolveRenderTarget: t => ((Direct2DPixelRenderSurface)t).GetOrCreateDcRenderTarget(d2dFactory));
+            resolveRenderTarget: t =>
+            {
+                int deviceGeneration = GpuDeviceGeneration;
+                var (renderTarget, generation) = ((Direct2DPixelRenderSurface)t).GetOrCreateDcRenderTarget(d2dFactory, deviceGeneration);
+                ComHelpers.AddRef(renderTarget);
+                return (renderTarget, generation, deviceGeneration);
+            });
         return ctx;
     }
 
@@ -802,11 +812,6 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
 
             _windowTargets.Clear();
         }
-
-        OnGpuInteropInvalidated(new GpuInteropInvalidatedEventArgs(
-            GpuInteropInvalidationReason.DeviceLost,
-            renderTargetDeviceChanged: true,
-            externalResourceMismatch: true));
     }
 
     private void OnGpuInteropInvalidated(GpuInteropInvalidatedEventArgs e)
@@ -847,8 +852,44 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
         }
     }
 
-    private (nint renderTarget, int generation) GetOrCreateCachedWindowTarget(nint hwnd, double dpiScale, bool transparentComposition = false, PlatformDisplayIdentity displayIdentity = default)
+    /// <summary>
+    /// Returns the window's target with a reference added for the caller to release, so a device loss reported by
+    /// another thread cannot free the target from under a frame. Returns no target when none can be made that shows
+    /// the window, after reporting the loss if the device turns out to be lost: the frame then failed.
+    /// </summary>
+    private (nint renderTarget, int generation, int deviceGeneration) RetainCachedWindowTarget(nint hwnd, double dpiScale, bool transparentComposition, PlatformDisplayIdentity displayIdentity)
     {
+        if (TryLeaveStandInDevice())
+        {
+            // What the frame has drawn so far went with the stand-in.
+            return (0, 0, GpuDeviceGeneration);
+        }
+
+        int deviceGeneration;
+        int failure;
+        lock (_rtLock)
+        {
+            var (renderTarget, generation) = GetOrCreateCachedWindowTarget(hwnd, dpiScale, transparentComposition, displayIdentity, out failure);
+            deviceGeneration = GpuDeviceGeneration;
+            if (renderTarget != 0)
+            {
+                ComHelpers.AddRef(renderTarget);
+                return (renderTarget, generation, deviceGeneration);
+            }
+        }
+
+        // Outside the lock: a loss is announced to handlers that draw.
+        _ = NotifyGpuDeviceLost(failure, deviceGeneration);
+        return (0, 0, deviceGeneration);
+    }
+
+    /// <summary>
+    /// Returns the window's target, making it when there is none that fits, or 0 when none can be made that shows the
+    /// window, with the result of the call that failed, if one did, in <paramref name="failure"/>.
+    /// </summary>
+    private (nint renderTarget, int generation) GetOrCreateCachedWindowTarget(nint hwnd, double dpiScale, bool transparentComposition, PlatformDisplayIdentity displayIdentity, out int failure)
+    {
+        failure = 0;
         var rc = D2D1VTable.GetClientRect(hwnd);
         uint w = (uint)Math.Max(1, rc.Width);
         uint h = (uint)Math.Max(1, rc.Height);
@@ -858,7 +899,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
 
         lock (_rtLock)
         {
-            int generation = 0;
+            int generation = NextRenderTargetGeneration();
             var mode = GetWindowTargetMode(hwnd, transparentComposition);
             // TransparentComposition uses CreateSwapChainForComposition + DirectComposition, which
             // require Windows 8+. SwapChainDeviceContext (opaque external-DXGI content, e.g. the GPU
@@ -870,14 +911,18 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
             if (swapChainEligible)
             {
                 EnsureGpuDeviceChain();
-            }
-            if (swapChainEligible
-                && _d2dDevice != 0
-                && _d3dDevice != 0)
-            {
-                if (TryGetOrCreateCachedSwapChainTargetLocked(hwnd, w, h, dpi, presentOptions, mode, monitor, out var swapChainTarget))
+                if (_d2dDevice != 0 && _d3dDevice != 0)
                 {
+                    // No HWND target in its place: that one is on a device of its own, which the surface holding
+                    // the frame cannot be drawn on.
+                    failure = GetOrCreateCachedSwapChainTargetLocked(hwnd, w, h, dpi, presentOptions, mode, monitor, out var swapChainTarget);
                     return swapChainTarget;
+                }
+
+                if (mode == WindowTargetMode.TransparentComposition)
+                {
+                    // Without a redirection bitmap the window shows nothing an HWND target draws.
+                    return (0, 0);
                 }
             }
 
@@ -902,8 +947,6 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
 
                 // If size/DPI changed, recreate the target. (Safer than calling ID2D1HwndRenderTarget::Resize via vtable indices.)
                 entry.DisposeNativeHandles();
-                entry.Generation++;
-                generation = entry.Generation;
                 _windowTargets.Remove(hwnd);
             }
 
@@ -916,6 +959,12 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
             int hr = D2D1VTable.CreateHwndRenderTarget((ID2D1Factory*)_d2dFactory, ref rtProps, ref hwndProps, out var renderTarget);
             if (hr < 0 || renderTarget == 0)
             {
+                if (hr == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE || (hr < 0 && IsCausedByDeviceLoss(hr)))
+                {
+                    failure = hr;
+                    return (0, 0);
+                }
+
                 throw new InvalidOperationException($"CreateHwndRenderTarget failed: 0x{hr:X8}");
             }
 
@@ -972,7 +1021,11 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
         }
     }
 
-    private bool TryGetOrCreateCachedSwapChainTargetLocked(nint hwnd, uint width, uint height, float dpi, D2D1_PRESENT_OPTIONS presentOptions, WindowTargetMode mode, nint monitor, out (nint renderTarget, int generation) target)
+    /// <summary>
+    /// Finds, resizes or makes the window's swap chain target and returns 0, or the result of the call that failed
+    /// with <paramref name="target"/> left empty.
+    /// </summary>
+    private int GetOrCreateCachedSwapChainTargetLocked(nint hwnd, uint width, uint height, float dpi, D2D1_PRESENT_OPTIONS presentOptions, WindowTargetMode mode, nint monitor, out (nint renderTarget, int generation) target)
     {
         target = default;
 
@@ -982,14 +1035,8 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
         // window survives a recreate we still need the cached target reissued).
         bool transparentComposition = mode == WindowTargetMode.TransparentComposition;
         var requiredAlpha = transparentComposition ? D2D1_ALPHA_MODE.PREMULTIPLIED : D2D1_ALPHA_MODE.IGNORE;
-        int generation = 0;
         if (_windowTargets.TryGetValue(hwnd, out var existing) && existing.RenderTarget != 0)
         {
-            if (existing.Mode == WindowTargetMode.HwndRenderTarget)
-            {
-                return false;
-            }
-
             if (existing.Mode == mode
                 && existing.Width == width
                 && existing.Height == height
@@ -997,39 +1044,50 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
                 && existing.AlphaMode == requiredAlpha)
             {
                 target = (existing.RenderTarget, existing.Generation);
-                return true;
+                return 0;
             }
 
             if (existing.Mode == mode
                 && existing.AlphaMode == requiredAlpha
                 && existing.PresentOptions == presentOptions
                 && existing.SwapChain != 0
-                && existing.RenderTarget != 0
-                && TryResizeSwapChainWindowTarget(existing, width, height, dpi, monitor))
+                && existing.RenderTarget != 0)
             {
-                target = (existing.RenderTarget, existing.Generation);
-                return true;
+                int resizeResult = ResizeSwapChainWindowTarget(existing, width, height, dpi, monitor);
+                if (resizeResult >= 0)
+                {
+                    target = (existing.RenderTarget, existing.Generation);
+                    return 0;
+                }
+
+                if (IsCausedByDeviceLoss(resizeResult))
+                {
+                    return resizeResult;
+                }
             }
 
             existing.DisposeNativeHandles();
-            existing.Generation++;
-            generation = existing.Generation;
             _windowTargets.Remove(hwnd);
         }
 
-        if (!TryCreateSwapChainWindowTarget(hwnd, width, height, dpi, presentOptions, generation, mode, monitor, out var created))
+        int createResult = CreateSwapChainWindowTarget(hwnd, width, height, dpi, presentOptions, NextRenderTargetGeneration(), mode, monitor, out var created);
+        if (createResult < 0)
         {
-            DiagLog.Write($"[D2D] swapchain window target create failed hwnd=0x{hwnd:X} mode={mode} {width}x{height}");
-            return false;
+            DiagLog.Write($"[D2D] swapchain window target create failed hr=0x{createResult:X8} hwnd=0x{hwnd:X} mode={mode} {width}x{height}");
+            return createResult;
         }
 
         _windowTargets[hwnd] = created;
         target = (created.RenderTarget, created.Generation);
         DiagLog.Write($"[D2D] swapchain window target created rt=0x{created.RenderTarget:X} hwnd=0x{hwnd:X} mode={mode} {width}x{height} gen={created.Generation}");
-        return true;
+        return 0;
     }
 
-    private bool TryCreateSwapChainWindowTarget(nint hwnd, uint width, uint height, float dpi, D2D1_PRESENT_OPTIONS presentOptions, int generation, WindowTargetMode mode, nint monitor, out CachedWindowTarget target)
+    // A call can report success and still hand out nothing.
+    private static int FailureOf(int hr) => hr < 0 ? hr : E_FAIL;
+
+    /// <summary>Makes the window's swap chain target and returns the result of the call that failed, or 0.</summary>
+    private int CreateSwapChainWindowTarget(nint hwnd, uint width, uint height, float dpi, D2D1_PRESENT_OPTIONS presentOptions, int generation, WindowTargetMode mode, nint monitor, out CachedWindowTarget target)
     {
         target = null!;
 
@@ -1060,7 +1118,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
             int hr = Dxgi.CreateFactory2OrFallback(out dxgiFactory);
             if (hr < 0 || dxgiFactory == 0)
             {
-                return false;
+                return FailureOf(hr);
             }
 
             // CreateSwapChainForHwnd cannot be used on a WS_EX_NOREDIRECTIONBITMAP window
@@ -1094,21 +1152,22 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
                 // branch should not be reached; guard defensively to avoid the Win7 DComp calls.
                 if (!Dcomp.IsAvailable)
                 {
-                    return false;
+                    return E_FAIL;
                 }
 
                 hr = Dxgi.CreateSwapChainForComposition(dxgiFactory, windowD3DDevice, swapChainDesc, out swapChain);
                 if (hr < 0 || swapChain == 0)
                 {
                     DiagLog.Write($"[D2D] CreateSwapChainForComposition failed hr=0x{hr:X8} hwnd=0x{hwnd:X}");
-                    return false;
+                    return FailureOf(hr);
                 }
 
                 // Need an IDXGIDevice for DCompositionCreateDevice - the D3D11 device
                 // implements it.
-                if (ComHelpers.QueryInterface(windowD3DDevice, Dcomp.IID_IDXGIDevice, out var dxgiDevice) < 0 || dxgiDevice == 0)
+                hr = ComHelpers.QueryInterface(windowD3DDevice, Dcomp.IID_IDXGIDevice, out var dxgiDevice);
+                if (hr < 0 || dxgiDevice == 0)
                 {
-                    return false;
+                    return FailureOf(hr);
                 }
 
                 try
@@ -1123,42 +1182,42 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
                 if (hr < 0 || dcompDevice == 0)
                 {
                     DiagLog.Write($"[D2D] DCompositionCreateDevice failed hr=0x{hr:X8} hwnd=0x{hwnd:X}");
-                    return false;
+                    return FailureOf(hr);
                 }
 
                 hr = Dcomp.CreateTargetForHwnd(dcompDevice, hwnd, topmost: true, out dcompTarget);
                 if (hr < 0 || dcompTarget == 0)
                 {
                     DiagLog.Write($"[D2D] DComp CreateTargetForHwnd failed hr=0x{hr:X8} hwnd=0x{hwnd:X}");
-                    return false;
+                    return FailureOf(hr);
                 }
 
                 hr = Dcomp.CreateVisual(dcompDevice, out dcompVisual);
                 if (hr < 0 || dcompVisual == 0)
                 {
                     DiagLog.Write($"[D2D] DComp CreateVisual failed hr=0x{hr:X8} hwnd=0x{hwnd:X}");
-                    return false;
+                    return FailureOf(hr);
                 }
 
                 hr = Dcomp.SetContent(dcompVisual, swapChain);
                 if (hr < 0)
                 {
                     DiagLog.Write($"[D2D] DComp SetContent failed hr=0x{hr:X8} hwnd=0x{hwnd:X}");
-                    return false;
+                    return FailureOf(hr);
                 }
 
                 hr = Dcomp.SetRoot(dcompTarget, dcompVisual);
                 if (hr < 0)
                 {
                     DiagLog.Write($"[D2D] DComp SetRoot failed hr=0x{hr:X8} hwnd=0x{hwnd:X}");
-                    return false;
+                    return FailureOf(hr);
                 }
 
                 hr = Dcomp.Commit(dcompDevice);
                 if (hr < 0)
                 {
                     DiagLog.Write($"[D2D] DComp Commit failed hr=0x{hr:X8} hwnd=0x{hwnd:X}");
-                    return false;
+                    return FailureOf(hr);
                 }
             }
             else
@@ -1167,7 +1226,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
                 if (hr < 0 || swapChain == 0)
                 {
                     DiagLog.Write($"[D2D] CreateSwapChainForHwnd failed hr=0x{hr:X8} hwnd=0x{hwnd:X}");
-                    return false;
+                    return FailureOf(hr);
                 }
 
                 _ = Dxgi.MakeWindowAssociation(dxgiFactory, hwnd, Dxgi.DXGI_MWA_NO_ALT_ENTER);
@@ -1177,14 +1236,14 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
             if (hr < 0 || dxgiSurface == 0)
             {
                 DiagLog.Write($"[D2D] swapchain GetBuffer failed hr=0x{hr:X8} hwnd=0x{hwnd:X}");
-                return false;
+                return FailureOf(hr);
             }
 
             hr = D2D1VTable.CreateDeviceContext(windowD2DDevice, options: 0, out deviceContext);
             if (hr < 0 || deviceContext == 0)
             {
                 DiagLog.Write($"[D2D] swapchain CreateDeviceContext failed hr=0x{hr:X8} hwnd=0x{hwnd:X}");
-                return false;
+                return FailureOf(hr);
             }
 
             var bitmapProps = new D2D1_BITMAP_PROPERTIES1(
@@ -1198,7 +1257,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
             if (hr < 0 || targetBitmap == 0)
             {
                 DiagLog.Write($"[D2D] swapchain CreateBitmapFromDxgiSurface failed hr=0x{hr:X8} hwnd=0x{hwnd:X}");
-                return false;
+                return FailureOf(hr);
             }
 
             D2D1VTable.SetTarget((ID2D1DeviceContext*)deviceContext, targetBitmap);
@@ -1218,18 +1277,18 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
             dcompDevice = 0;
             dcompTarget = 0;
             dcompVisual = 0;
-            return true;
+            return 0;
         }
         catch (EntryPointNotFoundException)
         {
             // A Win8+ DXGI/DComp export is missing (older OS reached this path). Fall back to
             // the HwndRenderTarget / layered route rather than propagating a crash.
-            return false;
+            return E_FAIL;
         }
         catch (DllNotFoundException)
         {
             // dcomp.dll (or another optional library) is absent on this OS. Same fallback.
-            return false;
+            return E_FAIL;
         }
         finally
         {
@@ -1275,11 +1334,15 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
         }
     }
 
-    private bool TryResizeSwapChainWindowTarget(CachedWindowTarget entry, uint width, uint height, float dpi, nint monitor)
+    /// <summary>
+    /// Fits the window's swap chain target to a new size and returns the result of the call that failed, or 0. After
+    /// a failure the target is unusable.
+    /// </summary>
+    private int ResizeSwapChainWindowTarget(CachedWindowTarget entry, uint width, uint height, float dpi, nint monitor)
     {
         if (!entry.IsSwapChainBacked || entry.SwapChain == 0 || entry.RenderTarget == 0)
         {
-            return false;
+            return E_FAIL;
         }
 
         nint dxgiSurface = 0;
@@ -1307,14 +1370,14 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
             if (hr < 0)
             {
                 DiagLog.Write($"[D2D] swapchain resize ResizeBuffers failed hr=0x{hr:X8} {width}x{height}");
-                return false;
+                return FailureOf(hr);
             }
 
             hr = Dxgi.GetBuffer(entry.SwapChain, 0, D2D1.IID_IDXGISurface, out dxgiSurface);
             if (hr < 0 || dxgiSurface == 0)
             {
                 DiagLog.Write($"[D2D] swapchain resize GetBuffer failed hr=0x{hr:X8}");
-                return false;
+                return FailureOf(hr);
             }
 
             var bitmapProps = new D2D1_BITMAP_PROPERTIES1(
@@ -1328,7 +1391,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
             if (hr < 0 || targetBitmap == 0)
             {
                 DiagLog.Write($"[D2D] swapchain resize CreateBitmapFromDxgiSurface failed hr=0x{hr:X8}");
-                return false;
+                return FailureOf(hr);
             }
 
             D2D1VTable.SetTarget((ID2D1DeviceContext*)entry.RenderTarget, targetBitmap);
@@ -1340,9 +1403,9 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
             entry.Height = height;
             entry.DpiX = dpi;
             entry.Monitor = monitor;
-            entry.Generation++;
+            entry.Generation = NextRenderTargetGeneration();
             DiagLog.Write($"[D2D] swapchain resized rt=0x{entry.RenderTarget:X} {width}x{height} dpi={dpi} gen={entry.Generation}");
-            return true;
+            return 0;
         }
         finally
         {

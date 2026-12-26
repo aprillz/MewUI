@@ -125,6 +125,18 @@ internal static unsafe partial class Dxgi
         return fn(factory, hwnd, flags);
     }
 
+    /// <summary>
+    /// IDXGIFactory1::IsCurrent. False once a display adapter came or went since <paramref name="factory1"/> was
+    /// made, which another factory has to be made for.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool IsCurrent(nint factory1)
+    {
+        var vtbl = *(nint**)factory1;
+        var fn = (delegate* unmanaged[Stdcall]<nint, int>)vtbl[13];
+        return fn(factory1) != 0;
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int CreateSwapChainForHwnd(
         nint factory2,

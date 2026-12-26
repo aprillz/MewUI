@@ -12,11 +12,8 @@ using static Aprillz.MewUI.Rendering.GradientBrushHelper;
 
 namespace Aprillz.MewUI.Rendering.Direct2D;
 
-internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, IGroupOpacityContext, IBoundedOpaqueBackdropContext, ITargetSnapshotContext, ITargetReadScopeContext, ITransparentShapeEraseContext
+internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, IGroupOpacityContext, IBoundedOpaqueBackdropContext, ITargetSnapshotContext, ITargetReadScopeContext, ITransparentShapeEraseContext, IFrameFailureContext
 {
-    private const int D2DERR_RECREATE_TARGET = unchecked((int)0x8899000C);
-    private const int D2DERR_WRONG_RESOURCE_DOMAIN = unchecked((int)0x88990015);
-
     // Far beyond any render target, so a clip using it bounds only the other axis.
     private const float UNBOUNDED_CLIP_EXTENT = 1 << 20;
 
@@ -37,7 +34,7 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
     private readonly Func<int>? _onPresentTarget;
     private readonly bool _ownsRenderTarget;
     private readonly DWriteTextFormatCache? _textFormatCache;
-    private readonly Func<IRenderTarget, (nint renderTarget, int generation)>? _resolveRenderTarget;
+    private readonly Func<IRenderTarget, (nint renderTarget, int generation, int deviceGeneration)>? _resolveRenderTarget;
     /// <summary>
     /// True when the active render target's alpha mode is <c>IGNORE</c>, which is the only
     /// case in which D2D ClearType subpixel AA produces correct output. Set per-frame by
@@ -80,7 +77,7 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
         Func<int>? onPresentTarget,
         bool ownsRenderTarget,
         DWriteTextFormatCache? textFormatCache = null,
-        Func<IRenderTarget, (nint renderTarget, int generation)>? resolveRenderTarget = null)
+        Func<IRenderTarget, (nint renderTarget, int generation, int deviceGeneration)>? resolveRenderTarget = null)
     {
         _ownerFactory = ownerFactory;
         _hwnd = hwnd;
@@ -112,8 +109,33 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
     private nint _previousDcTextParams;
     private bool _hasPreviousDcTransform;
 
+    // The reference a frame holds on the target resolved for it (0 for a GPU surface, which holds its own).
+    private nint _frameRenderTarget;
+
+    // The generation of the device this frame draws on.
+    private int _frameDeviceGeneration;
+
+    private void ReleaseFrameRenderTarget()
+    {
+        if (_frameRenderTarget != 0)
+        {
+            ComHelpers.Release(_frameRenderTarget);
+            _frameRenderTarget = 0;
+        }
+    }
+
+    private IRenderTarget? _frameTarget;
+    private bool _frameFailed;
+
+    bool IFrameFailureContext.HasFrameFailed
+    {
+        get => _frameFailed;
+        set => _frameFailed = value;
+    }
+
     protected override void OnBeginFrame(IRenderTarget target)
     {
+        _frameTarget = target;
         _dpiScale = target.DpiScale;
         _issuedBeginDraw = false;
 
@@ -125,9 +147,16 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
 
         if (_resolveRenderTarget != null)
         {
-            var (rt, generation) = _resolveRenderTarget(target);
+            ReleaseFrameRenderTarget();
+            var (rt, generation, deviceGeneration) = _resolveRenderTarget(target);
+            _frameRenderTarget = rt;
             _renderTarget = rt;
             _renderTargetGeneration = generation;
+            _frameDeviceGeneration = deviceGeneration;
+            if (rt == 0)
+            {
+                _frameFailed = true;
+            }
         }
 
         EnsureSolidBrushCacheValid();
@@ -162,6 +191,7 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
             if (target is Direct2DPixelRenderSurface pixelTarget &&
                 !pixelTarget.PreserveContentsOnBeginFrame)
             {
+                pixelTarget.HasFailedPass = false;
                 D2D1VTable.Clear((ID2D1RenderTarget*)_renderTarget, new D2D1_COLOR_F(0, 0, 0, 0));
             }
         }
@@ -227,10 +257,10 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
 
         // Bitmap and DC must stay paired (cross-DC bitmap usage is undefined) - use the creating DC.
         nint dc = gpuTarget.DeviceContext;
-        if (dc == 0 || !gpuTarget.IsDeviceCurrent || gpuTarget.Bitmap == 0)
+        nint bitmap = gpuTarget.Bitmap;
+        if (dc == 0 || bitmap == 0)
         {
-            // GPU path failed to init; this shouldn't happen because the bitmap creation
-            // would have thrown. Defensive bail.
+            // The surface's device is lost: nothing drawn into it can be shown any more.
             _renderTarget = 0;
             return;
         }
@@ -249,15 +279,16 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
         ComHelpers.AddRef(dc);
         _renderTarget = dc;
         _deviceContext = dc;
-        _renderTargetGeneration = 0;
+        _renderTargetGeneration = gpuTarget.RenderTargetGeneration;
+        _frameDeviceGeneration = gpuTarget.DeviceGeneration;
         EnsureSolidBrushCacheValid();
 
         // Save the DC's previous target so we can restore it on EndFrame. Multiple nested
         // GPU passes (filter source then scratch) chain through the same DC - preserving
         // the parent's target lets nesting work without a per-context push/pop stack.
         D2D1VTable.GetTarget((ID2D1DeviceContext*)dc, out _previousDeviceTarget);
-        D2D1VTable.SetTarget((ID2D1DeviceContext*)dc, gpuTarget.Bitmap);
-        _gpuPixelSurfaceBitmap = gpuTarget.Bitmap;
+        D2D1VTable.SetTarget((ID2D1DeviceContext*)dc, bitmap);
+        _gpuPixelSurfaceBitmap = bitmap;
         _gpuPixelSurfaceTarget = gpuTarget;
 
         // Sync the DC's DPI to the bound bitmap's DPI. SetTarget does NOT auto-adopt the
@@ -309,6 +340,7 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
         // the SVG element renders against a clean slate.
         if (!gpuTarget.PreserveContentsOnBeginFrame)
         {
+            gpuTarget.HasFailedPass = false;
             D2D1VTable.Clear((ID2D1RenderTarget*)_renderTarget, new D2D1_COLOR_F(0, 0, 0, 0));
         }
         ConfigureRenderTargetForFrame();
@@ -406,21 +438,16 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
                 if (shouldEndDraw)
                 {
                     int hr = D2D1VTable.EndDraw((ID2D1RenderTarget*)_renderTarget);
-                    _ = _ownerFactory.NotifyGpuDeviceLost(hr);
-                    AssertHr(hr, "EndDraw");
-                    if (hr == D2DERR_RECREATE_TARGET || hr == D2DERR_WRONG_RESOURCE_DOMAIN)
+                    if (hr < 0)
                     {
-                        _onRecreateTarget?.Invoke();
+                        ReportFrameFailure(hr, "EndDraw");
                     }
-
-                    if (hr >= 0 && _onPresentTarget != null)
+                    else if (_onPresentTarget != null)
                     {
                         int presentHr = _onPresentTarget();
-                        _ = _ownerFactory.NotifyGpuDeviceLost(presentHr);
-                        AssertHr(presentHr, "Present");
-                        if (presentHr < 0 && Direct2DGraphicsFactory.IsRecoverableGpuDeviceChainFailure(presentHr))
+                        if (presentHr < 0)
                         {
-                            _onRecreateTarget?.Invoke();
+                            ReportFrameFailure(presentHr, "Present");
                         }
                     }
                 }
@@ -472,6 +499,53 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
             // actually recreated (see OnBeginFrame/BeginGpuPixelSurfaceFrame), or in OnDispose.
             _states.Clear();
             _clipStack.Clear();
+            _frameTarget = null;
+            ReleaseFrameRenderTarget();
+        }
+    }
+
+    /// <summary>
+    /// Passes a failed end of this frame on: as a device loss when it is one, as a mismatch when a resource of
+    /// another device was drawn, as a frame to draw again when the display was not ready, and as a defect otherwise.
+    /// </summary>
+    private void ReportFrameFailure(int hr, string operation)
+    {
+        bool deviceReplaced = _frameDeviceGeneration != _ownerFactory.GpuDeviceGeneration;
+        if (_ownerFactory.NotifyGpuDeviceLost(hr, _frameDeviceGeneration))
+        {
+            if (!deviceReplaced)
+            {
+                _onRecreateTarget?.Invoke();
+            }
+        }
+        else if (hr == Direct2DGraphicsFactory.D2DERR_WRONG_RESOURCE_DOMAIN)
+        {
+            NoteFailedPass();
+            _ownerFactory.NotifyExternalResourceMismatch(_hwnd);
+        }
+        else if (hr == Direct2DGraphicsFactory.DXGI_ERROR_NOT_CURRENTLY_AVAILABLE)
+        {
+            // Returned for a moment on a good device while the display comes back from a driver reset.
+            DiagLog.Write($"[D2D] {operation} not available yet hwnd=0x{_hwnd:X}");
+            NoteFailedPass();
+        }
+        else
+        {
+            AssertHr(hr, operation);
+        }
+    }
+
+    /// <summary>Marks this frame and its target: nothing of the pass reached it, although the device is fine.</summary>
+    private void NoteFailedPass()
+    {
+        _frameFailed = true;
+        if (_frameTarget is Direct2DGpuPixelRenderSurface gpuSurface)
+        {
+            gpuSurface.HasFailedPass = true;
+        }
+        else if (_frameTarget is Direct2DPixelRenderSurface pixelSurface)
+        {
+            pixelSurface.HasFailedPass = true;
         }
     }
 
@@ -527,6 +601,7 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
             _deviceContext = 0;
         }
 
+        ReleaseFrameRenderTarget();
         if (_ownsRenderTarget && _renderTarget != 0)
         {
             ComHelpers.Release(_renderTarget);

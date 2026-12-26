@@ -29,7 +29,11 @@ public sealed unsafe partial class Direct2DGraphicsFactory
 
         var target = GetOrCreateLayeredTarget(window, hwnd, pixelWidth, pixelHeight, dpiScale);
 
-        window.RenderFrameToPresentSurface(target);
+        if (!window.RenderFrameToPresentSurface(target))
+        {
+            return true; // Lost with the device: the window keeps showing the last frame until the next one.
+        }
+
         Gdi32.GdiFlush();
 
         // ID2D1DCRenderTarget blits to the GDI DC at EndDraw, which can leave the DIB's alpha

@@ -36,4 +36,8 @@ internal static class RenderSurfaceResource
         }
         return surface;
     }
+
+    /// <summary>Returns whether the pixels of the surface are gone with the device that held them.</summary>
+    public static bool IsContentLost(IRenderSurface surface)
+        => ResolveBackendSurface(surface) is IPersistentFrameSurface { IsContentLost: true };
 }

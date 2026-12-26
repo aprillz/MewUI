@@ -69,6 +69,11 @@ public sealed partial class Image
                 return;
             }
 
+            if (_vectorSurface != null && RenderSurfaceResource.IsContentLost(_vectorSurface))
+            {
+                ClearVectorCache(invalidateInFlight: false);
+            }
+
             double effectiveScale = ComputeEffectiveScale(context);
             const int maxExtent = 4096;
             int contentWidth = Math.Clamp((int)Math.Ceiling(visible.Width * effectiveScale), 1, maxExtent);
@@ -280,7 +285,8 @@ public sealed partial class Image
             newImage?.Dispose();
             newImage = null;
             newSurface = null;
-            unsupported = true;
+            // A device lost under the worker says nothing about what the backend supports.
+            unsupported = rentedSurface == null || !RenderSurfaceResource.IsContentLost(rentedSurface);
         }
 
         var dispatcher = Application.IsRunning ? Application.Current.Dispatcher : null;

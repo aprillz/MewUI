@@ -981,6 +981,15 @@ internal static unsafe class D2D1VTable
         return hr;
     }
 
+    // ID3D11Device vtbl[39]: GetDeviceRemovedReason - S_OK while the device is usable.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int GetDeviceRemovedReason(nint d3d11Device)
+    {
+        var vtbl = *(void***)d3d11Device;
+        var fn = (delegate* unmanaged[Stdcall]<nint, int>)(vtbl[39]);
+        return fn(d3d11Device);
+    }
+
     // ID2D1Device vtbl[4] (after IUnknown[3] + Resource[1]): CreateDeviceContext
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int CreateDeviceContext(nint d2dDevice, uint options, out nint deviceContext)

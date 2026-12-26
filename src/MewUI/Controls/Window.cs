@@ -3076,6 +3076,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         CompletePendingCloseResult(true);
         UnsubscribeFromDispatcherChanged();
         UnsubscribeGpuInteropInvalidation();
+        CancelLostFrameRetry();
 
         if (Application.IsRunning)
         {
@@ -3091,7 +3092,9 @@ public partial class Window : ContentControl, ILayoutRoundingHost
     /// (device lost, render-target device change, display change). Render caches compare against
     /// this to discard offscreen surfaces built on a now-invalid device and rebuild them.
     /// </summary>
-    internal int DeviceGeneration { get; private set; }
+    internal int DeviceGeneration => Volatile.Read(ref _deviceGeneration);
+
+    private int _deviceGeneration;
 
     private void SubscribeGpuInteropInvalidation()
     {
@@ -3119,7 +3122,14 @@ public partial class Window : ContentControl, ILayoutRoundingHost
     private void OnGpuInteropInvalidated(object? sender, GpuInteropInvalidatedEventArgs e)
     {
         // A new device generation invalidates every render cache built on the old device.
-        DeviceGeneration++;
+        Interlocked.Increment(ref _deviceGeneration);
+        if (e.Reason == GpuInteropInvalidationReason.DeviceLost)
+        {
+            // What the window shows went with the device, so the next frame is presented even if nothing changed.
+            NotePresentedFrameLost();
+            Interlocked.Increment(ref _deviceLosses);
+        }
+
         GraphicsFactory.ResourceCache?.Maintain(RenderCacheMaintenanceMode.DeviceLost);
         InvalidateVisual();
     }
@@ -3135,6 +3145,11 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         if (_renderFrameActive)
         {
             RequestRender();
+            return;
+        }
+
+        if (_lostFrameRetry != null)
+        {
             return;
         }
 
@@ -3162,12 +3177,21 @@ public partial class Window : ContentControl, ILayoutRoundingHost
 
         _renderFrameActive = true;
         _frameEventsDue = false;
+        WatchForFrameLoss();
+        bool lost;
         try
         {
             if (!TryRenderFrameThroughRetainedSurface(target, clientSize))
             {
                 RenderFrameCore(target, clientSize);
             }
+
+            lost = IsFrameLost();
+        }
+        catch (InvalidOperationException) when (IsFrameLost())
+        {
+            // Taking an image of a surface that went with the device throws.
+            lost = true;
         }
         finally
         {
@@ -3175,16 +3199,30 @@ public partial class Window : ContentControl, ILayoutRoundingHost
             _renderScene?.NoteFrameEnded();
         }
 
+        if (lost)
+        {
+            DiscardLostFrame();
+            return;
+        }
+
+        _lostFrames = 0;
         RaiseFrameEvents();
     }
 
     internal void RenderFrameToSurface(IRenderSurface surface)
     {
-        DrawFrameToSurface(surface);
-        RaiseFrameEvents();
+        if (DrawFrameToSurface(surface))
+        {
+            RaiseFrameEvents();
+        }
+        else
+        {
+            _frameEventsDue = false;
+        }
     }
 
-    private void DrawFrameToSurface(IRenderSurface surface)
+    /// <summary>Draws a frame into the surface and returns false when the device was lost meanwhile.</summary>
+    private bool DrawFrameToSurface(IRenderSurface surface)
     {
         if (surface == null)
         {
@@ -3194,12 +3232,15 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         double scale = TargetScale(surface);
         var clientSizeDip = new Size(surface.PixelWidth / scale, surface.PixelHeight / scale);
 
+        WatchForFrameLoss();
         try
         {
             if (!TryRenderFrameWithOverlay(surface, clientSizeDip))
             {
                 RenderFrameCore(surface, clientSizeDip);
             }
+
+            return !IsFrameLost();
         }
         finally
         {
