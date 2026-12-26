@@ -158,30 +158,6 @@ internal sealed class XimInputMethod : IX11InputMethod
         return null;
     }
 
-    /// <summary>
-    /// Fallback text lookup when no XIC is available.
-    /// </summary>
-    internal static unsafe string? LookupStringWithoutIc(ref XKeyEvent e)
-    {
-        Span<byte> buf = stackalloc byte[128];
-        int byteCount;
-        fixed (byte* p = buf)
-        {
-            XComposeStatus composeStatus = default;
-            byteCount = NativeX11.XLookupString(ref e, p, buf.Length, out _, &composeStatus);
-        }
-
-        if (byteCount > 0)
-        {
-            byteCount = Math.Min(byteCount, buf.Length);
-            string s = Encoding.UTF8.GetString(buf[..byteCount]);
-            if (!string.IsNullOrEmpty(s))
-                return s;
-        }
-
-        return null;
-    }
-
     public void Dispose()
     {
         if (_disposed) return;

@@ -104,11 +104,11 @@ internal sealed class IBusInputMethod : IX11InputMethod
         DrainSignals();
 
         // If IBus didn't handle the key and no text was committed during draining,
-        // extract text via XLookupString as fallback.
+        // the key types its own text.
         string? committed = null;
         if (!handled && isKeyDown && !_committedDuringDrain)
         {
-            committed = XimInputMethod.LookupStringWithoutIc(ref ev.xkey);
+            committed = X11KeyTranslation.TypedText(ev.xkey);
         }
 
         // Commits from IBus itself arrive through the CommitText signal, so this text is always the key's own.
