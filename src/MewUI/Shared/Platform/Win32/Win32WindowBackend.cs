@@ -1042,6 +1042,18 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
             case WindowMessages.WM_MBUTTONUP:
                 return HandleMouseButton(lParam, MouseButton.Middle, isDown: false, isDoubleClickMessage: false);
 
+            case WindowMessages.WM_XBUTTONDOWN:
+                return HandleMouseButton(lParam, ExtraButton(wParam), isDown: true, isDoubleClickMessage: false);
+
+            case WindowMessages.WM_XBUTTONDBLCLK:
+                return HandleMouseButton(lParam, ExtraButton(wParam), isDown: true, isDoubleClickMessage: true);
+
+            case WindowMessages.WM_XBUTTONUP:
+                nint releasedHandle = Handle;
+                HandleMouseButton(lParam, ExtraButton(wParam), isDown: false, isDoubleClickMessage: false);
+                // The system turns the release into WM_APPCOMMAND (browser back/forward) here.
+                return User32.DefWindowProc(releasedHandle, msg, wParam, lParam);
+
             case WindowMessages.WM_MOUSEMOVE:
                 return HandleMouseMove(lParam);
 
@@ -2477,6 +2489,9 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
             _isTrackingMouseLeave = true;
     }
 
+    private static MouseButton ExtraButton(nint wParam)
+        => ((wParam.ToInt64() >> 16) & 0xFFFF) == XBUTTON2 ? MouseButton.XButton2 : MouseButton.XButton1;
+
     private nint HandleMouseButton(nint lParam, MouseButton button, bool isDown, bool isDoubleClickMessage)
     {
         if (IsMouseMessageFromPointer())
@@ -2509,10 +2524,17 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
                 {
                     MouseButton.Right => isDoubleClickMessage ? WindowMessages.WM_RBUTTONDBLCLK : WindowMessages.WM_RBUTTONDOWN,
                     MouseButton.Middle => isDoubleClickMessage ? WindowMessages.WM_MBUTTONDBLCLK : WindowMessages.WM_MBUTTONDOWN,
+                    MouseButton.XButton1 or MouseButton.XButton2 => isDoubleClickMessage ? WindowMessages.WM_XBUTTONDBLCLK : WindowMessages.WM_XBUTTONDOWN,
                     _ => isDoubleClickMessage ? WindowMessages.WM_LBUTTONDBLCLK : WindowMessages.WM_LBUTTONDOWN,
                 };
-                // wParam (MK_* state) is unused by our own WndProc, which re-reads key state itself.
-                _ = User32.PostMessage(root, forwardMsg, 0, (targetPt.y << 16) | (targetPt.x & 0xFFFF));
+                // Our own WndProc re-reads the MK_* state and takes only which extra button it is from wParam.
+                nint extraButton = button switch
+                {
+                    MouseButton.XButton1 => XBUTTON1 << 16,
+                    MouseButton.XButton2 => XBUTTON2 << 16,
+                    _ => 0,
+                };
+                _ = User32.PostMessage(root, forwardMsg, extraButton, (targetPt.y << 16) | (targetPt.x & 0xFFFF));
             }
             else
             {
@@ -2668,6 +2690,8 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
     private const nint TABLET_DISABLE_PENTAPFEEDBACK = 0x00000008;
     private const nint TABLET_DISABLE_PENBARRELFEEDBACK = 0x00000010;
     private const nint TABLET_DISABLE_FLICKS = 0x00010000;
+    private const int XBUTTON1 = 1;
+    private const int XBUTTON2 = 2;
 
     private const int FEEDBACK_TOUCH_PRESSANDHOLD = 9;
     private const int FEEDBACK_TOUCH_RIGHTTAP = 10;

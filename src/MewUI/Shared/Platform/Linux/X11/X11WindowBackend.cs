@@ -2281,6 +2281,7 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
         if (isDown
             && Window.Kind == Controls.WindowKind.Popup
             && e.button is X11MouseButton.Left or X11MouseButton.Right or X11MouseButton.Middle
+                or X11MouseButton.Back or X11MouseButton.Forward
             && (pos.X < 0 || pos.Y < 0 || pos.X >= Window.ClientSize.Width || pos.Y >= Window.ClientSize.Height))
         {
             Window.OnPopupSurfaceOutsidePress();
@@ -2327,13 +2328,22 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
             return;
         }
 
-        var btn = e.button switch
+        MouseButton? mappedButton = e.button switch
         {
             X11MouseButton.Left => MouseButton.Left,
             X11MouseButton.Middle => MouseButton.Middle,
             X11MouseButton.Right => MouseButton.Right,
-            _ => MouseButton.Left,
+            X11MouseButton.Back => MouseButton.XButton1,
+            X11MouseButton.Forward => MouseButton.XButton2,
+            _ => null,
         };
+
+        if (mappedButton == null)
+        {
+            return;
+        }
+
+        var btn = mappedButton.Value;
 
         bool left = (e.state & X11ModifierMask.Button1) != 0;
         bool middle = (e.state & X11ModifierMask.Button2) != 0;
