@@ -363,16 +363,10 @@ internal sealed class StackItemsPresenter : Control, IItemsPresenter
             double bottom = top + height;
             double viewportH = _viewport.Height;
 
-            double desiredOffsetY = alignedOffsetY;
-            if (top < alignedOffsetY)
-            {
-                desiredOffsetY = top;
-            }
-            else if (bottom > alignedOffsetY + viewportH)
-            {
-                desiredOffsetY = bottom - viewportH;
-            }
-
+            // Following the end shows the end of the last row even when the row is taller than the viewport.
+            double desiredOffsetY = _followEndRequest
+                ? bottom - viewportH
+                : ItemsViewportMath.ComputeOffsetToBringIntoView(top, bottom - top, viewportH, alignedOffsetY);
             desiredOffsetY = Math.Clamp(desiredOffsetY, 0, Math.Max(0, Extent.Height - viewportH));
             double onePx = dpiScale > 0 ? 1.0 / dpiScale : 1.0;
             if (Math.Abs(desiredOffsetY - alignedOffsetY) >= onePx * 0.99)

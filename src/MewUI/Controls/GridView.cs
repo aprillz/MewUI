@@ -495,26 +495,15 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
         }
 
         // Both rectInGrid and contentLocal are in this GridView's coordinate space.
-        double viewportLeft = contentLocal.X;
-        double viewportRight = viewportLeft + viewportW;
-
-        double oldOffset = ScrollHost.HorizontalOffset;
-        double newOffset = oldOffset;
-
-        if (rectInGrid.Left < viewportLeft)
-        {
-            newOffset = oldOffset - (viewportLeft - rectInGrid.Left);
-        }
-        else if (rectInGrid.Right > viewportRight)
-        {
-            newOffset = oldOffset + (rectInGrid.Right - viewportRight);
-        }
-        else
+        double movement = ItemsViewportMath.ComputeOffsetToBringIntoView(
+            rectInGrid.Left - contentLocal.X, rectInGrid.Width, viewportW, currentOffset: 0);
+        if (movement == 0)
         {
             return;
         }
 
-        newOffset = Math.Clamp(newOffset, 0, Math.Max(0, extentW - viewportW));
+        double oldOffset = ScrollHost.HorizontalOffset;
+        double newOffset = Math.Clamp(oldOffset + movement, 0, Math.Max(0, extentW - viewportW));
 
         if (!newOffset.Equals(oldOffset))
         {
@@ -1452,7 +1441,7 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
         if (_presenter.TryGetItemYRange(index, out double itemTop, out double itemBottom))
         {
             double itemH = Math.Max(1, itemBottom - itemTop);
-            double newOffset = ItemsViewportMath.ComputeScrollOffsetToBringItemRangeIntoView(itemTop, itemH, viewport, oldOffset);
+            double newOffset = ItemsViewportMath.ComputeOffsetToBringIntoView(itemTop, itemH, viewport, oldOffset);
             if (!newOffset.Equals(oldOffset))
             {
                 ScrollHost.SetScrollOffsets(ScrollHost.HorizontalOffset, newOffset);

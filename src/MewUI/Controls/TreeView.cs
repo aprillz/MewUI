@@ -801,7 +801,7 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
         }
 
         double oldOffset = _scrollViewer.VerticalOffset;
-        double newOffset = ItemsViewportMath.ComputeScrollOffsetToBringItemRangeIntoView(top, bottom - top, viewport, oldOffset);
+        double newOffset = ItemsViewportMath.ComputeOffsetToBringIntoView(top, bottom - top, viewport, oldOffset);
         if (newOffset.Equals(oldOffset))
         {
             return;

@@ -204,16 +204,9 @@ internal sealed class WrapItemsPresenter : Control, IItemsPresenter
         if (_pendingScrollIntoViewIndex >= 0)
         {
             int targetRow = _pendingScrollIntoViewIndex / cols;
-            double top = targetRow * alignedItemH;
-            double bottom = top + alignedItemH;
             double viewportH = _viewport.Height;
-
-            double desiredOffsetY = alignedOffsetY;
-            if (top < alignedOffsetY)
-                desiredOffsetY = top;
-            else if (bottom > alignedOffsetY + viewportH)
-                desiredOffsetY = bottom - viewportH;
-
+            double desiredOffsetY = ItemsViewportMath.ComputeOffsetToBringIntoView(
+                targetRow * alignedItemH, alignedItemH, viewportH, alignedOffsetY);
             desiredOffsetY = Math.Clamp(desiredOffsetY, 0, Math.Max(0, Extent.Height - viewportH));
             double onePx = dpiScale > 0 ? 1.0 / dpiScale : 1.0;
             if (Math.Abs(desiredOffsetY - alignedOffsetY) >= onePx * 0.99)
