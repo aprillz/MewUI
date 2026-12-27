@@ -2373,6 +2373,8 @@ internal static unsafe class MacOSWindowInterop
                     MacOSWindowInterop.SetTitlebarForTransparency(window, true);
                     backend.ApplyNativeChromeCapabilities();
                 }
+
+                backend.Window.RefreshNativeChromeButtonInset();
             }
         }
         catch { }
@@ -2406,6 +2408,8 @@ internal static unsafe class MacOSWindowInterop
                     MacOSWindowInterop.SetTitlebarForTransparency(window, true);
                     backend.ApplyNativeChromeCapabilities();
                 }
+
+                backend.Window.RefreshNativeChromeButtonInset();
             }
         }
         catch { }

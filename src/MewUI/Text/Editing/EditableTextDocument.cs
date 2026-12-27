@@ -49,7 +49,17 @@ public sealed class EditableTextDocument : IReadOnlyTextDocument
 
     public event Action<TextChange>? Changed;
 
-    internal TextEditHistory History => _history ??= new TextEditHistory(this);
+    internal TextEditHistory History => _history ??= CreateHistory();
+
+    private TextEditHistory CreateHistory()
+    {
+        var history = new TextEditHistory(this);
+        history.AvailabilityChanged += () => UndoAvailabilityChanged?.Invoke();
+        return history;
+    }
+
+    /// <summary>Occurs after <see cref="CanUndo"/> or <see cref="CanRedo"/> changed.</summary>
+    internal event Action? UndoAvailabilityChanged;
 
     /// <summary>
     /// Groups the edits made until the returned object is disposed into one undo step. Every edit
@@ -59,10 +69,10 @@ public sealed class EditableTextDocument : IReadOnlyTextDocument
     public IDisposable BeginUndoGroup() => History.BeginGroup();
 
     /// <summary>Whether there is an edit to undo.</summary>
-    public bool CanUndo => History.CanUndo;
+    public bool CanUndo => _history?.CanUndo ?? false;
 
     /// <summary>Whether there is an undone edit to redo.</summary>
-    public bool CanRedo => History.CanRedo;
+    public bool CanRedo => _history?.CanRedo ?? false;
 
     /// <summary>
     /// Undoes one step. False when there was nothing to undo. The history belongs to the document

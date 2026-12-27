@@ -43,6 +43,31 @@ public sealed partial class ScrollViewer : ContentControl
         MewProperty<double>.RegisterReadOnly<ScrollViewer>(nameof(HorizontalOffset), 0);
     public static readonly MewProperty<double> HorizontalOffsetProperty = HorizontalOffsetPropertyKey.Property;
 
+    // Published with the offsets once an arrange is complete; the CLR getters read the live layout, which content asks for while it is measured.
+    private static readonly MewPropertyKey<double> ViewportWidthPropertyKey =
+        MewProperty<double>.RegisterReadOnly<ScrollViewer>(nameof(ViewportWidth), 0);
+
+    /// <summary>The content viewport width (excluding border inset and padding).</summary>
+    public static readonly MewProperty<double> ViewportWidthProperty = ViewportWidthPropertyKey.Property;
+
+    private static readonly MewPropertyKey<double> ViewportHeightPropertyKey =
+        MewProperty<double>.RegisterReadOnly<ScrollViewer>(nameof(ViewportHeight), 0);
+
+    /// <summary>The content viewport height (excluding border inset and padding).</summary>
+    public static readonly MewProperty<double> ViewportHeightProperty = ViewportHeightPropertyKey.Property;
+
+    private static readonly MewPropertyKey<double> ExtentWidthPropertyKey =
+        MewProperty<double>.RegisterReadOnly<ScrollViewer>(nameof(ExtentWidth), 0);
+
+    /// <summary>The width of the scrollable content.</summary>
+    public static readonly MewProperty<double> ExtentWidthProperty = ExtentWidthPropertyKey.Property;
+
+    private static readonly MewPropertyKey<double> ExtentHeightPropertyKey =
+        MewProperty<double>.RegisterReadOnly<ScrollViewer>(nameof(ExtentHeight), 0);
+
+    /// <summary>The height of the scrollable content.</summary>
+    public static readonly MewProperty<double> ExtentHeightProperty = ExtentHeightPropertyKey.Property;
+
     /// <summary>
     /// The host part of a template: a <see cref="Border"/> the viewer puts its scrolled content into. The content is
     /// the viewer's own working element, so a template without this part cannot show it.
@@ -1024,6 +1049,10 @@ public sealed partial class ScrollViewer : ContentControl
         // The controller holds the live offset; publishing it here keeps the observable properties
         // in step with the ScrollChanged notification.
         var offset = new Point(_scroll.GetOffsetDip(0), _scroll.GetOffsetDip(1));
+        SetValue(ViewportWidthPropertyKey, _viewport.Width);
+        SetValue(ViewportHeightPropertyKey, _viewport.Height);
+        SetValue(ExtentWidthPropertyKey, _extent.Width);
+        SetValue(ExtentHeightPropertyKey, _extent.Height);
         SetValue(HorizontalOffsetPropertyKey, offset.X);
         SetValue(VerticalOffsetPropertyKey, offset.Y);
 

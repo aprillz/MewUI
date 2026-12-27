@@ -33,6 +33,25 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
 
     public static readonly MewProperty<int> SelectionLengthProperty = SelectionLengthPropertyKey.Property;
 
+    /// <summary>The caret position as a character index into the document; a value past the text is its end.</summary>
+    public static readonly MewProperty<int> CaretPositionProperty =
+        MewProperty<int>.Register<TextBase>(nameof(CaretPosition), 0, MewPropertyOptions.None,
+            static (self, _, newValue) => self.OnCaretPositionChanged(newValue),
+            static (self, value) => Math.Clamp(value, 0, self._document.TextLength));
+
+    // Published once an edit, undo or redo is complete; the CLR getters read the live history.
+    private static readonly MewPropertyKey<bool> CanUndoPropertyKey =
+        MewProperty<bool>.RegisterReadOnly<TextBase>(nameof(CanUndo), false);
+
+    /// <summary>Whether an edit can be undone.</summary>
+    public static readonly MewProperty<bool> CanUndoProperty = CanUndoPropertyKey.Property;
+
+    private static readonly MewPropertyKey<bool> CanRedoPropertyKey =
+        MewProperty<bool>.RegisterReadOnly<TextBase>(nameof(CanRedo), false);
+
+    /// <summary>Whether an undone edit can be redone.</summary>
+    public static readonly MewProperty<bool> CanRedoProperty = CanRedoPropertyKey.Property;
+
     public static readonly MewProperty<string> PlaceholderProperty =
         MewProperty<string>.Register<TextBase>(nameof(Placeholder), string.Empty,
             MewPropertyOptions.AffectsLayout | MewPropertyOptions.AffectsRender,
@@ -187,7 +206,9 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
         _editor = new TextEditorSession(_document);
         Cursor = CursorType.IBeam;
         _document.Changed += OnDocumentTextChanged;
+        _document.UndoAvailabilityChanged += SyncUndoMirrors;
         _editor.StateChanged += SyncSelectionMirrors;
+        SyncUndoMirrors();
         BindStandardEditCommands();
 
         if (_document.TextLength > 0 && TextSyncProperty is MewProperty<string> mirror)
@@ -322,8 +343,19 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
         get => _editor.CaretPosition;
         set
         {
-            _editor.SetCaret(value);
-            EnsureCaretVisible();
+            SetValue(CaretPositionProperty, Math.Clamp(value, 0, _document.TextLength));
+
+            // Also the position the caret already has clears the selection and scrolls to the caret.
+            MoveCaret(GetValue(CaretPositionProperty), extendSelection: false);
+        }
+    }
+
+    private void OnCaretPositionChanged(int position)
+    {
+        // An observer of the property can have moved the caret again before this change got here.
+        if (_editor.CaretPosition != position && GetValue(CaretPositionProperty) == position)
+        {
+            MoveCaret(position, extendSelection: false);
         }
     }
 
@@ -612,6 +644,9 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
             {
                 _editor.ClearHistory();
                 _editor.SetCaret(Math.Min(_editor.CaretPosition, _document.TextLength));
+
+                // A position bound before its text was there is reached now.
+                CoerceValue(CaretPositionProperty);
             }
         }
         finally
@@ -660,12 +695,15 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
         _compositionLength = 0;
         _compositionAttributes = null;
         _document.Changed -= OnDocumentTextChanged;
+        _document.UndoAvailabilityChanged -= SyncUndoMirrors;
         _editor.StateChanged -= SyncSelectionMirrors;
         _document = document;
         _editor = new TextEditorSession(document);
         _document.Changed += OnDocumentTextChanged;
+        _document.UndoAvailabilityChanged += SyncUndoMirrors;
         _editor.StateChanged += SyncSelectionMirrors;
         _textSnapshotVersion = -1;
+        SyncUndoMirrors();
         SyncSelectionMirrors();
         if (TextSyncProperty is MewProperty<string> mirror)
         {
@@ -734,8 +772,19 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
         var selection = _editor.Selection;
         SetValue(SelectionStartPropertyKey, selection.Start);
         SetValue(SelectionLengthPropertyKey, selection.Length);
+        if (GetValue(CaretPositionProperty) != _editor.CaretPosition)
+        {
+            CommitTargetValue(CaretPositionProperty, _editor.CaretPosition);
+        }
+
         ResetCaretBlink();
         InvalidateSelection();
+    }
+
+    private void SyncUndoMirrors()
+    {
+        SetValue(CanUndoPropertyKey, _editor.CanUndo);
+        SetValue(CanRedoPropertyKey, _editor.CanRedo);
     }
 
     protected override void OnGotFocus()
@@ -800,6 +849,7 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
     {
         StopCaretBlink();
         _document.Changed -= OnDocumentTextChanged;
+        _document.UndoAvailabilityChanged -= SyncUndoMirrors;
         _editor.StateChanged -= SyncSelectionMirrors;
         base.OnDispose();
     }

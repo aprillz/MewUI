@@ -67,6 +67,19 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
             MewPropertyOptions.BindsTwoWayByDefault,
             static (self, _, newVal) => self.OnSelectedItemPropertyChanged(newVal));
 
+    // Published once the rows are in the new order; the CLR getters read the live sort.
+    private static readonly MewPropertyKey<int> SortColumnIndexPropertyKey =
+        MewProperty<int>.RegisterReadOnly<GridView>(nameof(SortColumnIndex), -1);
+
+    /// <summary>The active sorted column index, or -1 when source order is displayed.</summary>
+    public static readonly MewProperty<int> SortColumnIndexProperty = SortColumnIndexPropertyKey.Property;
+
+    private static readonly MewPropertyKey<GridViewSortDirection> SortDirectionPropertyKey =
+        MewProperty<GridViewSortDirection>.RegisterReadOnly<GridView>(nameof(SortDirection), GridViewSortDirection.None);
+
+    /// <summary>The active single-column sort direction.</summary>
+    public static readonly MewProperty<GridViewSortDirection> SortDirectionProperty = SortDirectionPropertyKey.Property;
+
     private static readonly MewPropertyKey<IReadOnlyList<object?>> SelectedItemsPropertyKey =
         MewProperty<IReadOnlyList<object?>>.RegisterReadOnly<GridView>(nameof(SelectedItems), Array.Empty<object?>());
     public static readonly MewProperty<IReadOnlyList<object?>> SelectedItemsProperty = SelectedItemsPropertyKey.Property;
@@ -128,6 +141,8 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
             _header.UpdateSortState();
             _header.InvalidateMeasure();
             _header.InvalidateVisual();
+            SetValue(SortColumnIndexPropertyKey, _core.SortColumnIndex);
+            SetValue(SortDirectionPropertyKey, _core.SortDirection);
             SortChanged?.Invoke(change);
         };
         _core.ColumnsChanged += () =>
@@ -1073,7 +1088,7 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
         // Apply the rebind hint BEFORE the scroll viewer arranges the presenter so this
         // frame's arrange picks it up. Setting it after ScrollHost.Arrange would defer
         // the rebind to the next frame, producing a one-frame flicker where the row's
-        // stale _rowIndex disagrees with the just-shifted SelectedIndex (visible as the
+        // stale index disagrees with the just-shifted SelectedIndex (visible as the
         // selection appearing to release then reattach right after a prepend/remove).
         _presenter.ItemBindingGeneration = ItemBindingGeneration;
 

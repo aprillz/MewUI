@@ -166,7 +166,6 @@ public partial class Window : ContentControl, ILayoutRoundingHost
     // to a monitor with a different scale, even when the content's DIP size is unchanged.
     private uint _requestedClientSizeDpi;
 
-    private Size _clientSizeDip = new(DefaultWidth, DefaultHeight);
     private Size _lastLayoutClientSizeDip = Size.Empty;
     private Thickness _lastLayoutPadding = Thickness.Zero;
     private Element? _lastLayoutContent;
@@ -724,8 +723,8 @@ public partial class Window : ContentControl, ILayoutRoundingHost
                 // Push the spec'd axes; a fit axis (NaN) keeps its current value until the fit
                 // branch submits its content-derived target.
                 _backend.SetClientSize(
-                    double.IsNaN(field.Width) ? _clientSizeDip.Width : field.Width,
-                    double.IsNaN(field.Height) ? _clientSizeDip.Height : field.Height);
+                    double.IsNaN(field.Width) ? ClientSize.Width : field.Width,
+                    double.IsNaN(field.Height) ? ClientSize.Height : field.Height);
             }
 
             // A new spec starts a new sizing transaction: the fit branch must re-submit.
@@ -773,6 +772,24 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         MewProperty<bool>.RegisterReadOnly<Window>(nameof(IsActive), false, MewPropertyOptions.AffectsRender);
 
     public static readonly MewProperty<bool> IsActiveProperty = IsActivePropertyKey.Property;
+
+    private static readonly MewPropertyKey<Size> ClientSizePropertyKey =
+        MewProperty<Size>.RegisterReadOnly<Window>(nameof(ClientSize), new Size(DefaultWidth, DefaultHeight));
+
+    /// <summary>The client size in DIPs.</summary>
+    public static readonly MewProperty<Size> ClientSizeProperty = ClientSizePropertyKey.Property;
+
+    private static readonly MewPropertyKey<double> DpiScalePropertyKey =
+        MewProperty<double>.RegisterReadOnly<Window>(nameof(DpiScale), 1.0);
+
+    /// <summary>The DPI scale factor relative to 96 DPI.</summary>
+    public static readonly MewProperty<double> DpiScaleProperty = DpiScalePropertyKey.Property;
+
+    private static readonly MewPropertyKey<Thickness> NativeChromeButtonInsetPropertyKey =
+        MewProperty<Thickness>.RegisterReadOnly<Window>(nameof(NativeChromeButtonInset), default);
+
+    /// <summary>The reserved area (in DIPs) for native chrome buttons.</summary>
+    public static readonly MewProperty<Thickness> NativeChromeButtonInsetProperty = NativeChromeButtonInsetPropertyKey.Property;
 
     public static readonly MewProperty<WindowState> WindowStateProperty =
         MewProperty<WindowState>.Register<Window>(nameof(WindowState), WindowState.Normal, MewPropertyOptions.None,
@@ -1028,7 +1045,14 @@ public partial class Window : ContentControl, ILayoutRoundingHost
     /// Gets the reserved area (in DIPs) for native chrome buttons.
     /// Use as margin/padding on the title bar to avoid overlapping native buttons.
     /// </summary>
-    public Thickness NativeChromeButtonInset => _backend?.NativeChromeButtonInset ?? default;
+    public Thickness NativeChromeButtonInset => GetValue(NativeChromeButtonInsetProperty);
+
+    /// <summary>
+    /// Reads the native chrome button area again. The platform calls it after a change this window does not make
+    /// itself, such as the end of a full-screen transition.
+    /// </summary>
+    internal void RefreshNativeChromeButtonInset()
+        => SetValue(NativeChromeButtonInsetPropertyKey, _backend?.NativeChromeButtonInset ?? default);
 
     /// <summary>
     /// Sets the native window border color where the platform supports it (see
@@ -1051,7 +1075,11 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         }
     }
 
-    private void OnExtendClientAreaChanged() => _backend?.SetExtendClientAreaToTitleBar(ExtendClientAreaTitleBarHeight);
+    private void OnExtendClientAreaChanged()
+    {
+        _backend?.SetExtendClientAreaToTitleBar(ExtendClientAreaTitleBarHeight);
+        RefreshNativeChromeButtonInset();
+    }
 
     /// <summary>
     /// Whether a client point (in DIPs) lies on blank space of the extended title bar, where a press moves the
@@ -1227,6 +1255,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         if (ExtendClientAreaTitleBarHeight > 0)
             _backend?.SetExtendClientAreaToTitleBar(ExtendClientAreaTitleBarHeight);
 
+        RefreshNativeChromeButtonInset();
         WindowStateChanged?.Invoke(newState);
         RequerySuggested();
     }
@@ -1262,12 +1291,12 @@ public partial class Window : ContentControl, ILayoutRoundingHost
     /// <summary>
     /// Gets the DPI scale factor relative to 96 DPI.
     /// </summary>
-    public double DpiScale => Dpi / 96.0;
+    public double DpiScale => GetValue(DpiScaleProperty);
 
     /// <summary>
     /// Gets the client size in DIPs.
     /// </summary>
-    public Size ClientSize => _clientSizeDip;
+    public Size ClientSize => GetValue(ClientSizeProperty);
 
     /// <summary>
     /// Gets or sets the window position in screen coordinates (DIPs).
@@ -2489,7 +2518,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
             }
         }
 
-        var clientSize = _clientSizeDip;
+        var clientSize = ClientSize;
 
         // Cheap per-paint path: nothing arrived since the last completed pass and the inputs are
         // unchanged, so measure/arrange would be a no-op tree walk.
@@ -2524,7 +2553,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         {
             // Re-read per round: a synchronous size report in the previous round may have recorded a
             // new applied client size, and a mid-round style change may have altered Padding.
-            clientSize = _clientSizeDip;
+            clientSize = ClientSize;
             padding = Padding;
             var contentSize = clientSize.Deflate(padding);
             if (_hostedPortalRoot != null)
@@ -2658,7 +2687,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
             // Window is the root element and is never arranged by a parent, so its Bounds
             // stays at (0,0,0,0). Use the client size rect when the adorned element is this window.
             var bounds = ReferenceEquals(adorned, this)
-                ? new Rect(0, 0, _clientSizeDip.Width, _clientSizeDip.Height)
+                ? new Rect(0, 0, ClientSize.Width, ClientSize.Height)
                 : adorned.GetBoundsInRoot();
             adorner.Measure(new Size(bounds.Width, bounds.Height));
             adorner.Arrange(bounds);
@@ -2953,8 +2982,8 @@ public partial class Window : ContentControl, ILayoutRoundingHost
             // Push the spec'd axes; a fit axis (NaN) keeps its current value until the fit
             // branch submits its content-derived target.
             _backend.SetClientSize(
-                double.IsNaN(WindowSize.Width) ? _clientSizeDip.Width : WindowSize.Width,
-                double.IsNaN(WindowSize.Height) ? _clientSizeDip.Height : WindowSize.Height);
+                double.IsNaN(WindowSize.Width) ? ClientSize.Width : WindowSize.Width,
+                double.IsNaN(WindowSize.Height) ? ClientSize.Height : WindowSize.Height);
         }
 
         // A fresh backend starts a fresh sizing transaction.
@@ -2978,6 +3007,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
             PushSystemBackdrop();
         if (AllowDrop)
             _backend.SetAllowDrop(true);
+        RefreshNativeChromeButtonInset();
     }
 
     internal void ReleaseWindowGraphicsResources(nint windowHandle)
@@ -3019,6 +3049,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         }
 
         Dpi = dpi;
+        SetValue(DpiScalePropertyKey, dpi / 96.0);
         RaiseDpiChanged(oldDpi, dpi);
     }
 
@@ -3040,7 +3071,13 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         InvalidateMeasure();
     }
 
-    internal void SetClientSizeDip(double widthDip, double heightDip) => _clientSizeDip = new Size(widthDip, heightDip);
+    internal void SetClientSizeDip(double widthDip, double heightDip)
+    {
+        SetValue(ClientSizePropertyKey, new Size(widthDip, heightDip));
+
+        // A platform resizes the window through its own state transitions, which can show or hide the native buttons.
+        RefreshNativeChromeButtonInset();
+    }
 
     internal void SetIsActive(bool isActive)
     {
@@ -3074,6 +3111,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         }
 
         _loadedRaised = true;
+        RefreshNativeChromeButtonInset();
 
         SubscribeGpuInteropInvalidation();
 
@@ -3227,7 +3265,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         }
 
         ArgumentNullException.ThrowIfNull(surface);
-        var clientSize = _clientSizeDip;
+        var clientSize = ClientSize;
         var target = _cachedRenderTarget;
         if (target == null || !target.TryUpdateSurface(surface))
         {

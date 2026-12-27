@@ -55,8 +55,6 @@ public partial class GridViewRow : Control, IVisualTreeHost, ICommandArgumentSou
 
     private readonly GridView _owner;
     private readonly List<Cell> _cells = new();
-    private int _rowIndex;
-    private uint _lastDpi;
     private int _lastColumnsVersion = -1;
 
     // Alternating-row fill, pushed by the grid on every bind; drawn under selection and hover.
@@ -73,6 +71,12 @@ public partial class GridViewRow : Control, IVisualTreeHost, ICommandArgumentSou
     /// <summary>Whether the item this row holds is selected.</summary>
     public static readonly MewProperty<bool> IsSelectedProperty = IsSelectedPropertyKey.Property;
 
+    private static readonly MewPropertyKey<int> IndexPropertyKey =
+        MewProperty<int>.RegisterReadOnly<GridViewRow>(nameof(Index), -1);
+
+    /// <summary>The index of the item this row currently holds, or -1 when it holds none.</summary>
+    public static readonly MewProperty<int> IndexProperty = IndexPropertyKey.Property;
+
     private static readonly MewPropertyKey<object?> ItemPropertyKey =
         MewProperty<object?>.RegisterReadOnly<GridViewRow>(nameof(Item), null);
 
@@ -87,7 +91,7 @@ public partial class GridViewRow : Control, IVisualTreeHost, ICommandArgumentSou
     }
 
     /// <summary>Gets the index of the item this row currently holds, or -1 when it holds none.</summary>
-    public int Index => _rowIndex;
+    public int Index => GetValue(IndexProperty);
 
     /// <summary>Gets whether the item this row holds is selected; the row draws its selection from it.</summary>
     public bool IsSelected => GetValue(IsSelectedProperty);
@@ -189,7 +193,7 @@ public partial class GridViewRow : Control, IVisualTreeHost, ICommandArgumentSou
             return;
         }
 
-        _owner.HandleRowPointerDown(_rowIndex, e);
+        _owner.HandleRowPointerDown(Index, e);
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -239,7 +243,7 @@ public partial class GridViewRow : Control, IVisualTreeHost, ICommandArgumentSou
 
     internal void Bind(object? item, int index)
     {
-        _rowIndex = index;
+        SetValue(IndexPropertyKey, index);
         SetValue(ItemPropertyKey, item);
         for (int i = 0; i < _cells.Count; i++)
         {
@@ -256,6 +260,7 @@ public partial class GridViewRow : Control, IVisualTreeHost, ICommandArgumentSou
             _cells[i].Unbind();
         }
 
+        SetValue(IndexPropertyKey, -1);
         SetValue(ItemPropertyKey, null);
         SetAlternate(false, Color.Transparent);
         InvalidateMeasure();
@@ -479,7 +484,7 @@ public partial class GridViewRow : Control, IVisualTreeHost, ICommandArgumentSou
                 return;
             }
 
-            _row._owner.HandleRowPointerDown(_row._rowIndex, e);
+            _row._owner.HandleRowPointerDown(_row.Index, e);
         }
     }
 }
