@@ -114,7 +114,6 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
             User32.ShowWindow(Handle, Window.ShowsWithoutActivation ? ShowWindowCommands.SW_SHOWNA : ShowWindowCommands.SW_SHOW);
             return;
         }
-        _presented = true;
 
         ApplyResolvedStartupPosition();
 
@@ -124,6 +123,9 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
         {
             EnterFullScreen();
         }
+
+        // After the hidden window got its place and size: the messages of that say nothing about its state.
+        _presented = true;
 
         int showCmd;
         if (Window.IsNonActivatingSurface)
@@ -2269,7 +2271,8 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
             _ => Window.WindowState,
         };
         // While fullscreen, the monitor-cover SetWindowPos emits SIZE_RESTORED; do not let it revert the state.
-        if (!_isFullScreen && newState != Window.WindowState)
+        // So does sizing the window before it is first shown, whatever state it is to open in.
+        if (_presented && !_isFullScreen && newState != Window.WindowState)
             Window.SetWindowStateFromBackend(newState);
 
         Window.RaiseClientSizeChanged(widthPx / Window.DpiScale, heightPx / Window.DpiScale);

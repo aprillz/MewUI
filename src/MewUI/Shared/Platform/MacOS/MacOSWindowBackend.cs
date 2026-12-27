@@ -35,6 +35,8 @@ internal sealed class MacOSWindowBackend : IWindowBackend, IWindowSystemBackdrop
     private bool _shown;
     // Ordered out by Hide after the first show; the next PresentSurface orders it in again.
     private bool _hidden;
+    // Set once the window took the state it was to open in; until then not being zoomed says nothing about its state.
+    private bool _startStateApplied;
     // Owner attach requested before the first Show; applied once the window is ordered in (see SetOwner).
     private nint _pendingOwnerHandle;
     private int _needsRender;
@@ -251,9 +253,14 @@ internal sealed class MacOSWindowBackend : IWindowBackend, IWindowSystemBackdrop
         ApplyResolvedStartupPlacement();
         _host.RegisterWindow(_nsWindow, this);
 
+        _startStateApplied = true;
         if (_window.WindowState != Controls.WindowState.Normal)
         {
             SetWindowState(_window.WindowState);
+        }
+        else
+        {
+            SyncZoomState();
         }
         Interlocked.Exchange(ref _needsRender, 1);
         _host.RequestRender();
@@ -1418,7 +1425,7 @@ internal sealed class MacOSWindowBackend : IWindowBackend, IWindowSystemBackdrop
 
     private void SyncZoomState()
     {
-        if (_nsWindow == 0)
+        if (_nsWindow == 0 || !_startStateApplied)
         {
             return;
         }
