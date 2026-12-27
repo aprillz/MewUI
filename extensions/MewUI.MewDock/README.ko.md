@@ -58,8 +58,8 @@ Application.Run(window);
 | `HeaderFactory : Func<DockPane, UIElement?>?` | 커스텀 탭 헤더 콘텐츠를 패널당 한 번 만든다. null이면 기본 헤더. 이름 변경을 따르려면 패널 속성에 바인딩한다. |
 | `TabMenuOpening : EventHandler<DockTabMenuEventArgs>` | 탭 우클릭 메뉴가 열릴 때마다 발생; `e.Menu`에 항목 추가. |
 | `GroupMenuOpening : EventHandler<DockGroupMenuEventArgs>` | 그룹(탭 스트립) 메뉴가 열릴 때마다 발생. |
-| `CenterContent : UIElement?` | 문서 호스트를 커스텀 가운데 요소로 교체. |
-| `ActivePane : DockPane?` / `ActiveGroup : DockGroup?` | 포커스된 패널과 그 그룹. |
+| `CenterContent : UIElement?` | 문서 호스트를 커스텀 가운데 요소로 교체. `CenterContentProperty`로 바인딩 가능. |
+| `ActivePane : DockPane?` / `ActiveGroup : DockGroup?` | 포커스된 패널과 그 그룹. 바인딩 가능한 읽기 전용 속성: `ActivePaneProperty`, `ActiveGroupProperty`. |
 | `DocumentPanes` / `Panes : IReadOnlyList<DockPane>` | 문서 패널 / 툴 패널. |
 | `Groups : IReadOnlyList<DockGroup>` | 모든 탭 그룹. |
 | `ActivePaneChanged : EventHandler<DockPane?>` | 포커스가 다른 패널로 이동할 때 발생. |

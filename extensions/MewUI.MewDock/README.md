@@ -58,8 +58,8 @@ One control that hosts the whole dock space. Add it to a window; it owns the mod
 | `HeaderFactory : Func<DockPane, UIElement?>?` | Custom tab-header content, once per pane; null uses the default header. Bind it to the pane's properties to follow renames. |
 | `TabMenuOpening : EventHandler<DockTabMenuEventArgs>` | Raised each time a tab's right-click menu opens; add items to `e.Menu`. |
 | `GroupMenuOpening : EventHandler<DockGroupMenuEventArgs>` | Raised each time a group's (tab-strip) menu opens. |
-| `CenterContent : UIElement?` | Replace the document host with a custom center element. |
-| `ActivePane : DockPane?` / `ActiveGroup : DockGroup?` | The focused pane and its group. |
+| `CenterContent : UIElement?` | Replace the document host with a custom center element. Bindable with `CenterContentProperty`. |
+| `ActivePane : DockPane?` / `ActiveGroup : DockGroup?` | The focused pane and its group. Bindable read-only properties: `ActivePaneProperty`, `ActiveGroupProperty`. |
 | `DocumentPanes` / `Panes : IReadOnlyList<DockPane>` | Document panes / tool panes. |
 | `Groups : IReadOnlyList<DockGroup>` | Every tab group. |
 | `ActivePaneChanged : EventHandler<DockPane?>` | Raised when focus moves to a different pane. |

@@ -198,4 +198,35 @@ public sealed class HandlePropertyTests
 
         public T Value => GetValue(ValueProperty);
     }
+
+    [TestMethod]
+    public void TheManagerReportsTheActivePaneAndGroup()
+    {
+        var manager = Load(DockedTools(Tool("Explorer"), Tool("Output")));
+        var probe = new Probe<DockPane?>();
+        probe.SetBinding(Probe<DockPane?>.ValueProperty, manager, DockingManager.ActivePaneProperty);
+
+        Pane(manager, "Output").Activate();
+        Assert.AreSame(Pane(manager, "Output"), probe.Value);
+        Assert.AreSame(manager.ActiveGroup, manager.GetValue(DockingManager.ActiveGroupProperty));
+        Assert.AreSame(probe.Value!.Group, manager.ActiveGroup);
+
+        manager.LoadLayout(DockedTools(Tool("Other")));
+        Assert.AreSame(manager.ActivePane, probe.Value);
+    }
+
+    [TestMethod]
+    public void CenterContentFollowsItsSource_AlsoAcrossLayouts()
+    {
+        var manager = new DockingManager();
+        var content = new ObservableValue<UIElement?>(new Border());
+        manager.SetBinding(DockingManager.CenterContentProperty, content);
+
+        manager.LoadLayout(DockedTools(Tool("Explorer")));
+        Assert.Contains(content.Value!, Descendants(manager));
+
+        var shown = content.Value!;
+        content.Value = null;
+        Assert.DoesNotContain(shown, Descendants(manager));
+    }
 }
