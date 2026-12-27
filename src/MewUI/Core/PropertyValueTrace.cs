@@ -21,6 +21,7 @@ internal readonly record struct StyleCascadeEntryTrace(
     bool IsUnset,
     bool HasResolvedValue,
     object? ResolvedValue,
+    MewProperty? SourceProperty,
     bool IsFinal,
     bool IsWinner);
 

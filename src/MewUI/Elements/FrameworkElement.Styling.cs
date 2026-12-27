@@ -46,6 +46,7 @@ public abstract partial class FrameworkElement
         public Dictionary<TargetStyleKey, ResolvedStyleValue>? AppliedTargetValues { get; set; }
 
         public Dictionary<TargetStyleKey, ResolvedStyleValue>? NextTargetValues { get; set; }
+
         // A change handler of a value being written can ask for the style values again.
         public bool IsApplying { get; set; }
 
@@ -53,6 +54,21 @@ public abstract partial class FrameworkElement
 
         public bool ReapplySnaps { get; set; }
 
+        // Null unless a setter of the resolved style chain reads a property.
+        public BoundSetters? Bound { get; set; }
+    }
+
+    private sealed class BoundSetters(Action sourceChangedCallback)
+    {
+        public Action SourceChangedCallback { get; } = sourceChangedCallback;
+
+        // The setters in effect that read a property, each after the one that supplies what it reads.
+        public List<Setter> Winners { get; } = new();
+
+        public int[] ObservedSourceIds { get; set; } = [];
+
+        // A property they read changed since they were resolved.
+        public bool SourcesChanged { get; set; }
     }
 
     private readonly record struct TargetStyleKey(string Name, int PropertyId)
@@ -239,6 +255,7 @@ public abstract partial class FrameworkElement
         state.Style = style;
         state.ContextVersion = ContextVersion;
         ObserveConditionProperties(state, defaultStyle?.ConditionPropertyIds ?? [], style?.ConditionPropertyIds ?? []);
+        ObserveSourceProperties(state, defaultStyle?.SourcePropertyIds ?? [], style?.SourcePropertyIds ?? []);
         state.ConditionsChanged = false;
 
         if (style == null && defaultStyle == null && !StylesByDefault && !state.IsApplying &&
@@ -265,13 +282,39 @@ public abstract partial class FrameworkElement
 
     private void ObserveConditionProperties(StyleState state, int[] defaultIds, int[] styleIds)
     {
-        var observed = state.ObservedConditionIds;
-        if (observed.Length == 0 && defaultIds.Length == 0 && styleIds.Length == 0)
+        if (state.ObservedConditionIds.Length > 0 || defaultIds.Length > 0 || styleIds.Length > 0)
+        {
+            var callback = state.ConditionChangedCallback ??= OnConditionPropertyChanged;
+            state.ObservedConditionIds = ObserveProperties(state.ObservedConditionIds, defaultIds, styleIds, callback);
+        }
+    }
+
+    private void ObserveSourceProperties(StyleState state, int[] defaultIds, int[] styleIds)
+    {
+        if (defaultIds.Length > 0 || styleIds.Length > 0)
+        {
+            state.Bound ??= new BoundSetters(OnSourcePropertyChanged);
+        }
+
+        var bound = state.Bound;
+        if (bound == null)
         {
             return;
         }
 
-        var callback = state.ConditionChangedCallback ??= OnConditionPropertyChanged;
+        bound.ObservedSourceIds = ObserveProperties(bound.ObservedSourceIds, defaultIds, styleIds, bound.SourceChangedCallback);
+        if (bound.ObservedSourceIds.Length == 0)
+        {
+            state.Bound = null;
+        }
+    }
+
+    /// <summary>
+    /// Moves <paramref name="callback"/> from the properties in <paramref name="observed"/> to those either style names;
+    /// returns the ones observed now.
+    /// </summary>
+    private int[] ObserveProperties(int[] observed, int[] defaultIds, int[] styleIds, Action callback)
+    {
         for (int i = 0; i < observed.Length; i++)
         {
             RemovePropertyBindingCallback(observed[i], callback);
@@ -306,7 +349,7 @@ public abstract partial class FrameworkElement
             AddPropertyBindingCallback(next[i], callback);
         }
 
-        state.ObservedConditionIds = next;
+        return next;
     }
 
     private static int AppendDistinct(int[] target, int count, int[] ids)
@@ -324,6 +367,8 @@ public abstract partial class FrameworkElement
 
     internal int ObservedConditionPropertyCount => _styleState?.ObservedConditionIds.Length ?? 0;
 
+    internal int ObservedSourcePropertyCount => _styleState?.Bound?.ObservedSourceIds.Length ?? 0;
+
     private void OnConditionPropertyChanged()
     {
         var state = _styleState;
@@ -334,6 +379,22 @@ public abstract partial class FrameworkElement
 
         state.ConditionsChanged = true;
         InvalidateVisualState();
+    }
+
+    private void OnSourcePropertyChanged()
+    {
+        var state = _styleState;
+        var bound = state?.Bound;
+        if (state == null || bound == null)
+        {
+            return;
+        }
+
+        bound.SourcesChanged = true;
+        if (!state.IsApplying && bound.Winners.Count > 0)
+        {
+            ApplyPendingStyleValues(state);
+        }
     }
 
     private void ValidateStyleTarget(Style? style)
@@ -479,6 +540,7 @@ public abstract partial class FrameworkElement
     /// property-system source.
     /// </summary>
     private void ApplyStyleValues(StyleState state, bool snap)
+    {
         state.ReapplyPending = true;
         state.ReapplySnaps = snap;
         if (!state.IsApplying)
@@ -487,7 +549,9 @@ public abstract partial class FrameworkElement
         }
     }
 
-    /// <summary>Applies the style values that were asked for.</summary>
+    /// <summary>
+    /// Applies the style values that were asked for, or only those that read a property when no more than that changed.
+    /// </summary>
     private void ApplyPendingStyleValues(StyleState state)
     {
         // A change handler of a value written here can ask again. The maps are being walked then, so it only leaves a mark.
@@ -496,33 +560,50 @@ public abstract partial class FrameworkElement
         {
             const int MAX_MERGED_PASSES = 4;
             int pass = 0;
+            bool snap = false;
             do
             {
-                state.ReapplyPending = false;
-                ApplyStyleValuesCore(state, state.ReapplySnaps);
+                if (state.ReapplyPending)
+                {
+                    state.ReapplyPending = false;
+                    snap = state.ReapplySnaps;
+                    ApplyStyleValuesCore(state, snap);
+                }
+                else if (state.Bound is BoundSetters bound)
+                {
+                    WriteBoundStyleValues(state, bound, snap);
+                }
             }
-            while (state.ReapplyPending && ++pass < MAX_MERGED_PASSES);
+            while (HasPendingStyleValues(state) && ++pass < MAX_MERGED_PASSES);
 
-            if (state.ReapplyPending)
+            if (HasPendingStyleValues(state))
             {
                 Debug.WriteLine(
-                    $"MewUI: the style of {GetType().Name} did not settle after {MAX_MERGED_PASSES} passes; a change handler keeps restyling the element.");
+                    $"MewUI: the style of {GetType().Name} did not settle after {MAX_MERGED_PASSES} passes; a change handler keeps restyling the element, or setters of its styles read each other.");
             }
         }
         finally
         {
             state.IsApplying = false;
             state.ReapplyPending = false;
+            if (state.Bound is BoundSetters bound)
+            {
+                bound.SourcesChanged = false;
+            }
         }
     }
 
+    private static bool HasPendingStyleValues(StyleState state)
+        => state.ReapplyPending || state.Bound is { SourcesChanged: true };
+
     private void ApplyStyleValuesCore(StyleState state, bool snap)
-    {
     {
         var next = state.NextValues ??= new();
         next.Clear();
         var nextTargets = state.NextTargetValues;
         nextTargets?.Clear();
+        var bound = state.Bound;
+        bound?.Winners.Clear();
         var collector = new ResolvedValueCollector
         {
             Flags = state.Flags,
@@ -531,6 +612,7 @@ public abstract partial class FrameworkElement
             Theme = Theme,
             Result = next,
             TargetResult = nextTargets,
+            Bound = bound?.Winners,
         };
         StyleDeclarationOrder.Visit(state.DefaultStyle, state.Style, state.ApplicationStyleChain, ref collector);
         nextTargets = collector.TargetResult;
@@ -549,11 +631,76 @@ public abstract partial class FrameworkElement
 
         foreach (var pair in next)
         {
-            ApplyStyleCandidate(state, pair.Value.Property, pair.Value.Value, hasValue: true, pair.Value.Trigger, snap);
+            if (!ReferenceEquals(pair.Value.Value, SetterSources.Unresolved))
+            {
+                ApplyStyleCandidate(state, pair.Value.Property, pair.Value.Value, hasValue: true, pair.Value.Trigger, snap);
+            }
         }
 
         (state.AppliedValues, state.NextValues) = (next, applied);
         ApplyTargetStyleValues(state, nextTargets, snap);
+
+        if (bound != null)
+        {
+            if (!SetterSources.Order(bound.Winners))
+            {
+                Debug.WriteLine(
+                    $"MewUI: setters of the default style and the application style of {GetType().Name} read each other in a circle.");
+            }
+
+            WriteBoundStyleValues(state, bound, snap);
+        }
+    }
+
+    /// <summary>
+    /// Resolves the setters in effect that read a property and writes the values that differ from the ones they gave last.
+    /// </summary>
+    private void WriteBoundStyleValues(StyleState state, BoundSetters bound, bool snap)
+    {
+        bound.SourcesChanged = false;
+        for (int i = 0; i < bound.Winners.Count; i++)
+        {
+            var setter = bound.Winners[i];
+            if (setter.TargetName == null)
+            {
+                WriteBoundValue(state.AppliedValues!, state, setter, snap);
+            }
+            else
+            {
+                WriteBoundTargetValue(state.AppliedTargetValues!, setter, setter.TargetName, snap);
+            }
+        }
+    }
+
+    private void WriteBoundValue(Dictionary<int, ResolvedStyleValue> values, StyleState state, Setter setter, bool snap)
+    {
+        // With a transition of its own the property heads for where the source ends, or every step would start it over.
+        var applied = values[setter.Property.Id];
+        bool animates = FindAppliedTransition(state, setter.Property.Id, applied.Trigger) != null;
+        object value = setter.ResolveValue(Theme, this, settled: animates);
+        if (!Equals(value, applied.Value))
+        {
+            ApplyStyleCandidate(state, setter.Property, value, hasValue: true, applied.Trigger, snap);
+            values[setter.Property.Id] = applied with { Value = value };
+        }
+    }
+
+    private void WriteBoundTargetValue(
+        Dictionary<TargetStyleKey, ResolvedStyleValue> values,
+        Setter setter,
+        string targetName,
+        bool snap)
+    {
+        var key = new TargetStyleKey(targetName, setter.Property.Id);
+        var applied = values[key];
+        bool animates = FindStyleTarget(targetName) is FrameworkElement target &&
+            target.FindStyleTransition(setter.Property.Id) != null;
+        object value = setter.ResolveValue(Theme, this, settled: animates);
+        if (!Equals(value, applied.Value))
+        {
+            WriteTargetStyleValue(targetName, setter.Property, value, hasValue: true, snap);
+            values[key] = applied with { Value = value };
+        }
     }
 
     /// <summary>The element the applied template registered under <paramref name="name"/>; null when there is none.</summary>
@@ -580,7 +727,10 @@ public abstract partial class FrameworkElement
         {
             foreach (var pair in next)
             {
-                WriteTargetStyleValue(pair.Key.Name, pair.Value.Property, pair.Value.Value, hasValue: true, snap);
+                if (!ReferenceEquals(pair.Value.Value, SetterSources.Unresolved))
+                {
+                    WriteTargetStyleValue(pair.Key.Name, pair.Value.Property, pair.Value.Value, hasValue: true, snap);
+                }
             }
         }
 
@@ -592,8 +742,9 @@ public abstract partial class FrameworkElement
     /// </summary>
     private protected void ApplyTargetStyleValuesToNewTemplate()
     {
-        var applied = _styleState?.AppliedTargetValues;
-        if (applied == null)
+        var state = _styleState;
+        var applied = state?.AppliedTargetValues;
+        if (state == null || applied == null)
         {
             return;
         }
@@ -739,6 +890,7 @@ public abstract partial class FrameworkElement
                 trigger == null ? style.Setters : trigger.Setters,
                 Property,
                 isActive: trigger == null || trigger.Matches(Flags, CustomFlags, Target),
+                Target,
                 Theme,
                 Entries,
                 ref FinalEntryIndex);
@@ -753,6 +905,7 @@ public abstract partial class FrameworkElement
         IReadOnlyList<SetterBase> setters,
         MewProperty property,
         bool isActive,
+        MewObject target,
         Theme theme,
         List<StyleCascadeEntryTrace> entries,
         ref int finalEntryIndex)
@@ -767,9 +920,9 @@ public abstract partial class FrameworkElement
 
             bool isUnset = setter is UnsetSetter;
             bool hasResolvedValue = setter is Setter valueSetter &&
-                (isActive || valueSetter.ThemeResolver == null);
+                (isActive || (valueSetter.ThemeResolver == null && valueSetter.SourceProperty == null));
             object? resolvedValue = hasResolvedValue
-                ? ((Setter)setter).ResolveValue(theme)
+                ? ((Setter)setter).ResolveValue(theme, target)
                 : null;
             int entryIndex = entries.Count;
             entries.Add(new StyleCascadeEntryTrace(
@@ -781,6 +934,7 @@ public abstract partial class FrameworkElement
                 isUnset,
                 hasResolvedValue,
                 resolvedValue,
+                setter.SourceProperty,
                 IsFinal: false,
                 IsWinner: false));
 
@@ -801,6 +955,7 @@ public abstract partial class FrameworkElement
         public Theme Theme;
         public Dictionary<int, ResolvedStyleValue> Result;
         public Dictionary<TargetStyleKey, ResolvedStyleValue>? TargetResult;
+        public List<Setter>? Bound;
 
         public void Visit(Style style, StateTrigger? trigger, bool reachedFromDefaultStyle)
         {
@@ -814,7 +969,15 @@ public abstract partial class FrameworkElement
             {
                 if (setters[i] is Setter setter)
                 {
-                    var resolved = new ResolvedStyleValue(setter.Property, setter.ResolveValue(Theme), style, trigger);
+                    if (Bound != null)
+                    {
+                        SetterSources.Declare(Bound, setter);
+                    }
+
+                    object value = setter.SourceProperty == null
+                        ? setter.ResolveValue(Theme, Target)
+                        : SetterSources.Unresolved;
+                    var resolved = new ResolvedStyleValue(setter.Property, value, style, trigger);
                     if (setter.TargetName == null)
                     {
                         Result[setter.Property.Id] = resolved;
@@ -827,6 +990,10 @@ public abstract partial class FrameworkElement
                 else if (setters[i] is UnsetSetter unset)
                 {
                     Result.Remove(unset.Property.Id);
+                    if (Bound != null)
+                    {
+                        SetterSources.Remove(Bound, targetName: null, unset.Property);
+                    }
                 }
             }
         }
@@ -885,5 +1052,6 @@ public abstract partial class FrameworkElement
         state.Style = null;
         state.ApplicationStyleChain = null;
         ObserveConditionProperties(state, [], []);
+        ObserveSourceProperties(state, [], []);
     }
 }

@@ -222,6 +222,11 @@ internal sealed class DebugPropertyPanel : UserControl
                 string origin = finalStyleEntry.Trigger == null
                     ? "setter"
                     : $"trigger {FormatTrigger(finalStyleEntry.Trigger)}";
+                if (finalStyleEntry.SourceProperty != null)
+                {
+                    origin += $" reading {finalStyleEntry.SourceProperty.Name}";
+                }
+
                 string outcome;
                 if (finalStyleEntry.IsUnset)
                 {

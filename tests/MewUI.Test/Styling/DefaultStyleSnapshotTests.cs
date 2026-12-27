@@ -177,7 +177,9 @@ public sealed class DefaultStyleSnapshotTests
 
                 values[name] = property.StartsWith("Font", StringComparison.Ordinal)
                     ? "set"
-                    : Describe(setter.ResolveValue(theme));
+                    : setter.SourceProperty is MewProperty source
+                        ? "reads " + source.Name
+                        : Describe(setter.ResolveValue(theme, new Border()));
             }
             else
             {
