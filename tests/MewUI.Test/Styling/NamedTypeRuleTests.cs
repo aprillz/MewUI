@@ -42,6 +42,62 @@ public sealed class NamedTypeRuleTests
     }
 
     [TestMethod]
+    public void ARuleOfTheExactType_WinsOverOneOfABaseType_WhicheverNamesItsStyle()
+    {
+        var named = StyledBy(new StyleSheet().With("test-button", RedButton).With<Control>(BaseBlue()).WithName<Button>("test-button"));
+        Assert.AreEqual(Color.Red, named.Background, "a rule of a base type hid the named rule of the exact type");
+
+        var held = StyledBy(new StyleSheet().With("test-control", BaseBlue).WithName<Control>("test-control").With<Button>(RedButton()));
+        Assert.AreEqual(Color.Red, held.Background);
+    }
+
+    [TestMethod]
+    public void OfTwoRulesForOneType_TheLastDefinedWins_WhicheverNamesItsStyle()
+    {
+        var namedLast = StyledBy(new StyleSheet().With("test-button", RedButton).With<Button>(BlueButton()).WithName<Button>("test-button"));
+        Assert.AreEqual(Color.Red, namedLast.Background);
+
+        var heldLast = StyledBy(new StyleSheet().With("test-button", RedButton).WithName<Button>("test-button").With<Button>(BlueButton()));
+        Assert.AreEqual(Color.Blue, heldLast.Background);
+    }
+
+    [TestMethod]
+    public void ARuleOfTheApplicationSheet_MayNameItsStyle()
+    {
+        TestPlatformHosts.EnsureRegistered();
+        var button = new Button { Content = new TextBlock { Text = "Hit" } };
+        var window = new Window { Content = button };
+        window.AttachBackend(new HeadlessWindowBackend());
+        window.SetClientSizeDip(200, 100);
+
+        Color background = default;
+        TestPlatformHosts.Queue.Enqueue(new StyleHost((app, mainWindow) =>
+        {
+            app.StyleSheet = new StyleSheet().With("test-button", RedButton).WithName<Button>("test-button");
+            mainWindow.PerformLayout();
+            mainWindow.ForceStyleSnap();
+            background = button.GetStyleCascadeTrace(Control.BackgroundProperty).StyleValue is Color color ? color : default;
+        }));
+        Application.Run(window);
+
+        Assert.AreEqual(Color.Red, background);
+    }
+
+    private static Style BaseBlue() => new(typeof(Control)) { Setters = [Setter.Create(Control.BackgroundProperty, Color.Blue)] };
+
+    private static Button StyledBy(StyleSheet sheet)
+    {
+        var button = new Button { Content = new TextBlock { Text = "Hit" } };
+        var window = HeadlessWindow.Create();
+        window.StyleSheet = sheet;
+        window.Content = button;
+        window.PerformLayout();
+        window.ForceStyleSnap();
+        window.Close();
+        return button;
+    }
+
+    [TestMethod]
     public void ANearerScopeRedefinesTheNameTheRulePointsAt()
     {
         var outer = new Button { Content = new TextBlock { Text = "Outer" } };

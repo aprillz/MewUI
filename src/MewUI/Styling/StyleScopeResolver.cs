@@ -32,11 +32,37 @@ internal static class StyleScopeResolver
     {
         unresolvedName = null;
         resolvedName = null;
-        var style = Resolve(
-            control, styleName, applicationStyleSheet, allowNamedTypeRules: true, ref unresolvedName, ref resolvedName);
-        if (style != null && styleName != null)
+        ArgumentNullException.ThrowIfNull(control);
+
+        string? name = styleName;
+        if (name == null)
         {
-            resolvedName = styleName;
+            var rule = FindTypeRule(control, applicationStyleSheet);
+            if (rule is not StyleTypeRule found)
+            {
+                return null;
+            }
+
+            if (found.Style != null)
+            {
+                return found.Style;
+            }
+
+            // The name is resolved from the control's own chain, so it reaches keys defined further out and a
+            // nearer scope can redefine one.
+            name = found.Name!;
+        }
+
+        var style = ResolveName(control, name, applicationStyleSheet);
+        if (style != null)
+        {
+            resolvedName = name;
+        }
+        else if (styleName == null)
+        {
+            // Reported rather than thrown here: the caller knows whether the scope chain is complete yet,
+            // and treats this the way it treats a control's own StyleName that resolved to nothing.
+            unresolvedName = name;
         }
 
         return style;
@@ -64,19 +90,31 @@ internal static class StyleScopeResolver
         return applicationStyleSheet?.GetApplicationDefined(name, liveLookup);
     }
 
-    private static Style? Resolve(
-        FrameworkElement control,
-        string? styleName,
-        StyleSheet? applicationStyleSheet,
-        bool allowNamedTypeRules,
-        ref string? unresolvedName,
-        ref string? resolvedName)
+    private static Style? ResolveName(FrameworkElement control, string name, StyleSheet? applicationStyleSheet)
     {
-        ArgumentNullException.ThrowIfNull(control);
+        bool liveLookup = control.FindVisualRoot() is Window;
+        for (Element? current = control; current != null; current = current.ContextParent)
+        {
+            if (current is FrameworkElement { StyleSheet: StyleSheet sheet } && Lookup(sheet, name, liveLookup) is Style style)
+            {
+                return style;
+            }
+        }
 
-        Type controlType = control.GetType();
+        // A framework name belongs to the framework rather than to an application's style sheet, so a tree
+        // with no Application behind it - a test host, a tool - still resolves it.
+        return (applicationStyleSheet != null ? Lookup(applicationStyleSheet, name, liveLookup) : null)
+            ?? FrameworkNamedStyles.GetStyle(name);
+    }
+
+    private static Style? Lookup(StyleSheet sheet, string name, bool liveLookup)
+        => liveLookup ? sheet.GetLive(name) : sheet.Get(name);
+
+    /// <summary>The type rule of the nearest sheet that has one for the control, whether it holds its style or names it.</summary>
+    private static StyleTypeRule? FindTypeRule(FrameworkElement control, StyleSheet? applicationStyleSheet)
+    {
         FrameworkElement? boundary = null;
-        if (styleName == null && !control.StylesByDefault)
+        if (!control.StylesByDefault)
         {
             if (!StyleSheet.NonControlTypeRulesExist)
             {
@@ -88,86 +126,23 @@ internal static class StyleScopeResolver
             boundary = control.TemplatedParent;
         }
 
+        Type controlType = control.GetType();
         bool liveLookup = control.FindVisualRoot() is Window;
         for (Element? current = control; current != null; current = current.ContextParent)
         {
-            bool atBoundary = ReferenceEquals(current, boundary);
-            if (current is not FrameworkElement { StyleSheet: { } sheet })
+            if (current is FrameworkElement { StyleSheet: StyleSheet sheet } &&
+                sheet.FindTypeRule(controlType, liveLookup) is StyleTypeRule rule)
             {
-                if (atBoundary)
-                {
-                    return null;
-                }
-
-                continue;
+                return rule;
             }
 
-            Style? style = Lookup(sheet, styleName, controlType, liveLookup);
-            if (style != null)
-            {
-                return style;
-            }
-
-            if (atBoundary && sheet.GetTypeRuleName(controlType) == null)
+            if (ReferenceEquals(current, boundary))
             {
                 return null;
             }
-
-            // A type rule that names its style rather than holding it: the name is resolved from the
-            // control's own chain, so it reaches keys defined further out and a nearer scope can redefine
-            // one. The flag, not the shape of the lookup, is what stops that walk naming a rule again.
-            if (!allowNamedTypeRules || styleName != null)
-            {
-                continue;
-            }
-
-            if (sheet.GetTypeRuleName(controlType) is not string ruleName)
-            {
-                continue;
-            }
-
-            var named = Resolve(
-                control, ruleName, applicationStyleSheet, allowNamedTypeRules: false, ref unresolvedName, ref resolvedName);
-            if (named != null)
-            {
-                resolvedName = ruleName;
-                return named;
-            }
-
-            // Reported rather than thrown here: the caller knows whether the scope chain is complete yet,
-            // and treats this the way it treats a control's own StyleName that resolved to nothing.
-            unresolvedName = ruleName;
-            return null;
         }
 
-        if (boundary != null)
-        {
-            return null;
-        }
-
-        if (applicationStyleSheet != null &&
-            Lookup(applicationStyleSheet, styleName, controlType, liveLookup) is Style applicationStyle)
-        {
-            return applicationStyle;
-        }
-
-        // A framework name belongs to the framework rather than to an application's style sheet, so a tree
-        // with no Application behind it - a test host, a tool - still resolves it.
-        return styleName != null ? FrameworkNamedStyles.GetStyle(styleName) : null;
-    }
-
-    private static Style? Lookup(
-        StyleSheet sheet,
-        string? styleName,
-        Type controlType,
-        bool liveLookup)
-    {
-        if (styleName != null)
-        {
-            return liveLookup ? sheet.GetLive(styleName) : sheet.Get(styleName);
-        }
-
-        return liveLookup ? sheet.GetLiveByType(controlType) : sheet.GetByType(controlType);
+        return boundary == null ? applicationStyleSheet?.FindTypeRule(controlType, liveLookup) : null;
     }
 
     internal static string DescribeScopes(FrameworkElement control, bool includesApplication)
