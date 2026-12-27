@@ -19,9 +19,9 @@ public sealed class StyleSheet
 
     // The names whose definition here is the framework's own, put in by its registration rather than by the application.
     private HashSet<string>? _frameworkNames;
-    private List<(Type Type, Style Style)>? _typeRules;
-    private (Type Type, Style Style)[]? _frozenTypeRules;
-    private List<(Type Type, string Name)>? _typeRuleNames;
+
+    // Every type rule in the order it was defined, whether it holds its style or names it.
+    private List<StyleTypeRule>? _typeRules;
     private bool _isFrozen;
     private static volatile bool _nonControlTypeRulesExist;
 
@@ -112,8 +112,7 @@ public sealed class StyleSheet
         lock (_sync)
         {
             ThrowIfFrozen();
-            _typeRules ??= new();
-            _typeRules.Add((typeof(T), style));
+            (_typeRules ??= new()).Add(new(typeof(T), style, Name: null));
             NoteTypeRule(typeof(T));
         }
     }
@@ -135,37 +134,49 @@ public sealed class StyleSheet
         lock (_sync)
         {
             ThrowIfFrozen();
-            _typeRuleNames ??= new();
-            _typeRuleNames.Add((typeof(T), styleName));
+            (_typeRules ??= new()).Add(new(typeof(T), Style: null, styleName));
             NoteTypeRule(typeof(T));
         }
     }
 
-    /// <summary>The name a rule gives the control type, or null when this sheet names none for it.</summary>
-    internal string? GetTypeRuleName(Type controlType)
+    /// <summary>
+    /// The rule this sheet gives the control type: the one of the exact type first and then of its base types, and the
+    /// last one defined of a type; null when it gives none.
+    /// </summary>
+    internal StyleTypeRule? FindTypeRule(Type controlType, bool live)
     {
+        if (live)
+        {
+            Freeze();
+        }
+
         lock (_sync)
         {
-            if (_typeRuleNames == null)
-            {
-                return null;
-            }
+            return FindTypeRuleNoLock(controlType, holdsStyle: false);
+        }
+    }
 
-            for (Type? candidate = controlType;
-                 candidate != null && typeof(Controls.FrameworkElement).IsAssignableFrom(candidate);
-                 candidate = candidate.BaseType)
-            {
-                for (int i = _typeRuleNames.Count - 1; i >= 0; i--)
-                {
-                    if (_typeRuleNames[i].Type == candidate)
-                    {
-                        return _typeRuleNames[i].Name;
-                    }
-                }
-            }
-
+    private StyleTypeRule? FindTypeRuleNoLock(Type controlType, bool holdsStyle)
+    {
+        if (_typeRules == null)
+        {
             return null;
         }
+
+        for (Type? candidate = controlType;
+             candidate != null && typeof(Controls.FrameworkElement).IsAssignableFrom(candidate);
+             candidate = candidate.BaseType)
+        {
+            for (int i = _typeRules.Count - 1; i >= 0; i--)
+            {
+                if (_typeRules[i].Type == candidate && (!holdsStyle || _typeRules[i].Style != null))
+                {
+                    return _typeRules[i];
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -189,10 +200,9 @@ public sealed class StyleSheet
                 style.Freeze();
             }
 
-            _frozenTypeRules = _typeRules?.ToArray() ?? [];
-            for (int i = 0; i < _frozenTypeRules.Length; i++)
+            for (int i = 0; i < _typeRules?.Count; i++)
             {
-                _frozenTypeRules[i].Style.Freeze();
+                _typeRules[i].Style?.Freeze();
             }
 
             _isFrozen = true;
@@ -261,7 +271,7 @@ public sealed class StyleSheet
 
     /// <summary>
     /// Gets the type rule style for the given control type, checking the exact type first and then its
-    /// base types; null when none matches.
+    /// base types; null when none matches. A rule that names its style is not considered.
     /// </summary>
     public Style? GetByType(Type controlType)
     {
@@ -275,24 +285,7 @@ public sealed class StyleSheet
 
         lock (_sync)
         {
-            IReadOnlyList<(Type Type, Style Style)> rules = _isFrozen
-                ? _frozenTypeRules!
-                : _typeRules ?? [];
-
-            for (Type? candidate = controlType;
-                 candidate != null && typeof(Controls.FrameworkElement).IsAssignableFrom(candidate);
-                 candidate = candidate.BaseType)
-            {
-                for (int i = rules.Count - 1; i >= 0; i--)
-                {
-                    if (rules[i].Type == candidate)
-                    {
-                        return rules[i].Style;
-                    }
-                }
-            }
-
-            return null;
+            return FindTypeRuleNoLock(controlType, holdsStyle: true)?.Style;
         }
     }
 
@@ -300,12 +293,6 @@ public sealed class StyleSheet
     {
         Freeze();
         return Get(name);
-    }
-
-    internal Style? GetLiveByType(Type controlType)
-    {
-        Freeze();
-        return GetByType(controlType);
     }
 
     /// <summary>
@@ -329,4 +316,10 @@ public sealed class StyleSheet
                 "This StyleSheet is frozen. Build and assign a new StyleSheet to change live styles.");
         }
     }
+}
+
+/// <summary>What a style sheet gives the elements of a type: a style, or the name of one.</summary>
+internal readonly record struct StyleTypeRule(Type Type, Style? Style, string? Name)
+{
+    public override string ToString() => nameof(StyleTypeRule);
 }
