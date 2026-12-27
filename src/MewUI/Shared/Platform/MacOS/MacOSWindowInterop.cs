@@ -2333,6 +2333,25 @@ internal static unsafe class MacOSWindowInterop
     }
 
     [UnmanagedCallersOnly]
+    private static void MewUIWindowDelegate_windowDidChangeOcclusionState(nint self, nint sel, nint notification)
+    {
+        try
+        {
+            if (notification == 0)
+            {
+                return;
+            }
+
+            nint window = GetWindowFromNotification(notification);
+            if (window != 0 && TryGetWindowCloseTarget(window, out var backend))
+            {
+                backend.HandleOcclusionStateChanged();
+            }
+        }
+        catch { }
+    }
+
+    [UnmanagedCallersOnly]
     private static void MewUIWindowDelegate_windowDidEnterFullScreen(nint self, nint sel, nint notification)
     {
         try
@@ -2563,6 +2582,9 @@ internal static unsafe class MacOSWindowInterop
 
                 var deminiaturizeImp = (nint)(delegate* unmanaged<nint, nint, nint, void>)&MewUIWindowDelegate_windowDidDeminiaturize;
                 AddMethodLogged(cls, ObjC.Sel("windowDidDeminiaturize:"), deminiaturizeImp, "v@:@");
+
+                var occlusionImp = (nint)(delegate* unmanaged<nint, nint, nint, void>)&MewUIWindowDelegate_windowDidChangeOcclusionState;
+                AddMethodLogged(cls, ObjC.Sel("windowDidChangeOcclusionState:"), occlusionImp, "v@:@");
 
                 var enterFullScreenImp = (nint)(delegate* unmanaged<nint, nint, nint, void>)&MewUIWindowDelegate_windowDidEnterFullScreen;
                 AddMethodLogged(cls, ObjC.Sel("windowDidEnterFullScreen:"), enterFullScreenImp, "v@:@");

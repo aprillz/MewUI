@@ -690,7 +690,7 @@ public sealed class MacOSPlatformHost : IPlatformHost
         List<nint>? closed = null;
         foreach (var kvp in _windows)
         {
-            if (!kvp.Value.IsHidden && !MacOSInterop.IsWindowVisible(kvp.Key) && !MacOSInterop.IsWindowMiniaturized(kvp.Key))
+            if (kvp.Value.IsClosed)
             {
                 (closed ??= new List<nint>()).Add(kvp.Key);
             }
