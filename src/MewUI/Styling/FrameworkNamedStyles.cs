@@ -4,6 +4,8 @@ internal static class FrameworkNamedStyles
 {
     private static readonly object _sync = new();
     private static readonly Dictionary<string, Func<Style>> _factories = new(StringComparer.Ordinal);
+    // Replaced rather than cleared, so a style built for the old one is not published to the new one.
+    private static Dictionary<string, Style> _styles = new(StringComparer.Ordinal);
 
     internal static bool Register(string name, Func<Style> factory)
     {
@@ -48,23 +50,46 @@ internal static class FrameworkNamedStyles
     /// </summary>
     internal static Style? GetStyle(string name)
     {
-        lock (_sync)
+        while (true)
         {
-            if (_styles.TryGetValue(name, out var style))
+            Func<Style>? factory;
+            Dictionary<string, Style> styles;
+            lock (_sync)
             {
-                return style;
+                styles = _styles;
+                if (styles.TryGetValue(name, out var style))
+                {
+                    return style;
+                }
+
+                if (!_factories.TryGetValue(name, out factory))
+                {
+                    return null;
+                }
             }
 
-            if (!_factories.TryGetValue(name, out var factory))
+            var built = StyleFactory.Build(_sync, name, factory, DescribeFactoryCycle);
+            lock (_sync)
             {
-                return null;
+                // A reset that ran meanwhile asks for a style built again.
+                if (ReferenceEquals(styles, _styles))
+                {
+                    styles.TryAdd(name, built);
+                    return styles[name];
+                }
             }
-
-            style = factory();
-            _styles[name] = style;
-            return style;
         }
     }
 
-    private static readonly Dictionary<string, Style> _styles = new(StringComparer.Ordinal);
+    /// <summary>Drops the instantiated styles, so the next lookup runs the factories again.</summary>
+    internal static void ClearInstantiatedStyles()
+    {
+        lock (_sync)
+        {
+            _styles = new(StringComparer.Ordinal);
+        }
+    }
+
+    private static string DescribeFactoryCycle(string name)
+        => $"The framework style factory '{name}' asked for the style it is building.";
 }

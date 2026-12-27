@@ -12,9 +12,10 @@ public static class DefaultStyles
     // Style resolution can run on multiple UI threads (per-window loops, parallel tests);
     // the cache must not be mutated concurrently.
     private static readonly object _stylesLock = new();
-    private static Dictionary<Type, Style>? _styles;
+    // Replaced rather than cleared, so a style built for the old one is not published to the new one.
+    private static Dictionary<Type, Style> _styles = [];
     private static readonly Dictionary<Type, Func<Style>> _styleFactories = [];
-    // Types whose static constructor this class already forced, so a type without a style costs one runtime call.
+    // Types whose static constructor this class forced to its end, so a type without a style costs one runtime call.
     private static readonly HashSet<Type> _classConstructorRun = [];
     // The default style each concrete type resolves through its base chain, null included.
     private static readonly Dictionary<Type, Style?> _typeChainStyles = [];
@@ -64,10 +65,13 @@ public static class DefaultStyles
     /// <remarks>
     /// Call it from a static field initializer of the control and declare a static constructor, so the
     /// registration runs before the first instance looks its style up. The factory runs on that first lookup
-    /// and must build its values from theme resolvers, since one style instance serves every theme. Always
-    /// returns true, so the call can initialize the field.
+    /// and must build its values from theme resolvers, since one style instance serves every theme. To start from the
+    /// default style of a base type, set <see cref="Style.BasedOn"/> to <see cref="Style.ForType{T}()"/> of that type.
+    /// Always returns true, so the call can initialize the field.
     /// </remarks>
-    /// <exception cref="InvalidOperationException">On lookup, when the factory's style does not target the control type.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// On lookup, when the factory's style does not target the control type or the factory asks for the style it is building.
+    /// </exception>
     public static bool Register<TControl>(Func<Style> factory) where TControl : FrameworkElement
     {
         ArgumentNullException.ThrowIfNull(factory);
@@ -165,14 +169,14 @@ public static class DefaultStyles
     /// </summary>
     public static Style? GetStyle(Type controlType)
     {
+        if (TryGetStyle(controlType, out var style))
+        {
+            return style;
+        }
+
         lock (_stylesLock)
         {
-            if (TryGetStyleNoLock(controlType, out var style))
-            {
-                return style;
-            }
-
-            if (!_classConstructorRun.Add(controlType))
+            if (_classConstructorRun.Contains(controlType))
             {
                 return null;
             }
@@ -182,38 +186,61 @@ public static class DefaultStyles
         // prove it has run on every runtime (Mono AOT defers it past the base constructor call), so force
         // it outside the lock and look once more.
         RunClassConstructor(controlType);
+        TryGetStyle(controlType, out style);
         lock (_stylesLock)
         {
-            TryGetStyleNoLock(controlType, out var style);
-            return style;
+            // Noted only once the constructor has finished: until then another thread has to wait for it as well.
+            _classConstructorRun.Add(controlType);
         }
+
+        return style;
     }
 
-    private static bool TryGetStyleNoLock(Type controlType, out Style? style)
+    private static bool TryGetStyle(Type controlType, out Style? style)
     {
-        _styles ??= new Dictionary<Type, Style>();
-        if (_styles.TryGetValue(controlType, out style))
+        while (true)
         {
-            return true;
-        }
+            Func<Style>? factory;
+            Dictionary<Type, Style> styles;
+            lock (_stylesLock)
+            {
+                styles = _styles;
+                if (styles.TryGetValue(controlType, out style))
+                {
+                    return true;
+                }
 
-        if (!_styleFactories.TryGetValue(controlType, out var factory))
-        {
-            style = null;
-            return false;
-        }
+                if (!_styleFactories.TryGetValue(controlType, out factory))
+                {
+                    style = null;
+                    return false;
+                }
+            }
 
-        style = factory();
-        if (!style.TargetType.IsAssignableFrom(controlType))
-        {
-            throw new InvalidOperationException(
-                $"The default style registered for '{controlType.FullName}' targets '{style.TargetType.FullName}'.");
-        }
+            var built = StyleFactory.Build(_stylesLock, controlType, factory, DescribeFactoryCycle);
+            if (!built.TargetType.IsAssignableFrom(controlType))
+            {
+                throw new InvalidOperationException(
+                    $"The default style registered for '{controlType.FullName}' targets '{built.TargetType.FullName}'.");
+            }
 
-        style.MarkAsDefaultStyle();
-        _styles[controlType] = style;
-        return true;
+            built.MarkAsDefaultStyle();
+            lock (_stylesLock)
+            {
+                // A reset that ran meanwhile asks for a style built again.
+                if (ReferenceEquals(styles, _styles))
+                {
+                    styles.TryAdd(controlType, built);
+                    style = styles[controlType];
+                    return true;
+                }
+            }
+        }
     }
+
+    private static string DescribeFactoryCycle(Type controlType)
+        => $"The default style factory of '{controlType.FullName}' asked for the default style of that type while building it. " +
+            $"Start from the default style of a base type instead: new Style(typeof({controlType.Name})) {{ BasedOn = Style.ForType<TBase>() }}.";
 
     [UnconditionalSuppressMessage(
         "Trimming",
@@ -228,7 +255,7 @@ public static class DefaultStyles
     {
         lock (_stylesLock)
         {
-            _styles = null;
+            _styles = [];
             _typeChainStyles.Clear();
             _typeChainVersion++;
         }
