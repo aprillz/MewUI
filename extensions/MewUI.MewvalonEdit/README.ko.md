@@ -51,12 +51,12 @@ FoldingManager.Install(editor);   // 줄 번호 옆에 접기 마진 추가
 | `SyntaxHighlighting : IHighlightingDefinition?` | null이면 구문 강조를 하지 않습니다. |
 | `ShowLineNumbers : bool`, `LineNumbersForeground : Color?` | 줄 번호 마진입니다. |
 | `WordWrap : bool`, `IsReadOnly : bool` | |
-| `CaretOffset`, `SelectionStart`, `SelectionLength`, `SelectedText` | 편집 상태입니다. |
+| `CaretOffset`, `SelectionStart`, `SelectionLength`, `SelectedText` | 편집 상태입니다. `CaretOffsetProperty`는 바인딩할 수 있습니다. |
 | `Select(start, length)`, `SelectAll()`, `MoveCaret(position, extend)` | |
 | `Copy()`, `Cut()`, `Paste()`, `AppendText(text)` | |
-| `Undo() : bool`, `Redo() : bool`, `CanUndo`, `CanRedo` | 문서의 실행 취소 스택을 사용합니다. |
+| `Undo() : bool`, `Redo() : bool`, `CanUndo`, `CanRedo` | 문서의 실행 취소 스택을 사용합니다. 바인딩할 수 있는 읽기 전용 속성은 `CanUndoProperty`, `CanRedoProperty`입니다. |
 | `BeginChange()` / `EndChange()` / `DeclareChangeBlock() : IDisposable` | 여러 편집을 실행 취소 한 단계로 묶습니다. |
-| `IsModified : bool`, `IsModifiedChanged` | 마지막 저장 지점과의 거리로 판단하며, 원본과 같은 방식입니다. |
+| `IsModified : bool`, `IsModifiedChanged` | 마지막 저장 지점과의 거리로 판단하며, 원본과 같은 방식입니다. `IsModifiedProperty`는 바인딩할 수 있고, 소스에서 false로 바꾸면 그 시점이 저장 지점이 됩니다. |
 | `Load(파일명 \| Stream)`, `Save(파일명 \| Stream)`, `Encoding` | 읽을 때 인코딩을 판별하고 저장할 때 그대로 사용합니다. |
 | `ScrollTo(line, column)`, `ScrollToLine`, `LineUp/Down`, `PageUp/Down`, `ScrollToHome/End` | |
 | `VerticalOffset`, `HorizontalOffset`, `ExtentWidth/Height`, `ViewportWidth/Height` | |

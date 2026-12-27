@@ -64,12 +64,12 @@ FoldingManager.Install(editor);   // folding margin beside the line numbers
 | `SyntaxHighlighting : IHighlightingDefinition?` | Null leaves the text unhighlighted. |
 | `ShowLineNumbers : bool`, `LineNumbersForeground : Color?` | The line number margin. |
 | `WordWrap : bool`, `IsReadOnly : bool` | |
-| `CaretOffset`, `SelectionStart`, `SelectionLength`, `SelectedText` | Editing state. |
+| `CaretOffset`, `SelectionStart`, `SelectionLength`, `SelectedText` | Editing state. `CaretOffsetProperty` is bindable. |
 | `Select(start, length)`, `SelectAll()`, `MoveCaret(position, extend)` | |
 | `Copy()`, `Cut()`, `Paste()`, `AppendText(text)` | |
-| `Undo() : bool`, `Redo() : bool`, `CanUndo`, `CanRedo` | Through the document's undo stack. |
+| `Undo() : bool`, `Redo() : bool`, `CanUndo`, `CanRedo` | Through the document's undo stack. Bindable read-only properties: `CanUndoProperty`, `CanRedoProperty`. |
 | `BeginChange()` / `EndChange()` / `DeclareChangeBlock() : IDisposable` | Group edits into one undo step. |
-| `IsModified : bool`, `IsModifiedChanged` | Distance from the last save point, as the original counts it. |
+| `IsModified : bool`, `IsModifiedChanged` | Distance from the last save point, as the original counts it. `IsModifiedProperty` is bindable; setting it to false through the source marks the save point. |
 | `Load(fileName \| Stream)`, `Save(fileName \| Stream)`, `Encoding` | Loading works the encoding out and keeps it for saving. |
 | `ScrollTo(line, column)`, `ScrollToLine`, `LineUp/Down`, `PageUp/Down`, `ScrollToHome/End` | |
 | `VerticalOffset`, `HorizontalOffset`, `ExtentWidth/Height`, `ViewportWidth/Height` | |

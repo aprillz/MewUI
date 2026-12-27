@@ -181,14 +181,19 @@ public sealed class TextArea : MewObject, ITextEditorComponent
         set => SetValue(SelectionBrushProperty, value);
     }
 
+    public static readonly MewProperty<Color?> SelectionForegroundProperty =
+        MewProperty<Color?>.Register<TextArea>(nameof(SelectionForeground), null,
+            MewPropertyOptions.AffectsRender,
+            static (self, _, newValue) => self._editor.Surface.SelectionForeground = newValue);
+
     /// <summary>
     /// Color the selected glyphs are painted in. Null leaves them as they are, matching the
     /// original, where a null brush makes the selection colorizer keep the existing foreground.
     /// </summary>
     public Color? SelectionForeground
     {
-        get => _editor.Surface.SelectionForeground;
-        set => _editor.Surface.SelectionForeground = value;
+        get => GetValue(SelectionForegroundProperty);
+        set => SetValue(SelectionForegroundProperty, value);
     }
 
     public static readonly MewProperty<Color?> SelectionBorderProperty =
