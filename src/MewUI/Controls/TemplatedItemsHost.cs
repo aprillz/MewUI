@@ -25,6 +25,7 @@ internal sealed class TemplatedItemsHost : IDisposable
     private IDataTemplate _itemTemplate;
     private readonly TemplateContextTable _contexts = new();
     private readonly Action<FrameworkElement>? _recycle;
+    private readonly Func<int, object?>? _getKey;
 
     public ItemsRangeLayout Layout;
     public ItemsRangeOptions Options;
@@ -47,6 +48,7 @@ internal sealed class TemplatedItemsHost : IDisposable
 
         _itemTemplate = template;
         _recycle = recycle;
+        _getKey = getKey;
 
         _presenter = new VirtualizedItemsPresenter(
             owner,
@@ -123,7 +125,10 @@ internal sealed class TemplatedItemsHost : IDisposable
     private FrameworkElement CreateItemContainer() => _contexts.Build(_itemTemplate);
 
     private void BindItemContainer(FrameworkElement element, int index)
-        => _contexts.Bind(element, _itemTemplate, _getItem(index), index);
+    {
+        object? item = _getItem(index);
+        _contexts.Bind(element, _itemTemplate, item, index, _getKey != null ? _getKey(index) : item);
+    }
 
     private void UnbindItemContainer(FrameworkElement element)
     {

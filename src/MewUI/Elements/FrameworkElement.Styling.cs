@@ -647,7 +647,7 @@ public abstract partial class FrameworkElement
             target is FrameworkElement styled &&
             styled.FindStyleTransition(property.Id) is Transition transition)
         {
-            styled.Animator.AnimateFromTo(property, from, mutation.NewValue, transition);
+            styled.StartTransition(property, from, mutation.NewValue, transition);
         }
     }
 
@@ -847,13 +847,16 @@ public abstract partial class FrameworkElement
             : PropertyStore.ClearSource(property.Id, ValueSource.Style);
 
         if (!snap && mutation.IsEffectiveChange && from != null && mutation.NewValue != null &&
-            (trigger?.FindTransition(property.Id)
-                ?? state.Style?.FindTransition(property.Id)
-                ?? state.DefaultStyle?.FindTransition(property.Id)) is Transition transition)
+            FindAppliedTransition(state, property.Id, trigger) is Transition transition)
         {
-            Animator.AnimateFromTo(property, from, mutation.NewValue, transition);
+            StartTransition(property, from, mutation.NewValue, transition);
         }
     }
+
+    private static Transition? FindAppliedTransition(StyleState state, int propertyId, StateTrigger? trigger)
+        => trigger?.FindTransition(propertyId)
+            ?? state.Style?.FindTransition(propertyId)
+            ?? state.DefaultStyle?.FindTransition(propertyId);
 
     internal Transition? FindStyleTransition(int propertyId)
         => _styleState?.Style?.FindTransition(propertyId)

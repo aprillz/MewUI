@@ -2366,12 +2366,33 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         try
         {
             PerformLayoutCore();
+            CompleteUpdatePass();
         }
         finally
         {
             _updatePassDepth--;
             _arrangeRequests.Clear();
             _arrangeRequestsRetried.Clear();
+        }
+    }
+
+    /// <summary>
+    /// How many update passes this window completed. An element that entered since the last one has no shown look yet.
+    /// </summary>
+    internal uint CompletedPassCount { get; private set; }
+
+    private void CompleteUpdatePass()
+    {
+        uint ended = CompletedPassCount++;
+
+        // Overlay layout runs last, so an element it added may still wait for its first state, which the next pass gives.
+        for (int i = 0; i < _visualStateDirtyList.Count; i++)
+        {
+            var element = _visualStateDirtyList[i];
+            if (element.HoldsTransitionsSince(this, ended))
+            {
+                UIElement.HoldTransitionsUnder(element);
+            }
         }
     }
 

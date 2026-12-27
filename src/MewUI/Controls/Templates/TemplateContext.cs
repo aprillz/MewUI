@@ -19,6 +19,11 @@ public sealed partial class TemplateContext : IDisposable
     private object? _boundItem;
     private int _boundIndex = -1;
 
+    internal bool IsBound => _boundTemplate != null;
+
+    /// <summary>The key of the item the container was last bound to; meaningful while <see cref="IsBound"/>.</summary>
+    internal object? BoundKey { get; set; }
+
     /// <summary>
     /// Names an element for later <see cref="Get{T}"/>. Names are unique within one context and
     /// outlive <see cref="Reset"/>, so register once from the build step.

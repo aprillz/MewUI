@@ -552,7 +552,7 @@ internal sealed class StackItemsPresenter : Control, IItemsPresenter
     private FrameworkElement CreateContainer() => _contexts.Build(_itemTemplate);
 
     private void BindContainer(FrameworkElement element, int index)
-        => _contexts.Bind(element, _itemTemplate, _itemsSource.GetItem(index), index);
+        => _contexts.Bind(element, _itemTemplate, _itemsSource.GetItem(index), index, ResetHeldContainers.KeyAt(_itemsSource, index));
 
     private void UnbindContainer(FrameworkElement element) => _contexts.Unbind(element);
 

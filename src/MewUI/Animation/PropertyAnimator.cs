@@ -52,7 +52,6 @@ internal sealed class PropertyAnimator
             _states[id] = state;
             state.Clock = new AnimationClock(duration, easing).AttachTo(_owner);
             state.Clock.TickCallback = progress => OnTick(id, progress);
-            state.Clock.CompletedCallback = () => _states?.Remove(id);
         }
         else
         {
@@ -89,14 +88,20 @@ internal sealed class PropertyAnimator
     /// </summary>
     public void StopAll()
     {
-        if (_states == null) return;
+        var states = _states;
+        if (states == null || states.Count == 0) return;
 
-        foreach (var kv in _states)
+        // Clearing a value tells its observers, which may set another property animated here.
+        _states = null;
+        foreach (var state in states.Values)
         {
-            kv.Value.Clock?.Stop();
-            _store.ClearAnimatedValue(kv.Key);
+            state.Clock?.Stop();
         }
-        _states.Clear();
+
+        foreach (int propertyId in states.Keys)
+        {
+            _store.ClearAnimatedValue(propertyId);
+        }
     }
 
     private void StopAnimation(int propertyId)
@@ -117,18 +122,18 @@ internal sealed class PropertyAnimator
         if (state.FromValue == null || state.TargetValue == null || state.PropertyType == null)
             return;
 
-        var interpolated = Interpolate(state, progress);
-
         // The clock decides the end. An easing that overshoots (a spring, a back ease) passes 1 midway.
         var clock = state.Clock;
         if (clock != null && !clock.IsRunning)
         {
-            // Animation complete - clear animated overlay, target value takes effect
+            // Animation complete - clear animated overlay, target value takes effect. The state goes first: an observer
+            // of the value may start the next animation of this property.
+            _states.Remove(propertyId);
             _store.ClearAnimatedValue(propertyId);
         }
         else
         {
-            _store.SetAnimatedValue(propertyId, interpolated);
+            _store.SetAnimatedValue(propertyId, Interpolate(state, progress));
         }
     }
 
