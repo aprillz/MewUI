@@ -53,7 +53,9 @@ internal sealed class DebugVisualTreeWindow : Window
             build: ctx => new TextBlock().CenterVertical(),
             bind: (view, item, _, ctx) =>
             {
-                ((TextBlock)view).Text(item.DisplayText).WithTheme((t, c) => c.FontWeight(item.Element is FrameworkElement fe && fe.Focusable ? FontWeight.SemiBold : FontWeight.Normal));
+                ((TextBlock)view)
+                    .Text(item.DisplayText)
+                    .FontWeight(item.Element is FrameworkElement { Focusable: true } ? FontWeight.SemiBold : FontWeight.Normal);
             });
 
         var refreshBtn = new Button().Content("Refresh");

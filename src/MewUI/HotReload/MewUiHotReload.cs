@@ -150,17 +150,20 @@ internal static class MewUiHotReload
         var windows = Application.Current.AllWindows;
         for (int index = 0; index < windows.Count; index++)
         {
-            VisualTree.Visit(windows[index], element =>
-            {
-                if (IsInstanceOfAny(element, types))
-                {
-                    element.InvalidateMeasure();
-                    element.InvalidateVisual();
-                    count++;
-                }
-            });
+            RepaintIfMatching(windows[index]);
+            windows[index].VisitRootedElements(RepaintIfMatching);
         }
         return count;
+
+        void RepaintIfMatching(Element element)
+        {
+            if (IsInstanceOfAny(element, types))
+            {
+                element.InvalidateMeasure();
+                element.InvalidateVisual();
+                count++;
+            }
+        }
     }
 
     private static bool IsInstanceOfAny(Element element, List<Type> types)

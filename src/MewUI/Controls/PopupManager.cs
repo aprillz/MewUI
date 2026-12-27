@@ -247,34 +247,40 @@ internal sealed class PopupManager
 
     internal UIElement? HitTest(Point point) => _inSurfaceHost.HitTest(point);
 
-    internal void NotifyThemeChanged(Theme oldTheme, Theme newTheme)
+    /// <summary>Follows a theme change the popups' own elements have already been told of.</summary>
+    internal void OnThemeChanged(Theme oldTheme, Theme newTheme)
     {
-        _inSurfaceHost.NotifyThemeChanged(oldTheme, newTheme);
-        _nativeHost.NotifyThemeChanged(oldTheme, newTheme);
         if (oldTheme.Metrics.PreferredPopupBackdrop != newTheme.Metrics.PreferredPopupBackdrop)
         {
             RefreshMaterials();
         }
     }
 
-    internal void NotifyDpiChanged(uint oldDpi, uint newDpi)
+    /// <summary>Follows a DPI change the popups' own elements have already been told of.</summary>
+    internal void OnDpiChanged()
     {
-        // A pinned origin was taken at the old scale, so those popups would land off where they opened.
-        ClosePinnedPopups();
-        _inSurfaceHost.NotifyDpiChanged(oldDpi, newDpi);
-        _nativeHost.NotifyDpiChanged(oldDpi, newDpi);
+        _inSurfaceHost.OnDpiChanged();
+        _nativeHost.OnDpiChanged();
     }
 
-    internal void VisitAll(Action<Element> visitor)
+    internal void CollectRoots(List<Element> roots)
     {
         for (int i = 0; i < _popups.Count; i++)
         {
-            VisualTree.Visit(_popups[i].Element, visitor);
+            roots.Add(_popups[i].Chrome ?? _popups[i].Element);
         }
     }
 
     internal void Dispose()
     {
+        _toolTipOwner = null;
+        if (_toolTip != null)
+        {
+            // The drain below disposes what the popups show, and a tooltip only borrows its content.
+            _toolTip.Content = null;
+            _toolTip = null;
+        }
+
         // Detaching closes the popup surface, whose close policy re-enters this manager and removes
         // entries; take each one out before running its side effects, the way CloseAndDetachEntry
         // does. Draining from the end also closes submenus before the popups that opened them.
@@ -284,23 +290,12 @@ internal sealed class PopupManager
             var entry = _popups[last];
             _popups.RemoveAt(last);
 
-            if (entry.Element is IDisposable disposable)
-            {
-                disposable.Dispose();
-            }
-
+            Window.DisposeDeep(entry.Element);
             entry.Host?.Detach(entry);
             entry.PopupElement?.NotifySurfaceClosed(PopupCloseKind.Lifecycle);
         }
 
         _pendingOpens?.Clear();
-        _toolTipOwner = null;
-        if (_toolTip != null)
-        {
-            // The drain above detaches without the close path, so the borrowed content is returned here.
-            _toolTip.Content = null;
-            _toolTip = null;
-        }
     }
 
     internal void CloseAllPopups()
@@ -710,7 +705,8 @@ internal sealed class PopupManager
         }
     }
 
-    private void ClosePinnedPopups()
+    /// <summary>Closes the popups pinned to the screen: their origin was taken at the scale the window is leaving.</summary>
+    internal void ClosePinnedPopups()
     {
         if (_popups.Count == 0 || _isClosingPopups)
         {

@@ -80,7 +80,6 @@ internal interface IPopupHost
 
     void LayoutDirty();
 
-    void NotifyThemeChanged(Theme oldTheme, Theme newTheme);
-
-    void NotifyDpiChanged(uint oldDpi, uint newDpi);
+    /// <summary>Places the popups again after the owner window's DPI changed.</summary>
+    void OnDpiChanged();
 }

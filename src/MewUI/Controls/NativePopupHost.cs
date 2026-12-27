@@ -252,7 +252,7 @@ internal sealed class NativePopupHost : IPopupHost
         }
     }
 
-    public void NotifyThemeChanged(Theme oldTheme, Theme newTheme)
+    public void OnDpiChanged()
     {
         for (int i = 0; i < _popups.Count; i++)
         {
@@ -262,21 +262,6 @@ internal sealed class NativePopupHost : IPopupHost
                 continue;
             }
 
-            PopupHostSupport.ApplyThemeChange((UIElement?)entry.Chrome ?? entry.Element, oldTheme, newTheme);
-        }
-    }
-
-    public void NotifyDpiChanged(uint oldDpi, uint newDpi)
-    {
-        for (int i = 0; i < _popups.Count; i++)
-        {
-            var entry = _popups[i];
-            if (!ReferenceEquals(entry.Host, this))
-            {
-                continue;
-            }
-
-            PopupHostSupport.ApplyDpiChange((UIElement?)entry.Chrome ?? entry.Element, oldDpi, newDpi);
             Layout(entry);
         }
     }

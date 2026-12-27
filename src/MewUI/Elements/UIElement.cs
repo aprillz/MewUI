@@ -257,16 +257,16 @@ public abstract partial class UIElement : Element
 
     private void PropagateInheritedPropertyChange(MewProperty property)
     {
-        if (this is not IVisualTreeHost host) return;
-
-        host.VisitChildren(child =>
+        Func<Element, bool>? visitor = null;
+        visitor = child =>
         {
-            PropagateToDescendant(child, property);
+            PropagateToDescendant(child, property, visitor!);
             return true;
-        });
+        };
+        VisitContextChildren(visitor);
     }
 
-    private static void PropagateToDescendant(Element child, MewProperty property)
+    private static void PropagateToDescendant(Element child, MewProperty property, Func<Element, bool> visitor)
     {
         if (child is UIElement element && element.HasPropertyStore)
         {
@@ -306,14 +306,7 @@ public abstract partial class UIElement : Element
         }
 
         // Continue to grandchildren
-        if (child is IVisualTreeHost childHost)
-        {
-            childHost.VisitChildren(grandchild =>
-            {
-                PropagateToDescendant(grandchild, property);
-                return true;
-            });
-        }
+        child.VisitContextChildren(visitor);
     }
 
     /// <summary>
@@ -1065,13 +1058,15 @@ public abstract partial class UIElement : Element
     internal void RefreshEnabledSubtree()
     {
         // Pre-order: a child reads its parent's effective value, so the parent must settle first.
-        VisualTree.Visit(this, static element =>
+        if (this is Window window)
         {
-            if (element is UIElement uiElement)
-            {
-                uiElement.ReevaluateSuggestedIsEnabled();
-            }
-        });
+            ReevaluateSuggestedIsEnabled();
+            window.VisitRootedElements(static element => (element as UIElement)?.ReevaluateSuggestedIsEnabled());
+        }
+        else
+        {
+            VisualTree.Visit(this, static element => (element as UIElement)?.ReevaluateSuggestedIsEnabled());
+        }
     }
 
     protected virtual bool ComputeIsEnabledSuggestion() => true;

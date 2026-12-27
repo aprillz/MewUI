@@ -58,7 +58,6 @@ public partial class GridViewRow : Control, IVisualTreeHost, ICommandArgumentSou
     private int _rowIndex;
     private uint _lastDpi;
     private int _lastColumnsVersion = -1;
-    private Theme? _lastTheme;
 
     // Alternating-row fill, pushed by the grid on every bind; drawn under selection and hover.
     private bool _isAlternate;
@@ -202,28 +201,7 @@ public partial class GridViewRow : Control, IVisualTreeHost, ICommandArgumentSou
             return;
         }
 
-        _owner.HandleRowPointerUp(_rowIndex, e);
-    }
-
-    internal void EnsureDpi(uint dpi)
-    {
-        if (_lastDpi == dpi)
-        {
-            return;
-        }
-
-        var old = _lastDpi;
-        _lastDpi = dpi;
-
-        VisualTree.Visit(this, e =>
-        {
-            if (e is FrameworkElement fe)
-            {
-                fe.NotifyDpiChanged(old, dpi);
-            }
-        });
-
-        InvalidateMeasure();
+        _owner.HandleRowPointerUp(Index, e);
     }
 
     internal void EnsureColumns(IReadOnlyList<GridViewColumn> columns, int columnsVersion)
@@ -257,25 +235,6 @@ public partial class GridViewRow : Control, IVisualTreeHost, ICommandArgumentSou
         }
 
         InvalidateMeasure();
-    }
-
-    internal void EnsureTheme(Theme theme)
-    {
-        if (ReferenceEquals(_lastTheme, theme))
-        {
-            return;
-        }
-
-        // If this row was recycled during a theme change, it won't be in the window visual tree and will miss
-        // the broadcast. Sync the whole subtree on reuse so templates don't render with a stale cached ThemeInternal.
-        _lastTheme = theme;
-        VisualTree.Visit(this, e =>
-        {
-            if (e is FrameworkElement fe && !ReferenceEquals(fe.ThemeInternal, theme))
-            {
-                fe.NotifyThemeChanged(fe.ThemeInternal, theme);
-            }
-        });
     }
 
     internal void Bind(object? item, int index)

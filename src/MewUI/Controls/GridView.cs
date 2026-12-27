@@ -1172,9 +1172,7 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
     private void BindRowTemplate(FrameworkElement element, object? item, int index, TemplateContext context)
     {
         var row = (GridViewRow)element;
-        row.EnsureDpi(GetDpi());
         row.EnsureColumns(_core.Columns, _core.ColumnsVersion);
-        row.EnsureTheme(ThemeInternal);
         row.ResetForItem();
         row.Bind(item, index);
         row.SetIsSelected(_core.IsItemSelected(index));

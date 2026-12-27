@@ -513,6 +513,33 @@ public abstract partial class FrameworkElement : UIElement, IDisposable
         InvalidateVisual();
     }
 
+    /// <summary>Passes a DPI change to every element of the tree under <paramref name="root"/>.</summary>
+    internal static void NotifyDpiChangedDeep(Element root, uint oldDpi, uint newDpi)
+    {
+        root.ClearDpiCacheDeep();
+        VisualTree.Visit(root, element =>
+        {
+            if (element is FrameworkElement frameworkElement)
+            {
+                frameworkElement.NotifyDpiChanged(oldDpi, newDpi);
+            }
+            else
+            {
+                element.InvalidateMeasure();
+            }
+        });
+    }
+
+    /// <summary>Passes a theme change to every element of the tree under <paramref name="root"/>.</summary>
+    internal static void NotifyThemeChangedDeep(Element root, Theme oldTheme, Theme newTheme)
+        => VisualTree.Visit(root, element =>
+        {
+            if (element is FrameworkElement frameworkElement)
+            {
+                frameworkElement.NotifyThemeChanged(oldTheme, newTheme);
+            }
+        });
+
     internal void NotifyThemeChanged(Theme oldTheme, Theme newTheme)
     {
         ThemeInternal = newTheme;

@@ -568,9 +568,9 @@ public class Popup : FrameworkElement, ILogicalTreeHost
         base.OnThemeChanged(oldTheme, newTheme);
 
         // Closed content has no parent, so no window broadcast reaches it.
-        if (Content is FrameworkElement content && content.Parent == null)
+        if (Content is UIElement content && content.Parent == null)
         {
-            content.NotifyThemeChanged(oldTheme, newTheme);
+            NotifyThemeChangedDeep(content, oldTheme, newTheme);
         }
     }
 

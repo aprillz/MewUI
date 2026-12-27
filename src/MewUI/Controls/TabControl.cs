@@ -262,27 +262,14 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
                 continue;
             }
 
-            VisualTree.Visit(content, element =>
-            {
-                element.ClearDpiCache();
-
-                if (element is FrameworkElement fe)
-                {
-                    fe.NotifyDpiChanged(oldDpi, newDpi);
-                }
-                else
-                {
-                    element.InvalidateMeasure();
-                }
-            });
+            NotifyDpiChangedDeep(content, oldDpi, newDpi);
         }
     }
 
     protected override void OnThemeChanged(Theme oldTheme, Theme newTheme)
     {
         base.OnThemeChanged(oldTheme, newTheme);
-        // Tab contents are detached from the visual tree when not selected.
-        // Window DPI broadcasts won't reach them, so their cached fonts/measures can remain stale.
+        // Tab contents are detached from the visual tree when not selected, so the window broadcast won't reach them.
         var selectedContent = SelectedTab?.Content;
         for (int i = 0; i < _tabs.Count; i++)
         {
@@ -292,15 +279,7 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
                 continue;
             }
 
-            VisualTree.Visit(content, element =>
-            {
-                element.ClearDpiCache();
-
-                if (element is FrameworkElement control)
-                {
-                    control.NotifyThemeChanged(oldTheme, newTheme);
-                }
-            });
+            NotifyThemeChangedDeep(content, oldTheme, newTheme);
         }
     }
 

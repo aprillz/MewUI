@@ -121,9 +121,9 @@ internal sealed class DropDownMenuController
     public void NotifyThemeChanged(Theme oldTheme, Theme newTheme)
     {
         // A cached menu can exist while closed (Parent == null), so it gets no Window broadcast.
-        if (_menuPopup is FrameworkElement popup && popup.Parent == null)
+        if (_menuPopup is ContextMenu popup && popup.Parent == null)
         {
-            popup.NotifyThemeChanged(oldTheme, newTheme);
+            FrameworkElement.NotifyThemeChangedDeep(popup, oldTheme, newTheme);
         }
     }
 
