@@ -3,7 +3,7 @@
 /// <summary>
 /// Shared bookkeeping for a window-owned collection of top-level elements (overlays, adorners, popups):
 /// storage, parent attach/detach with layout/render invalidation, layout-dirty checks, reverse-order
-/// hit-testing, theme/DPI broadcast, and disposal. Kept internal since it is an implementation detail
+/// hit-testing, and disposal. Kept internal since it is an implementation detail
 /// of Window's overlay-style layers, not a public extension point.
 /// </summary>
 internal sealed class ElementLayer
@@ -31,6 +31,8 @@ internal sealed class ElementLayer
         ArgumentNullException.ThrowIfNull(element);
         if (_elements.Contains(element)) return;
 
+        // Named as the context as well, so a value the window hands down reaches an element that is not its visual child.
+        element.ContextParentOverride = _window;
         element.Parent = _window;
         _elements.Add(element);
         _window.RequestUpdatePass();
@@ -47,6 +49,7 @@ internal sealed class ElementLayer
         if (!_elements.Remove(element)) return false;
 
         element.Parent = null;
+        element.ContextParentOverride = null;
         _window.RequestUpdatePass();
         _window.RequestRender();
         return true;
@@ -76,39 +79,20 @@ internal sealed class ElementLayer
         return null;
     }
 
-    internal void NotifyThemeChanged(Theme oldTheme, Theme newTheme)
-    {
-        for (int i = 0; i < _elements.Count; i++)
-        {
-            if (_elements[i] is FrameworkElement fe)
-                fe.NotifyThemeChanged(oldTheme, newTheme);
-        }
-    }
-
-    internal void NotifyDpiChanged(uint oldDpi, uint newDpi)
-    {
-        for (int i = 0; i < _elements.Count; i++)
-        {
-            if (_elements[i] is FrameworkElement fe)
-                fe.NotifyDpiChanged(oldDpi, newDpi);
-
-            _elements[i].ClearDpiCacheDeep();
-        }
-    }
-
     /// <summary>
-    /// Disposes and detaches every element, then clears the layer. Does not dispose any
+    /// Disposes every element with its subtree and detaches it, leaving the layer empty. Does not dispose any
     /// caller-owned state (e.g. registered services); callers must dispose those first.
     /// </summary>
     internal void Dispose()
     {
-        for (int i = 0; i < _elements.Count; i++)
-        {
-            if (_elements[i] is IDisposable disposable)
-                disposable.Dispose();
-
-            _elements[i].Parent = null;
-        }
+        // Disposing an element may take others off the layer, so the list is emptied before the first one.
+        var elements = _elements.ToArray();
         _elements.Clear();
+        foreach (var element in elements)
+        {
+            Window.DisposeDeep(element);
+            element.Parent = null;
+            element.ContextParentOverride = null;
+        }
     }
 }

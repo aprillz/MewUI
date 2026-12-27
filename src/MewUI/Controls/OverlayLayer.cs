@@ -101,15 +101,11 @@ public sealed class OverlayLayer
 
     internal UIElement? HitTest(Point point) => _layer.HitTest(point);
 
-    internal void NotifyThemeChanged(Theme oldTheme, Theme newTheme) => _layer.NotifyThemeChanged(oldTheme, newTheme);
-
-    internal void NotifyDpiChanged(uint oldDpi, uint newDpi) => _layer.NotifyDpiChanged(oldDpi, newDpi);
-
-    internal void VisitAll(Action<Element> visitor)
+    internal void CollectRoots(List<Element> roots)
     {
         for (int i = 0; i < _layer.Count; i++)
         {
-            Window.VisitVisualTree(_layer[i], visitor);
+            roots.Add(_layer[i]);
         }
     }
 

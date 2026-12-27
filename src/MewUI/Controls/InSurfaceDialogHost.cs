@@ -135,18 +135,19 @@ internal sealed class InSurfaceDialogHost : UIElement, IVisualTreeHost
     internal void PlayEntrance() => _transition.Content = _shadow;
 
     /// <summary>
-    /// Releases the fade before the host leaves the overlay. A running clock holds the render loop
-    /// awake and keeps invalidating an element nothing draws any more.
+    /// Releases the fade before the host leaves the overlay and disposes what the dialog showed, as closing a
+    /// window does. A running clock holds the render loop awake and keeps invalidating an element nothing draws
+    /// any more.
     /// </summary>
     internal void Detach()
     {
-        if (_scrimClock == null)
+        if (_scrimClock != null)
         {
-            return;
+            _scrimClock.CompletedCallback = null;
+            _scrimClock.Stop();
         }
 
-        _scrimClock.CompletedCallback = null;
-        _scrimClock.Stop();
+        Window.DisposeDeep(_shadow);
     }
 
     internal Window Dialog => _dialog;
@@ -161,6 +162,15 @@ internal sealed class InSurfaceDialogHost : UIElement, IVisualTreeHost
         if (_frame is Border frame)
         {
             frame.BorderBrush = BorderColorFor(frame.ThemeInternal);
+        }
+    }
+
+    /// <summary>Takes the background of the dialog again after the dialog resolved its style.</summary>
+    internal void RefreshFrameBackground()
+    {
+        if (_frame is Border frame)
+        {
+            frame.Background = _dialog.EffectiveOpaqueBackground;
         }
     }
 

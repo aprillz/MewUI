@@ -156,40 +156,6 @@ internal sealed class InSurfacePopupHost : IPopupHost
         }
     }
 
-    public void NotifyThemeChanged(Theme oldTheme, Theme newTheme)
-    {
-        for (int i = 0; i < _popups.Count; i++)
-        {
-            var entry = _popups[i];
-            if (!ReferenceEquals(entry.Host, this))
-            {
-                continue;
-            }
-
-            if (entry.Chrome != null)
-            {
-                entry.Chrome.NotifyThemeChanged(oldTheme, newTheme);
-            }
-
-            if (entry.Element is FrameworkElement fe)
-            {
-                fe.NotifyThemeChanged(oldTheme, newTheme);
-            }
-        }
-    }
-
-    public void NotifyDpiChanged(uint oldDpi, uint newDpi)
-    {
-        for (int i = 0; i < _popups.Count; i++)
-        {
-            var entry = _popups[i];
-            if (!ReferenceEquals(entry.Host, this))
-            {
-                continue;
-            }
-
-            var root = (UIElement?)entry.Chrome ?? entry.Element;
-            PopupHostSupport.ApplyDpiChange(root, oldDpi, newDpi);
-        }
-    }
+    // The next layout pass of the owner measures and arranges them at the new scale.
+    public void OnDpiChanged() { }
 }

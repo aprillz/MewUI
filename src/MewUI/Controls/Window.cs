@@ -2785,18 +2785,15 @@ public partial class Window : ContentControl, ILayoutRoundingHost
 
     public void RequerySuggested()
     {
-        if (EffectiveVisualRoot == null)
+        static void Reevaluate(Element element) => (element as UIElement)?.ReevaluateSuggestedIsEnabled();
+
+        // A popup window and an in-surface dialog show a tree that another window roots.
+        if ((_hostedPortalRoot ?? _inSurfaceHost) is Element shownElsewhere)
         {
-            return;
+            VisitVisualTree(shownElsewhere, Reevaluate);
         }
 
-        VisitVisualTree(EffectiveVisualRoot, e =>
-        {
-            if (e is UIElement u)
-            {
-                u.ReevaluateSuggestedIsEnabled();
-            }
-        });
+        VisitRootedElements(Reevaluate);
     }
 
     /// <summary>
@@ -3714,35 +3711,16 @@ public partial class Window : ContentControl, ILayoutRoundingHost
 
         _closePhase = WindowClosePhase.VisualsDisposed;
 
-        var visualRoot = EffectiveVisualRoot;
-        if (visualRoot == null)
+        if (EffectiveVisualRoot is Element visualRoot)
         {
-            DisposeAdorners();
-            _popupManager.Dispose();
-            ClearCommandSources();
-            return;
+            DisposeDeep(visualRoot);
         }
-
-        VisualTree.Visit(visualRoot, element =>
-        {
-            if (element is IDisposable disposable)
-            {
-                disposable.Dispose();
-            }
-        });
 
         // A templated window may hold logical content that no presenter projected;
         // it lives outside the visual root and must still be disposed.
-        var content = Content;
-        if (content != null && content.Parent == null)
+        if (Content is Element content && content.Parent == null)
         {
-            VisualTree.Visit(content, element =>
-            {
-                if (element is IDisposable disposable)
-                {
-                    disposable.Dispose();
-                }
-            });
+            DisposeDeep(content);
         }
 
         OverlayLayer.Dispose();
@@ -3753,75 +3731,73 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         _popupManager.Dispose();
     }
 
+    /// <summary>Disposes every element of the tree under <paramref name="root"/>, which ends their bindings.</summary>
+    internal static void DisposeDeep(Element root)
+        => VisualTree.Visit(root, static element => (element as IDisposable)?.Dispose());
+
     private void DisposeAdorners()
     {
-        foreach (var adorner in _adorners)
+        // Disposing an element may take adorners off, so the list is emptied before the first one.
+        var adorners = _adorners.ToArray();
+        _adorners.Clear();
+        foreach (var adorner in adorners)
         {
-            if (adorner.Element is IDisposable disposable)
-            {
-                disposable.Dispose();
-            }
-
+            DisposeDeep(adorner.Element);
+            adorner.Element.ContextParentOverride = null;
             adorner.Element.Parent = null;
         }
-
-        _adorners.Clear();
     }
 
     /// <summary>Re-runs the theme pass on elements whose stored theme differs from the decided application theme.</summary>
     internal void ReconcileTreeTheme(Theme currentTheme)
     {
         ReconcileTheme(currentTheme);
+        VisitRootedElements(element => (element as FrameworkElement)?.ReconcileTheme(currentTheme));
+    }
 
-        if (EffectiveVisualRoot != null)
+    /// <summary>
+    /// Visits every element whose visual root is this window, the window itself left out: the content, then the
+    /// overlays, open popups and adorners, which are not its visual children.
+    /// </summary>
+    internal void VisitRootedElements(Action<Element> visitor)
+    {
+        var roots = CollectVisualRoots();
+        for (int i = 0; i < roots.Count; i++)
         {
-            VisitVisualTree(EffectiveVisualRoot, element =>
-            {
-                if (element is FrameworkElement frameworkElement)
-                {
-                    frameworkElement.ReconcileTheme(currentTheme);
-                }
-            });
+            VisitVisualTree(roots[i], visitor);
         }
+    }
+
+    private List<Element> CollectVisualRoots()
+    {
+        var roots = new List<Element>();
+
+        // A popup window draws a tree that another window roots, and that window visits it.
+        if (EffectiveVisualRoot is Element content && ReferenceEquals(content.FindVisualRoot(), this))
+        {
+            roots.Add(content);
+        }
+
+        OverlayLayer.CollectRoots(roots);
+        _popupManager.CollectRoots(roots);
+        for (int i = 0; i < _adorners.Count; i++)
+        {
+            roots.Add(_adorners[i].Element);
+        }
+
+        return roots;
     }
 
     internal void BroadcastThemeChanged(Theme oldTheme, Theme newTheme)
     {
-        ResolveAndApplyStyle();
-        OnThemeChanged(oldTheme, newTheme);
-
         _backend?.EnsureTheme(newTheme.IsDark);
 
         NotifyThemeChanged(oldTheme, newTheme);
+        VisitRootedElements(element => (element as FrameworkElement)?.NotifyThemeChanged(oldTheme, newTheme));
+        _popupManager.OnThemeChanged(oldTheme, newTheme);
 
-        if (EffectiveVisualRoot != null)
-        {
-            VisitVisualTree(EffectiveVisualRoot, e =>
-            {
-                if (e is FrameworkElement c)
-                {
-                    c.NotifyThemeChanged(oldTheme, newTheme);
-                }
-            });
-        }
-
-        OverlayLayer.NotifyThemeChanged(oldTheme, newTheme);
-
-        _popupManager.NotifyThemeChanged(oldTheme, newTheme);
-
-        // The whole adorner subtree, as the content walk above does: an adorner carries its own
-        // controls, and notifying only the adorner leaves everything it holds on the old theme.
-        var adorners = _adorners.ToArray();
-        for (int i = 0; i < adorners.Length; i++)
-        {
-            VisitVisualTree(adorners[i].Element, e =>
-            {
-                if (e is FrameworkElement c)
-                {
-                    c.NotifyThemeChanged(oldTheme, newTheme);
-                }
-            });
-        }
+        // The owner's walk reached the frame before this window resolved its background.
+        _inSurfaceHost?.RefreshFrameBackground();
 
         ThemeChanged?.Invoke(oldTheme, newTheme);
     }
@@ -3847,19 +3823,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         }
 
         Refresh(this);
-
-        if (EffectiveVisualRoot != null)
-        {
-            VisitVisualTree(EffectiveVisualRoot, Refresh);
-        }
-
-        OverlayLayer.VisitAll(Refresh);
-        _popupManager.VisitAll(Refresh);
-
-        for (int i = 0; i < _adorners.Count; i++)
-        {
-            VisitVisualTree(_adorners[i].Element, Refresh);
-        }
+        VisitRootedElements(Refresh);
     }
 
     internal void InvalidateStyleSheetLazyCaches()
@@ -3875,17 +3839,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         }
 
         Collect(this);
-        if (EffectiveVisualRoot != null)
-        {
-            VisitVisualTree(EffectiveVisualRoot, Collect);
-        }
-
-        OverlayLayer.VisitAll(Collect);
-        _popupManager.VisitAll(Collect);
-        for (int i = 0; i < _adorners.Count; i++)
-        {
-            VisitVisualTree(_adorners[i].Element, Collect);
-        }
+        VisitRootedElements(Collect);
 
         foreach (var sheet in sheets)
         {
@@ -3911,37 +3865,14 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         OnDpiChanged(oldDpi, newDpi);
         DpiChanged?.Invoke(oldDpi, newDpi);
 
-        // A portal keeps owner layout DPI; a surface DPI change only changes its output transform.
-        if (EffectiveVisualRoot != null && _hostedPortalRoot == null)
-        {
-            // Clear cached DPI values so subsequent GetDpi() calls don't traverse parents.
-            // This also ensures subtrees moved between windows/tabs don't retain stale DPI.
-            VisitVisualTree(EffectiveVisualRoot, e => e.ClearDpiCache());
+        _popupManager.ClosePinnedPopups();
 
-            VisitVisualTree(EffectiveVisualRoot, e =>
-            {
-                if (e is FrameworkElement fe)
-                {
-                    fe.NotifyDpiChanged(oldDpi, newDpi);
-                }
-            });
-        }
+        // A portal keeps owner layout DPI, so a popup window has nothing to tell the tree it only draws. Every
+        // cache is cleared before the first notification, which may read the DPI of an element further on.
+        VisitRootedElements(static element => element.ClearDpiCache());
+        VisitRootedElements(element => (element as FrameworkElement)?.NotifyDpiChanged(oldDpi, newDpi));
 
-        OverlayLayer.NotifyDpiChanged(oldDpi, newDpi);
-        _popupManager.NotifyDpiChanged(oldDpi, newDpi);
-
-        for (int i = 0; i < _adorners.Count; i++)
-        {
-            VisitVisualTree(_adorners[i].Element, e =>
-            {
-                if (e is FrameworkElement c)
-                {
-                    c.NotifyDpiChanged(oldDpi, newDpi);
-                }
-            });
-
-            _adorners[i].Element.ClearDpiCacheDeep();
-        }
+        _popupManager.OnDpiChanged();
     }
 
     internal void CloseAllPopups()
@@ -3974,16 +3905,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
     internal void RefreshDefaultPopupMaterial()
     {
         _popupManager.RefreshMaterials();
-        if (EffectiveVisualRoot != null)
-        {
-            VisitVisualTree(EffectiveVisualRoot, element =>
-            {
-                if (element is NavigationView navigation)
-                {
-                    navigation.UpdatePaneMaterial();
-                }
-            });
-        }
+        VisitRootedElements(static element => (element as NavigationView)?.UpdatePaneMaterial());
     }
 
     internal void RetargetPopup(UIElement popup, UIElement owner)
@@ -4223,6 +4145,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
 
         for (int i = 0; i < _adorners.Count; i++)
         {
+            _adorners[i].Element.ContextParentOverride = null;
             _adorners[i].Element.Parent = null;
         }
 

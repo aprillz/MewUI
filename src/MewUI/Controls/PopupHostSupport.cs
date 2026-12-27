@@ -19,26 +19,16 @@ internal static class PopupHostSupport
     {
         var popup = entry.Element;
 
-        // Popups can be cached/reused (e.g. ComboBox keeps a ListBox instance even while closed).
-        // If a popup is moved between windows (or the window DPI differs), ensure the popup updates its
-        // DPI-sensitive caches (fonts, layout) before measuring/arranging.
-        uint oldDpi = popup.GetDpiCached();
-        var oldTheme = popup is FrameworkElement popupElement
-            ? popupElement.ThemeInternal
-            : window.ThemeInternal;
-
         // Wrap in PopupChrome so the drop shadow renders within the chrome's layout bounds,
         // avoiding clipping by ancestor clip regions.
         var chrome = new PopupChrome(popup);
 
-        // Before attach so attach-time style/inherited resolution already sees the owner context.
+        // Before attach so attach-time style/inherited resolution already sees the owner context. Attaching also
+        // brings a cached popup to the window's DPI and theme, element by element.
         chrome.ContextParentOverride = entry.ContextOwner ?? entry.Owner;
         chrome.Parent = window;
         chrome.AttachChild();
         entry.Chrome = chrome;
-
-        ApplyDpiChange(chrome, oldDpi, window.Dpi);
-        ApplyThemeChange(chrome, oldTheme, window.ThemeInternal);
 
         // Now that the popup is in the visual tree, inherited properties (e.g. FontFamily)
         // are resolvable. Force style re-resolution and measure invalidation so that any
@@ -60,42 +50,6 @@ internal static class PopupHostSupport
         {
             entry.Element.Parent = null;
         }
-    }
-
-    internal static void ApplyDpiChange(UIElement popup, uint oldDpi, uint newDpi)
-    {
-        if (oldDpi == 0 || newDpi == 0 || oldDpi == newDpi)
-        {
-            return;
-        }
-
-        // Clear DPI caches again (Parent assignment already does this, but be defensive for future changes),
-        // and notify controls so they can recreate DPI-dependent resources (fonts, etc.).
-        popup.ClearDpiCacheDeep();
-        VisualTree.Visit(popup, e =>
-        {
-            e.ClearDpiCache();
-            if (e is FrameworkElement fe)
-            {
-                fe.NotifyDpiChanged(oldDpi, newDpi);
-            }
-        });
-    }
-
-    internal static void ApplyThemeChange(UIElement popup, Theme oldTheme, Theme newTheme)
-    {
-        if (oldTheme == newTheme)
-        {
-            return;
-        }
-
-        VisualTree.Visit(popup, e =>
-        {
-            if (e is FrameworkElement element)
-            {
-                element.NotifyThemeChanged(oldTheme, newTheme);
-            }
-        });
     }
 
     internal static void ForceStyleAndMeasureRefresh(UIElement popup)

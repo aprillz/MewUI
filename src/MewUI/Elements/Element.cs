@@ -174,6 +174,9 @@ public abstract partial class Element : MewObject
 
     private Element? _contextParentOverride;
 
+    // Elements shown on another surface that resolve through this one, the reverse of ContextParentOverride.
+    private List<Element>? _contextChildren;
+
     /// <summary>
     /// Optional resolution-context parent for elements visually hosted outside their
     /// conceptual owner (e.g. overlay-hosted content owned by an element deeper in the tree).
@@ -187,7 +190,12 @@ public abstract partial class Element : MewObject
         {
             if (_contextParentOverride != value)
             {
+                _contextParentOverride?._contextChildren?.Remove(this);
                 _contextParentOverride = value;
+                if (value != null)
+                {
+                    (value._contextChildren ??= new List<Element>()).Add(this);
+                }
 
                 // Invalidate context-stamped caches resolved through the old chain, then
                 // eagerly diff cached inherited values so layout/observers react even when
@@ -203,6 +211,31 @@ public abstract partial class Element : MewObject
     /// otherwise the visual parent.
     /// </summary>
     internal Element? ContextParent => _contextParentOverride ?? Parent;
+
+    /// <summary>
+    /// Visits the elements whose <see cref="ContextParent"/> is this one: the visual children, then what an
+    /// overlay, a popup or an adorner shows for it on another surface.
+    /// </summary>
+    internal void VisitContextChildren(Func<Element, bool> visitor)
+    {
+        (this as IVisualTreeHost)?.VisitChildren(visitor);
+        VisitSurfaceContextChildren(visitor);
+    }
+
+    private void VisitSurfaceContextChildren(Func<Element, bool> visitor)
+    {
+        if (_contextChildren == null || _contextChildren.Count == 0)
+        {
+            return;
+        }
+
+        // A visited value change may close a popup, which takes itself out of the list.
+        var children = _contextChildren.ToArray();
+        for (int i = 0; i < children.Length; i++)
+        {
+            visitor(children[i]);
+        }
+    }
 
     /// <summary>
     /// Attaches a child element to this element; derived controls use this instead of setting
@@ -987,6 +1020,11 @@ public abstract partial class Element : MewObject
             element._contextVersion++;
             // Drop the root reference so a detached subtree does not keep a closed Window alive.
             element._cachedVisualRoot = null;
+            element.VisitSurfaceContextChildren(static child =>
+            {
+                child.BumpContextVersionDeep();
+                return true;
+            });
         });
     }
 
@@ -1270,6 +1308,16 @@ public abstract partial class Element : MewObject
 
         VisualTree.Visit(this, element =>
         {
+            Refresh(element);
+            element.VisitSurfaceContextChildren(static child =>
+            {
+                child.RefreshInheritedSubtree();
+                return true;
+            });
+        });
+
+        void Refresh(Element element)
+        {
             if (!element.HasPropertyStore)
             {
                 return;
@@ -1339,7 +1387,7 @@ public abstract partial class Element : MewObject
                     element.NotifyObserversBoxed(property, oldValues[i], newValue);
                 }
             }
-        });
+        }
     }
 
     /// <summary>Gets the device pixel scale layout rounds to, or 0 when the window does not round layout.</summary>
