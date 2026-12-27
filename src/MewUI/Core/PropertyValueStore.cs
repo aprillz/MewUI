@@ -507,6 +507,13 @@ internal sealed class PropertyValueStore
         return rawValue == null ? null : CoerceCandidate(property, rawValue);
     }
 
+    /// <summary>Gets what the current source gave for a property, before coercion; null when no source gave a value.</summary>
+    internal object? GetRawValue(MewProperty property)
+    {
+        var entry = GetEntry(property.Id);
+        return entry.Value is AnimatedEntry animated ? animated.BaseRawValue : entry.RawValue;
+    }
+
     /// <summary>
     /// Gets the current visual value (animated if running, otherwise the base value).
     /// Used by the animation system to capture the "from" value.

@@ -83,19 +83,29 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
     public static readonly MewProperty<int> SelectedIndexProperty =
         MewProperty<int>.Register<TabControl>(nameof(SelectedIndex), -1,
             MewPropertyOptions.AffectsLayout,
-            static (self, _, _) => self.OnSelectedIndexChanged(),
-            static (self, value) => value < 0 || value >= self._tabs.Count ? -1 : value);
+            static (self, oldValue, newValue) => self.OnSelectedIndexChanged(oldValue, newValue),
+            static (self, value) => self.CoerceSelectedIndex(value));
 
     public static readonly MewProperty<object?> SelectedItemProperty =
         MewProperty<object?>.Register<TabControl>(nameof(SelectedItem), null,
             MewPropertyOptions.BindsTwoWayByDefault,
-            static (self, _, newVal) => self.OnSelectedItemPropertyChanged(newVal));
+            static (self, _, newVal) => self.OnSelectedItemPropertyChanged(newVal),
+            static (self, item) => self.CoerceSelectedItem(item));
 
     private bool _syncingSelection;
+    private bool _hasSelectedTab;
+
+    // While the source of the item is told of a changed index, and while the tab a source kept replaces the one it was told of.
+    private bool _tellingSelection;
+    private bool _isTakingAnswer;
+
+    // Counts the selections, of which a later one takes the place of one still on its way.
+    private int _selectionVersion;
 
     /// <summary>
     /// Gets or sets the selected tab index.
     /// </summary>
+    /// <remarks>An index asked for before its tab is added is selected once the tab is there.</remarks>
     public int SelectedIndex
     {
         get => GetValue(SelectedIndexProperty);
@@ -111,38 +121,210 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
         set => SetValue(TabPlacementProperty, value);
     }
 
-    private void OnSelectedIndexChanged()
+    /// <summary>
+    /// An index with no tab is kept while there are no tabs. With tabs, an assignment of one selects nothing; for a
+    /// binding, or when the tabs change, the first tab is shown until the one asked for is there.
+    /// </summary>
+    private int CoerceSelectedIndex(int index)
     {
+        if (index < 0)
+        {
+            return -1;
+        }
+
+        if (index < _tabs.Count || _tabs.Count == 0)
+        {
+            return index;
+        }
+
+        return IsWritten(SelectedIndexProperty) ? -1 : 0;
+    }
+
+    /// <summary>Follows <see cref="CoerceSelectedIndex"/> for an item that is not a tab of this control.</summary>
+    private object? CoerceSelectedItem(object? item)
+    {
+        if (item is not TabItem tab)
+        {
+            return null;
+        }
+
+        if (_tabs.Count == 0 || _tabs.Contains(tab))
+        {
+            return tab;
+        }
+
+        return IsWritten(SelectedItemProperty) ? null : _tabs[0];
+    }
+
+    /// <summary>The index or the tab the properties were asked for and this control does not have, or null.</summary>
+    private object? FindAwaited() => (object?)FindAwaitedIndex() ?? FindAwaitedTab();
+
+    private int? FindAwaitedIndex()
+        => PropertyStore.GetRawValue(SelectedIndexProperty) is int index && index >= _tabs.Count ? index : null;
+
+    private TabItem? FindAwaitedTab()
+        => PropertyStore.GetRawValue(SelectedItemProperty) is TabItem tab && !_tabs.Contains(tab) ? tab : null;
+
+    private void OnSelectedIndexChanged(int previousIndex, int index)
+    {
+        // An observer of the property can have made another selection before this one got here.
+        if (_tellingSelection || SelectedIndex != index)
+        {
+            return;
+        }
+
+        if (!_syncingSelection)
+        {
+            _selectionVersion++;
+        }
+
+        // An index that waits for its tab selects nothing yet, which the source of the item is not told.
+        bool tellsItem = !_syncingSelection && SelectedIndex < _tabs.Count &&
+            (IsWritten(SelectedIndexProperty) || (IsSupplied(SelectedIndexProperty) && FindAwaitedIndex() == null));
+        if (tellsItem)
+        {
+            _tellingSelection = true;
+            try
+            {
+                SyncSelectedItemFromIndex(commit: true);
+            }
+            finally { _tellingSelection = false; }
+
+            if (SelectedIndex == previousIndex)
+            {
+                // The source of the item kept the tab that is shown.
+                return;
+            }
+        }
+
         UpdateSelection();
-        SyncSelectedItemFromIndex();
-        SelectionChanged?.Invoke(SelectedTab);
+        if (!tellsItem && (!_syncingSelection || SelectedTab != null))
+        {
+            SyncSelectedItemFromIndex(commit: false);
+        }
+
+        RaiseSelectionChanged();
+    }
+
+    private void RaiseSelectionChanged()
+    {
+        bool hadSelectedTab = _hasSelectedTab;
+        _hasSelectedTab = SelectedTab != null;
+        if (!hadSelectedTab && !_hasSelectedTab)
+        {
+            return;
+        }
+
+        // The selection is settled: one the application makes while it is told of it starts anew.
+        var outer = (_syncingSelection, _tellingSelection, _isTakingAnswer);
+        (_syncingSelection, _tellingSelection, _isTakingAnswer) = (false, false, false);
+        try
+        {
+            SelectionChanged?.Invoke(SelectedTab);
+        }
+        finally { (_syncingSelection, _tellingSelection, _isTakingAnswer) = outer; }
     }
 
     private void OnSelectedItemPropertyChanged(object? item)
     {
-        if (_syncingSelection) return;
+        if (_syncingSelection || !ReferenceEquals(SelectedItem, item))
+        {
+            return;
+        }
+
+        int version = ++_selectionVersion;
         _syncingSelection = true;
-        try { SetCurrentValue(SelectedIndexProperty, item is TabItem tab ? _tabs.IndexOf(tab) : -1); }
+        int index = item is TabItem tab ? _tabs.IndexOf(tab) : -1;
+        bool awaitsTab = item != null && _tabs.Count == 0;
+        bool tellsIndex = !awaitsTab &&
+            (IsWritten(SelectedItemProperty) || (IsSupplied(SelectedItemProperty) && FindAwaitedTab() == null));
+        try
+        {
+            if (tellsIndex)
+            {
+                CommitTargetValue(SelectedIndexProperty, index);
+            }
+            else
+            {
+                SetCurrentValue(SelectedIndexProperty, index);
+            }
+        }
         finally { _syncingSelection = false; }
-        SyncSelectedItemFromIndex();
+
+        if (!awaitsTab && version == _selectionVersion)
+        {
+            // The source of the index can settle on another tab; the source of the item is told so.
+            SyncSelectedItemFromIndex(commit: tellsIndex && !ReferenceEquals(SelectedTab, item));
+        }
     }
 
-    private void SyncSelectedItemFromIndex()
+    private void SyncSelectedItemFromIndex(bool commit)
     {
+        if (!commit && ReferenceEquals(SelectedItem, SelectedTab) && FindAwaited() is TabItem)
+        {
+            // Setting it again would replace the tab the property waits for.
+            return;
+        }
+
         bool wasSyncing = _syncingSelection;
         _syncingSelection = true;
-        try { SetCurrentValue(SelectedItemProperty, SelectedTab); }
+        try
+        {
+            if (commit)
+            {
+                CommitTargetValue(SelectedItemProperty, SelectedTab);
+            }
+            else
+            {
+                SetCurrentValue(SelectedItemProperty, SelectedTab);
+            }
+
+            if (!ReferenceEquals(SelectedItem, SelectedTab))
+            {
+                // The property was given this tab before it was there, and setting an equal value changes nothing.
+                CoerceValue(SelectedItemProperty);
+            }
+
+            if (commit && !ReferenceEquals(SelectedItem, SelectedTab))
+            {
+                TakeAnswer();
+            }
+        }
         finally { _syncingSelection = wasSyncing; }
+    }
+
+    /// <summary>
+    /// Selects the tab the source of the item kept in place of the one it was told of, and tells the source of the
+    /// index. Sources that insist on different tabs leave the one the index has.
+    /// </summary>
+    private void TakeAnswer()
+    {
+        if (!_isTakingAnswer)
+        {
+            _isTakingAnswer = true;
+            try
+            {
+                CommitTargetValue(SelectedIndexProperty, SelectedItem is TabItem tab ? _tabs.IndexOf(tab) : -1);
+            }
+            finally { _isTakingAnswer = false; }
+        }
+
+        if (!ReferenceEquals(SelectedItem, SelectedTab))
+        {
+            SetCurrentValue(SelectedItemProperty, SelectedTab);
+        }
     }
 
     private void CommitSelection(int index)
     {
+        bool wasAwaiting = FindAwaited() != null;
         CommitTargetValue(SelectedIndexProperty, index);
 
-        bool wasSyncing = _syncingSelection;
-        _syncingSelection = true;
-        try { CommitTargetValue(SelectedItemProperty, SelectedTab); }
-        finally { _syncingSelection = wasSyncing; }
+        // The index can stay as it was: with another tab behind it, or when the tab shown meanwhile is chosen.
+        if (wasAwaiting || !ReferenceEquals(SelectedItem, SelectedTab))
+        {
+            SyncSelectedItemFromIndex(commit: true);
+        }
     }
 
     /// <summary>
@@ -153,6 +335,7 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
     /// <summary>
     /// Gets the currently selected item object for selection consistency.
     /// </summary>
+    /// <remarks>A tab asked for before it is added is selected once it is there.</remarks>
     public object? SelectedItem
     {
         get => GetValue(SelectedItemProperty);
@@ -334,6 +517,12 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
     public void AddTab(TabItem tab)
     {
         ArgumentNullException.ThrowIfNull(tab);
+        AddTabs(tab);
+    }
+
+    private void AppendTab(TabItem tab)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
         if (tab.Header == null)
         {
             throw new ArgumentException("TabItem.Header must be set.", nameof(tab));
@@ -347,9 +536,6 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
         _tabs.Add(tab);
         AttachTab(tab);
         RebuildHeaders();
-        EnsureValidSelection();
-        InvalidateMeasure();
-        InvalidateVisual();
     }
 
     bool IVisualTreeHost.VisitChildren(Func<Element, bool> visitor)
@@ -390,15 +576,40 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
     {
         ArgumentNullException.ThrowIfNull(tabs);
 
-        for (int i = 0; i < tabs.Length; i++)
+        var awaited = FindAwaited();
+        int oldCount = _tabs.Count;
+        try
         {
-            AddTab(tabs[i]);
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                AppendTab(tabs[i]);
+            }
+        }
+        finally
+        {
+            // The tabs before one that is refused stay.
+            if (_tabs.Count > oldCount)
+            {
+                if (awaited == null && SelectedIndex >= 0)
+                {
+                    UpdateSelection();
+                }
+                else
+                {
+                    SelectAfterTabsChanged(awaited, 0);
+                }
+
+                ShowBoundSelection();
+                InvalidateMeasure();
+                InvalidateVisual();
+            }
         }
     }
 
     /// <summary>Removes every tab.</summary>
     public void ClearTabs()
     {
+        var awaited = FindAwaited();
         DetachCurrentContent();
         for (int i = 0; i < _tabs.Count; i++)
         {
@@ -408,7 +619,7 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
         ClearHeaders();
         _lastTab = null;
         _lastContent = null;
-        CommitSelection(-1);
+        SelectAfterTabsChanged(awaited, -1);
         InvalidateMeasure();
         InvalidateVisual();
     }
@@ -421,6 +632,7 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
             return;
         }
 
+        var awaited = FindAwaited();
         var removedTab = _tabs[index];
         if (_lastTab == removedTab)
         {
@@ -442,11 +654,11 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
         else if (index < oldSelected)
             newSelected = oldSelected - 1;
         else
-            newSelected = oldSelected;
+            newSelected = Math.Max(oldSelected, 0);
 
         RebuildHeaders();
-        CommitSelection(newSelected);
-        EnsureValidSelection();
+        SelectAfterTabsChanged(awaited, newSelected);
+        ShowBoundSelection();
         InvalidateMeasure();
         InvalidateVisual();
     }
@@ -1048,21 +1260,64 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
         return $"Tab {index + 1}";
     }
 
-    private void EnsureValidSelection()
+    /// <summary>
+    /// Selects the tab the properties waited for before the tabs changed, <paramref name="awaited"/>, once it is
+    /// there. Until then the first tab is shown, which no source is told. With nothing awaited it selects
+    /// <paramref name="index"/>.
+    /// </summary>
+    private void SelectAfterTabsChanged(object? awaited, int index)
     {
-        if (_tabs.Count == 0)
+        if (awaited == null)
         {
-            CommitSelection(-1);
+            CommitSelection(index);
+            UpdateSelection();
             return;
         }
 
-        if (SelectedIndex < 0 || SelectedIndex >= _tabs.Count)
+        int found;
+        if (awaited is TabItem tab)
         {
-            CommitSelection(0);
+            CoerceValue(SelectedItemProperty);
+            found = _tabs.IndexOf(tab);
         }
         else
         {
-            UpdateSelection();
+            CoerceValue(SelectedIndexProperty);
+            found = (int)awaited < _tabs.Count ? (int)awaited : -1;
+            SyncSelectedItemFromIndex(commit: false);
+        }
+
+        if (found >= 0)
+        {
+            CommitTargetValue(SelectedIndexProperty, found);
+            SyncSelectedItemFromIndex(commit: true);
+        }
+
+        UpdateSelection();
+        if (found >= 0 && !_hasSelectedTab)
+        {
+            // The index already held the number of the tab, so its change did not report the selection.
+            RaiseSelectionChanged();
+        }
+    }
+
+    /// <summary>
+    /// In a view that is given another item, shows the tab the bindings supply. The one a change of the tabs falls
+    /// back to there belongs to neither item.
+    /// </summary>
+    private void ShowBoundSelection()
+    {
+        if (!ProtectsSources() ||
+            !(HasPropertyBinding(SelectedIndexProperty.Id) || HasPropertyBinding(SelectedItemProperty.Id)))
+        {
+            return;
+        }
+
+        UpdateTargetFromSource(SelectedIndexProperty);
+        UpdateTargetFromSource(SelectedItemProperty);
+        if (SelectedIndex < 0 && _tabs.Count > 0)
+        {
+            CommitSelection(0);
         }
     }
 
