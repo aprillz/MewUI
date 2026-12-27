@@ -249,7 +249,7 @@ public sealed partial class Win32PlatformHost : IPlatformHost
 
         while (_running && (keepRunning == null || keepRunning()))
         {
-            if (scheduler.IsContinuous)
+            if (scheduler.RunsContinuously(AnyWindowOnScreen()))
             {
                 try
                 {
@@ -261,7 +261,7 @@ public sealed partial class Win32PlatformHost : IPlatformHost
                 }
                 if (!_running) break;
 
-                int fps = scheduler.EffectiveFrameCap(GetDisplayRefreshHz());
+                int fps = scheduler.EffectiveFrameCap(GetDisplayRefreshHz(), AnyWindowOnScreen());
                 try
                 {
                     scheduler.LoopPacesFrames = fps > 0;
@@ -552,11 +552,24 @@ public sealed partial class Win32PlatformHost : IPlatformHost
         }
     }
 
+    private bool AnyWindowOnScreen()
+    {
+        foreach (var backend in _windows.Values)
+        {
+            if (backend.IsOnScreen)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private bool AnyWindowNeedsRender()
     {
         foreach (var backend in _windows.Values)
         {
-            if (backend.NeedsRender)
+            if (backend.HasFrameDue)
             {
                 return true;
             }
@@ -575,7 +588,7 @@ public sealed partial class Win32PlatformHost : IPlatformHost
         _renderBackends.Clear();
         foreach (var backend in _windows.Values)
         {
-            if (backend.NeedsRender)
+            if (backend.HasFrameDue)
             {
                 _renderBackends.Add(backend);
             }
@@ -622,7 +635,7 @@ public sealed partial class Win32PlatformHost : IPlatformHost
         _renderBackends.Clear();
         foreach (var backend in _windows.Values)
         {
-            if (pulse.ShouldRender(backend.Window, backend.NeedsRender))
+            if (backend.IsOnScreen && pulse.ShouldRender(backend.Window, backend.NeedsRender))
             {
                 _renderBackends.Add(backend);
             }

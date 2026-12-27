@@ -19,6 +19,10 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
     private bool _shown;
     // Withdrawn by Hide after the first show; the next PresentSurface maps it again.
     private bool _hidden;
+    // False until the server reports an unmap: the first frame is drawn before the window is mapped.
+    private bool _isUnmapped;
+    // What the window manager last reported.
+    private bool _isMinimized;
     private bool _disposed;
     private bool _cleanupDone;
     private bool _closedRaised;
@@ -134,6 +138,22 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
 
     internal bool NeedsRender { get; private set; }
 
+    /// <summary>
+    /// Whether what is drawn can be seen. Taken from the reported state, not the requested one: a window manager may
+    /// ignore a request to minimize.
+    /// </summary>
+    internal bool IsOnScreen
+    {
+        get
+        {
+            // The window manager may wait for a frame of a minimized window, and gives up pacing its resizes without one.
+            return !_hidden && !_isUnmapped && (!_isMinimized || _hasPendingFrameSyncValue);
+        }
+    }
+
+    /// <summary>Whether something asked for a frame that can be seen; the request of any other window waits.</summary>
+    internal bool HasFrameDue => NeedsRender && IsOnScreen;
+
     public nint Handle { get; private set; }
 
     public nint Display { get; private set; }
@@ -177,6 +197,7 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
             if (_hidden)
             {
                 _hidden = false;
+                _isMinimized = false;
                 MapSurface(firstShow: false);
             }
             return;
@@ -1710,6 +1731,8 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
 
         const int Expose = 12;
         const int DestroyNotify = 17;
+        const int UnmapNotify = 18;
+        const int MapNotify = 19;
         const int ConfigureNotify = 22;
         const int ClientMessage = 33;
         const int KeyPress = 2;
@@ -1838,6 +1861,14 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
                         Window.Close();
                     }
                 }
+                break;
+
+            case UnmapNotify:
+                _isUnmapped = true;
+                break;
+
+            case MapNotify:
+                _isUnmapped = false;
                 break;
 
             case DestroyNotify:
@@ -1973,10 +2004,10 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
             _netWmStateMaximizedVertAtom != 0 &&
             atoms.Contains(_netWmStateMaximizedHorzAtom) &&
             atoms.Contains(_netWmStateMaximizedVertAtom);
-        bool isMinimized = _netWmStateHiddenAtom != 0 && atoms.Contains(_netWmStateHiddenAtom);
+        _isMinimized = _netWmStateHiddenAtom != 0 && atoms.Contains(_netWmStateHiddenAtom);
         bool isFullScreen = _netWmStateFullscreenAtom != 0 && atoms.Contains(_netWmStateFullscreenAtom);
 
-        var newState = isMinimized ? Controls.WindowState.Minimized
+        var newState = _isMinimized ? Controls.WindowState.Minimized
             : isFullScreen ? Controls.WindowState.FullScreen
             : isMaximized ? Controls.WindowState.Maximized
             : Controls.WindowState.Normal;

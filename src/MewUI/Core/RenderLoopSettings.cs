@@ -5,8 +5,8 @@ namespace Aprillz.MewUI;
 /// </summary>
 /// <remarks>
 /// Continuous rendering has exactly two inputs: the user <see cref="Continuous"/> flag, and active animations
-/// (driven internally by the animation system). The platform host reads <see cref="IsContinuous"/> (the OR of
-/// those, plus VSync off) each frame; nothing sets the loop mode directly.
+/// (driven internally by the animation system). The platform host decides each frame from <see cref="IsContinuous"/>
+/// (the OR of those, plus VSync off) and whether any window is on screen; nothing sets the loop mode directly.
 /// </remarks>
 public sealed class RenderLoopSettings
 {
@@ -62,9 +62,15 @@ public sealed class RenderLoopSettings
     /// animations are active.
     /// </summary>
     /// <remarks>
-    /// The single value the platform host reads each frame.
+    /// While no window is on screen nothing is drawn, and the loop runs only for active animations.
     /// </remarks>
     public bool IsContinuous => !VSyncEnabled || Continuous || AnimationActive;
+
+    /// <summary>
+    /// Whether the loop has to run continuously now. With no window on screen only active animations keep it going,
+    /// since their clocks have to reach their end.
+    /// </summary>
+    internal bool RunsContinuously(bool anyWindowOnScreen) => anyWindowOnScreen ? IsContinuous : AnimationActive;
 
     /// <summary>Set by the platform host while it draws a frame it started on a schedule of its own.</summary>
     internal bool LoopPacesFrames { get; set; }
@@ -85,7 +91,8 @@ public sealed class RenderLoopSettings
     /// as the CPU allows nor gives up the frames a faster screen can show.
     /// </summary>
     /// <param name="displayRefreshHz">The screen's refresh rate, or 0 when the platform cannot report it.</param>
-    internal int EffectiveFrameCap(int displayRefreshHz = 0)
+    /// <param name="anyWindowOnScreen">Whether the loop draws; one that only advances clocks is never unlimited.</param>
+    internal int EffectiveFrameCap(int displayRefreshHz = 0, bool anyWindowOnScreen = true)
     {
         int target = TargetFps;
         if (target > 0)
@@ -96,7 +103,7 @@ public sealed class RenderLoopSettings
         // Turning VSync off is the request for an unlimited loop, and the only case that leaves the loop
         // without a rhythm of its own. A backend that blocks in its present reaches that block before the
         // cap below, so the cap costs it nothing while covering the frames it does not present.
-        if (!VSyncEnabled)
+        if (!VSyncEnabled && anyWindowOnScreen)
         {
             return 0;
         }

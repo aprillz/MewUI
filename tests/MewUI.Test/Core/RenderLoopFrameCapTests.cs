@@ -1,4 +1,5 @@
 using Aprillz.MewUI;
+using Aprillz.MewUI.Animation;
 
 namespace MewUI.Test.Core;
 
@@ -7,6 +8,7 @@ namespace MewUI.Test.Core;
 /// off is the one request that leaves the loop unlimited, and everything else follows the screen.
 /// </summary>
 [TestClass]
+[DoNotParallelize]
 public sealed class RenderLoopFrameCapTests
 {
     [TestMethod]
@@ -49,5 +51,22 @@ public sealed class RenderLoopFrameCapTests
 
         settings.VSyncEnabled = false;
         Assert.AreEqual(30, settings.EffectiveFrameCap(displayRefreshHz: 144));
+    }
+
+    [TestMethod]
+    public void NothingOnScreen_RunsOnlyForAnimationsAndNeverUncapped()
+    {
+        AnimationManager.Reset();
+        var settings = new RenderLoopSettings { Continuous = true, VSyncEnabled = false };
+
+        Assert.IsTrue(settings.RunsContinuously(anyWindowOnScreen: true));
+        Assert.IsFalse(settings.RunsContinuously(anyWindowOnScreen: false));
+        Assert.AreEqual(144, settings.EffectiveFrameCap(displayRefreshHz: 144, anyWindowOnScreen: false));
+
+        var clock = new AnimationClock(TimeSpan.FromSeconds(10));
+        clock.Start();
+        Assert.IsTrue(settings.RunsContinuously(anyWindowOnScreen: false));
+        clock.Stop();
+        AnimationManager.Reset();
     }
 }

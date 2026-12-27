@@ -55,6 +55,12 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
 
     internal bool NeedsRender { get; private set; }
 
+    /// <summary>Whether what is drawn can be seen; a hidden or minimized window shows nothing.</summary>
+    internal bool IsOnScreen => User32.IsWindowVisible(Handle) && !User32.IsIconic(Handle);
+
+    /// <summary>Whether something asked for a frame that can be seen; the request of any other window waits.</summary>
+    internal bool HasFrameDue => NeedsRender && IsOnScreen;
+
     public nint Handle { get; private set; }
 
     private readonly Win32TitleBarThemeSynchronizer _titleBarThemeSync = new();
