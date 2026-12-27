@@ -272,12 +272,12 @@ public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
     /// </summary>
     public ComboBox()
     {
-        _selection = new SelectionSync(() => _itemsSource,
-            value => SetCurrentValue(SelectedIndexProperty, value),
-            value => SetCurrentValue(SelectedItemProperty, value),
+        _selection = new SelectionSync(this, SelectedIndexProperty, SelectedItemProperty,
+            () => _itemsSource,
             null,
             value => CommitTargetValue(SelectedIndexProperty, value),
-            value => CommitTargetValue(SelectedItemProperty, value));
+            value => CommitTargetValue(SelectedItemProperty, value),
+            item => SelectionChanged?.Invoke(item));
 
         _itemsSource.SelectionChanged += OnItemsSelectionChanged;
         _itemsSource.Changed += OnItemsChanged;
@@ -306,13 +306,13 @@ public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
             return;
         }
 
-        _selection.SyncFromModel();
-        SelectionChanged?.Invoke(_itemsSource.SelectedItem);
+        _selection.SyncAndReport();
         SyncSelectionBox();
 
         if (_popupList != null)
         {
-            _popupList.SelectedIndex = index;
+            // A source that refused the index, or the application, has moved the selection on.
+            _popupList.SelectedIndex = _itemsSource.SelectedIndex;
         }
     }
 
@@ -474,8 +474,12 @@ public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
 
     private void OnPopupListItemActivated(int index)
     {
-        CommitTargetValue(SelectedIndexProperty, index);
-        IsDropDownOpen = false;
+        if (_popupList?.SelectedIndex == index)
+        {
+            CommitTargetValue(SelectedIndexProperty, index);
+        }
+
+        CommitTargetValue(IsDropDownOpenProperty, false);
     }
 
     protected override void SyncPopupContent(UIElement popup)

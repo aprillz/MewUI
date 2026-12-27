@@ -86,12 +86,12 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
 
     public GridView()
     {
-        _selection = new SelectionSync(() => _core.ItemsSource,
-            value => SetCurrentValue(SelectedIndexProperty, value),
-            value => SetCurrentValue(SelectedItemProperty, value),
+        _selection = new SelectionSync(this, SelectedIndexProperty, SelectedItemProperty,
+            () => _core.ItemsSource,
             value => SetValue(SelectedItemsPropertyKey, value),
             value => CommitTargetValue(SelectedIndexProperty, value),
-            value => CommitTargetValue(SelectedItemProperty, value));
+            value => CommitTargetValue(SelectedItemProperty, value),
+            item => SelectionChanged?.Invoke(item));
 
 
         // Rows sit inside the list inset; the header spans the full width and starts its columns where the rows do.
@@ -1403,9 +1403,11 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
 
     private void OnItemsSelectionChanged()
     {
-        _selection.SyncFromModel();
-        SelectionChanged?.Invoke(_core.SelectedItem);
-        ScrollSelectedIntoView();
+        if (_selection.SyncAndReport())
+        {
+            ScrollSelectedIntoView();
+        }
+
         RefreshRowSelection();
         InvalidateVisual();
     }

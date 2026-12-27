@@ -29,6 +29,17 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
     private TreeViewNode? _selectedNode;
     private object? _selectedItem;
     private bool _syncingSelection;
+
+    // While a property gives the selection: whether the sources are told of it, and the property whose source supplied it.
+    private bool _tellsSources;
+    private MewProperty? _suppliedProperty;
+
+    // While the sources are told of a changed selection, and while the one a source kept replaces it.
+    private bool _tellingSelection;
+    private bool _isTakingAnswer;
+
+    // Counts the selections, of which a later one takes the place of one still on its way.
+    private int _selectionVersion;
     private int _hoverVisibleIndex = -1;
     private bool _hasLastMousePosition;
     private Point _lastMousePosition;
@@ -93,7 +104,32 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
             _selectedNode = _itemsSource.SelectedItem as TreeViewNode;
             _selectedItem = _itemsSource.SelectedItem;
             SyncSelectionProperties(commit: false);
+            ShowBoundSelection();
         }
+    }
+
+    /// <summary>
+    /// In a view that is given another item, shows the selection the bindings supply. What the model selects by
+    /// itself there belongs to neither item.
+    /// </summary>
+    private void ShowBoundSelection()
+    {
+        if (_syncingSelection || !ProtectsSources() ||
+            !(HasPropertyBinding(SelectedNodeProperty.Id) || HasPropertyBinding(SelectedItemProperty.Id)))
+        {
+            return;
+        }
+
+        _syncingSelection = true;
+        try
+        {
+            _itemsSource.SelectedIndex = -1;
+            SyncSelectionProperties(commit: false);
+        }
+        finally { _syncingSelection = false; }
+
+        UpdateTargetFromSource(SelectedNodeProperty);
+        UpdateTargetFromSource(SelectedItemProperty);
     }
 
     /// <summary>
@@ -204,7 +240,7 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
     private void OnItemsSelectedIndicesChanged()
     {
         RefreshSelectedItems();
-        SelectedIndicesChanged?.Invoke();
+        Report(static tree => tree.SelectedIndicesChanged?.Invoke());
         RefreshContainerSelection();
         InvalidateVisual();
     }
@@ -245,19 +281,33 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
 
     private void OnSelectedNodePropertyChanged(TreeViewNode? node)
     {
-        if (_syncingSelection) return;
-        SelectFromProperty(node);
+        // An observer of the property can have made another selection before this one got here.
+        if (_syncingSelection || !Equals(SelectedNode, node))
+        {
+            return;
+        }
+
+        SelectFromProperty(SelectedNodeProperty, node, IsWritten(SelectedNodeProperty), IsSupplied(SelectedNodeProperty));
     }
 
     private void OnSelectedItemPropertyChanged(object? item)
     {
-        if (_syncingSelection) return;
-        SelectFromProperty(item);
+        if (_syncingSelection || !Equals(SelectedItem, item))
+        {
+            return;
+        }
+
+        SelectFromProperty(SelectedItemProperty, item, IsWritten(SelectedItemProperty), IsSupplied(SelectedItemProperty));
     }
 
-    private void SelectFromProperty(object? item)
+    private void SelectFromProperty(MewProperty property, object? item, bool written, bool supplied)
     {
+        bool wasSyncing = _syncingSelection;
+        bool outerTellsSources = _tellsSources;
+        var outerSupplied = _suppliedProperty;
         _syncingSelection = true;
+        _tellsSources = written || supplied;
+        _suppliedProperty = supplied ? property : null;
         try
         {
             _pendingItem = item != null && _itemsSource.Count == 0 ? item : null;
@@ -268,10 +318,20 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
                 return;
             }
 
+            int version = _selectionVersion;
             _itemsSource.SelectedItem = item;
+            if (version == _selectionVersion)
+            {
+                // Otherwise the change of the model has brought the properties up to date.
+                SyncSelectionProperties(commit: _tellsSources);
+            }
         }
-        finally { _syncingSelection = false; }
-        SyncSelectionProperties(commit: false);
+        finally
+        {
+            _syncingSelection = wasSyncing;
+            _tellsSources = outerTellsSources;
+            _suppliedProperty = outerSupplied;
+        }
     }
 
     // Mirrors the model selection (_selectedNode/_selectedItem) into the bindable properties.
@@ -282,19 +342,71 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
         _syncingSelection = true;
         try
         {
-            if (!commit)
+            ShowSelection(SelectedNodeProperty, _selectedNode, commit);
+            if (commit && !Equals(SelectedNode, _selectedNode))
             {
-                SetCurrentValue(SelectedNodeProperty, _selectedNode);
-                SetCurrentValue(SelectedItemProperty, _selectedItem ?? _selectedNode);
+                TakeAnswer(SelectedNodeProperty, SelectedNode);
+                return;
             }
-            else
+
+            ShowSelection(SelectedItemProperty, ModelItem, commit);
+            if (commit && !Equals(SelectedItem, ModelItem))
             {
-                CommitTargetValue(SelectedNodeProperty, _selectedNode);
-                CommitTargetValue(SelectedItemProperty, _selectedItem ?? _selectedNode);
+                TakeAnswer(SelectedItemProperty, SelectedItem);
+            }
+            else if (commit && !Equals(SelectedNode, _selectedNode))
+            {
+                // The source of the item answered through the other property.
+                TakeAnswer(SelectedNodeProperty, SelectedNode);
             }
         }
-        finally { _syncingSelection = wasSyncing; }
-        RefreshSelectedItems();
+        finally
+        {
+            _syncingSelection = wasSyncing;
+            RefreshSelectedItems();
+        }
+    }
+
+    private object? ModelItem => _selectedItem ?? _selectedNode;
+
+    /// <summary>Whether a change the sources are being told of ends with the selection one of them kept, and reports that one.</summary>
+    private bool IsSettling => _tellingSelection && _isTakingAnswer;
+
+    private void ShowSelection<T>(MewProperty<T> property, T value, bool commit)
+    {
+        // The source that supplied the selection is not told what became of it, nor the other one what it has.
+        if (commit && (_suppliedProperty == null ||
+            (!ReferenceEquals(_suppliedProperty, property) && !Equals(GetValue(property), value))))
+        {
+            CommitTargetValue(property, value);
+        }
+        else
+        {
+            SetCurrentValue(property, value);
+        }
+    }
+
+    /// <summary>
+    /// Selects what the source of a property kept in place of the selection it was told of, as if that source had
+    /// supplied it. Sources that insist on different selections leave the one the tree has.
+    /// </summary>
+    private void TakeAnswer(MewProperty property, object? answer)
+    {
+        if (!_isTakingAnswer)
+        {
+            _isTakingAnswer = true;
+            try
+            {
+                SelectFromProperty(property, answer, written: false, supplied: true);
+            }
+            finally { _isTakingAnswer = false; }
+        }
+
+        if (_pendingItem == null)
+        {
+            SetCurrentValue(SelectedNodeProperty, _selectedNode);
+            SetCurrentValue(SelectedItemProperty, ModelItem);
+        }
     }
 
     // Materializes the current selection into the read-only SelectedItems projection.
@@ -750,16 +862,65 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
             return;
         }
 
+        var previousNode = _selectedNode;
+        var previousItem = _selectedItem;
         _pendingItem = null;
         _selectedNode = node;
         _selectedItem = item;
-        SyncSelectionProperties(commit: !_syncingSelection);
+        if (IsSettling)
+        {
+            return;
+        }
+
+        _selectionVersion++;
+        bool wasTelling = _tellingSelection;
+        _tellingSelection = true;
+        try
+        {
+            SyncSelectionProperties(commit: !_syncingSelection || _tellsSources);
+        }
+        finally { _tellingSelection = wasTelling; }
+
         RefreshContainerSelection();
         InvalidateVisual();
+        if (ReferenceEquals(previousNode, _selectedNode) && ReferenceEquals(previousItem, _selectedItem))
+        {
+            return;
+        }
 
-        SelectedNodeChanged?.Invoke(node);
-        SelectionChanged?.Invoke(item);
-        ScrollIntoView(index);
+        if (ReportSelection())
+        {
+            ScrollIntoView(_itemsSource.SelectedIndex);
+            ShowBoundSelection();
+        }
+    }
+
+    /// <summary>Tells the application of the selection. Returns false when it made another one meanwhile.</summary>
+    private bool ReportSelection()
+    {
+        int version = _selectionVersion;
+        Report(static tree => tree.SelectedNodeChanged?.Invoke(tree._selectedNode));
+        if (version == _selectionVersion)
+        {
+            Report(static tree => tree.SelectionChanged?.Invoke(tree._selectedItem));
+        }
+
+        return version == _selectionVersion;
+    }
+
+    /// <summary>Raises an event of the selection, which is settled: one the application makes meanwhile starts anew.</summary>
+    private void Report(Action<TreeView> raise)
+    {
+        var outer = (_syncingSelection, _tellsSources, _suppliedProperty, _tellingSelection, _isTakingAnswer);
+        (_syncingSelection, _tellsSources, _suppliedProperty, _tellingSelection, _isTakingAnswer) = (false, false, null, false, false);
+        try
+        {
+            raise(this);
+        }
+        finally
+        {
+            (_syncingSelection, _tellsSources, _suppliedProperty, _tellingSelection, _isTakingAnswer) = outer;
+        }
     }
 
     private void InvalidateItemBindings()
