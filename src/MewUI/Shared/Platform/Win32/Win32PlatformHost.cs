@@ -34,7 +34,6 @@ public sealed partial class Win32PlatformHost : IPlatformHost
     private nint _sessionHwnd;
     private Win32Dispatcher? _dispatcher;
     private Application? _app;
-    private ThemeVariant _lastSystemTheme = ThemeVariant.Light;
     private int _renderRequested;
     private nint _renderEvent;
     private nint _frameBudgetTimer;
@@ -219,11 +218,7 @@ public sealed partial class Win32PlatformHost : IPlatformHost
             EnsureRenderEvent();
 
             // Initialize and apply System theme at startup (best-effort).
-            _lastSystemTheme = GetSystemThemeVariant();
-            if (app.ThemeMode == ThemeVariant.System)
-            {
-                app.NotifySystemThemeChanged();
-            }
+            app.NotifySystemThemeChanged();
 
             // Show after dispatcher is ready so timers/postbacks work immediately (WPF-style dispatcher lifetime).
             app.OnHostLoopStarting(mainWindow);
@@ -484,7 +479,7 @@ public sealed partial class Win32PlatformHost : IPlatformHost
             msg == WindowMessages.WM_THEMECHANGED ||
             msg == WindowMessages.WM_SYSCOLORCHANGE)
         {
-            TryUpdateSystemTheme();
+            _app?.NotifySystemThemeChanged();
         }
 
         if (hWnd == _dispatcherHwnd)
@@ -895,29 +890,6 @@ public sealed partial class Win32PlatformHost : IPlatformHost
         {
             throw new InvalidOperationException($"Failed to create render event. Error: {Marshal.GetLastWin32Error()}");
         }
-    }
-
-    private void TryUpdateSystemTheme()
-    {
-        var app = _app;
-        if (app == null)
-        {
-            return;
-        }
-
-        if (app.ThemeMode != ThemeVariant.System)
-        {
-            return;
-        }
-
-        var current = GetSystemThemeVariant();
-        if (current == _lastSystemTheme)
-        {
-            return;
-        }
-
-        _lastSystemTheme = current;
-        app.NotifySystemThemeChanged();
     }
 
     private void EnsureDispatcher(Application app)

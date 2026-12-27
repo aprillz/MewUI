@@ -195,6 +195,8 @@ public sealed class ThemeManager
 
     private readonly IPlatformHost _platformHost;
     private Theme? _cachedTheme;
+    // The variant the cached theme was built for, which System may since have moved away from.
+    private ThemeVariant _cachedVariant;
     private Theme? _explicitTheme;
     private bool _explicitThemeSet;
     private Color? _accentOverride;
@@ -303,26 +305,24 @@ public sealed class ThemeManager
     }
 
     internal ThemeChange SetAccent(Accent accent, Color? accentText)
-    {
-        var oldTheme = CurrentTheme;
-
-        // Remember the enum (not a resolved color) so the light/dark variant re-resolves when the mode changes.
-        _accentEnum = accent;
-        _accentOverride = null;
-        _accentTextOverride = accentText;
-        _explicitThemeSet = false;
-        _explicitTheme = null;
-        _cachedTheme = ResolveThemeFromMode();
-
-        return new ThemeChange(oldTheme, _cachedTheme);
-    }
+        => SetAccent(accent, null, accentText);
 
     internal ThemeChange SetAccent(Color accent, Color? accentText)
+        => SetAccent(null, accent, accentText);
+
+    private ThemeChange SetAccent(Accent? accentId, Color? color, Color? accentText)
     {
         var oldTheme = CurrentTheme;
 
-        _accentEnum = null;
-        _accentOverride = accent;
+        // The same color today can be fixed or follow the next light/dark change.
+        _accentEnum = accentId;
+        _accentOverride = color;
+        if (!_explicitThemeSet && _accentTextOverride == accentText &&
+            ResolveAccent(GetDefaultTheme(_cachedVariant)) == oldTheme.Palette.Accent)
+        {
+            return new ThemeChange(oldTheme, oldTheme);
+        }
+
         _accentTextOverride = accentText;
         _explicitThemeSet = false;
         _explicitTheme = null;
@@ -336,6 +336,10 @@ public sealed class ThemeManager
         ArgumentNullException.ThrowIfNull(metrics);
 
         var oldTheme = CurrentTheme;
+        if (!_explicitThemeSet && metrics == oldTheme.Metrics)
+        {
+            return new ThemeChange(oldTheme, oldTheme);
+        }
 
         _metricsOverride = metrics;
         _explicitThemeSet = false;
@@ -354,15 +358,18 @@ public sealed class ThemeManager
             return new ThemeChange(oldTheme, oldTheme);
         }
 
-        var resolved = ResolveThemeFromMode();
-        if (ReferenceEquals(_cachedTheme, resolved))
+        if (ResolveVariant(_platformHost, Mode) == _cachedVariant)
         {
             return new ThemeChange(oldTheme, oldTheme);
         }
 
-        _cachedTheme = resolved;
-        return new ThemeChange(oldTheme, resolved);
+        _cachedTheme = ResolveThemeFromMode();
+        return new ThemeChange(oldTheme, _cachedTheme);
     }
+
+    private Color? ResolveAccent(Theme baseTheme) => _accentEnum is Accent accentId
+        ? BuiltInAccent.GetAccentColor(accentId, baseTheme.IsDark)
+        : _accentOverride;
 
     private Theme ResolveThemeFromMode()
     {
@@ -372,10 +379,7 @@ public sealed class ThemeManager
             baseTheme = baseTheme with { Metrics = _metricsOverride };
         }
 
-        // An enum accent re-resolves to the current mode's variant; a raw color override is used as-is.
-        Color? accent = _accentEnum is Accent accentId
-            ? BuiltInAccent.GetAccentColor(accentId, baseTheme.IsDark)
-            : _accentOverride;
+        Color? accent = ResolveAccent(baseTheme);
         if (accent != null)
         {
             return baseTheme with
@@ -389,9 +393,9 @@ public sealed class ThemeManager
 
     private Theme ResolveBaseThemeForMode(ThemeVariant mode)
     {
-        var resolvedVariant = ResolveVariant(_platformHost, mode);
+        _cachedVariant = ResolveVariant(_platformHost, mode);
 
-        return GetDefaultTheme(resolvedVariant);
+        return GetDefaultTheme(_cachedVariant);
     }
 
     internal static Theme GetDefaultTheme(ThemeVariant variant)

@@ -16,7 +16,6 @@ public sealed class MacOSPlatformHost : IPlatformHost
     private bool _running;
     // Refresh rate in Hz, 0 before it is read and -1 when the display reports no usable rate.
     private int _displayRefreshHz;
-    private ThemeVariant _lastSystemTheme = ThemeVariant.Light;
     private nint _lastInputWindow;
     private bool _applicationActive;
     private int _themeUpdateRequested;
@@ -371,15 +370,8 @@ public sealed class MacOSPlatformHost : IPlatformHost
 
             MacOSInterop.EnsureApplicationInitialized();
             MacOSInterop.SetTerminateRequestHandler(OnTerminateRequested);
-            _lastSystemTheme = GetSystemThemeVariant();
-            if (app.ThemeMode == ThemeVariant.System)
-            {
-                MacOSInterop.TrySetThemeChangedCallback(OnSystemThemeChanged);
-            }
-            else
-            {
-                MacOSInterop.TrySetThemeChangedCallback(null);
-            }
+            // In every mode: the application may switch to System at any time.
+            MacOSInterop.TrySetThemeChangedCallback(OnSystemThemeChanged);
 
             _running = true;
             app.Dispatcher = _dispatcher;
@@ -782,29 +774,6 @@ public sealed class MacOSPlatformHost : IPlatformHost
         return false;
     }
 
-    private void TryUpdateSystemTheme()
-    {
-        var app = _app;
-        if (app == null)
-        {
-            return;
-        }
-
-        if (app.ThemeMode != ThemeVariant.System)
-        {
-            return;
-        }
-
-        var current = GetSystemThemeVariant();
-        if (current == _lastSystemTheme)
-        {
-            return;
-        }
-
-        _lastSystemTheme = current;
-        app.NotifySystemThemeChanged();
-    }
-
     private void ProcessEventsAndDispatcher()
     {
         DrainEvents();
@@ -812,7 +781,7 @@ public sealed class MacOSPlatformHost : IPlatformHost
         CleanupClosedWindows();
         if (Interlocked.Exchange(ref _themeUpdateRequested, 0) != 0)
         {
-            TryUpdateSystemTheme();
+            _app?.NotifySystemThemeChanged();
         }
     }
 
