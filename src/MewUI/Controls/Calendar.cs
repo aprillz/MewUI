@@ -776,13 +776,13 @@ public sealed partial class Calendar : Control, IVisualTreeHost
         switch (DisplayMode)
         {
             case CalendarMode.Month:
-                DisplayDate = DisplayDate.AddMonths(-1);
+                CommitTargetValue(DisplayDateProperty, DisplayDate.AddMonths(-1));
                 break;
             case CalendarMode.Year:
-                DisplayDate = DisplayDate.AddYears(-1);
+                CommitTargetValue(DisplayDateProperty, DisplayDate.AddYears(-1));
                 break;
             case CalendarMode.Decade:
-                DisplayDate = DisplayDate.AddYears(-10);
+                CommitTargetValue(DisplayDateProperty, DisplayDate.AddYears(-10));
                 break;
         }
     }
@@ -792,13 +792,13 @@ public sealed partial class Calendar : Control, IVisualTreeHost
         switch (DisplayMode)
         {
             case CalendarMode.Month:
-                DisplayDate = DisplayDate.AddMonths(1);
+                CommitTargetValue(DisplayDateProperty, DisplayDate.AddMonths(1));
                 break;
             case CalendarMode.Year:
-                DisplayDate = DisplayDate.AddYears(1);
+                CommitTargetValue(DisplayDateProperty, DisplayDate.AddYears(1));
                 break;
             case CalendarMode.Decade:
-                DisplayDate = DisplayDate.AddYears(10);
+                CommitTargetValue(DisplayDateProperty, DisplayDate.AddYears(10));
                 break;
         }
     }
@@ -807,9 +807,9 @@ public sealed partial class Calendar : Control, IVisualTreeHost
     {
         // Month → Year → Decade
         if (DisplayMode == CalendarMode.Month)
-            DisplayMode = CalendarMode.Year;
+            CommitTargetValue(DisplayModeProperty, CalendarMode.Year);
         else if (DisplayMode == CalendarMode.Year)
-            DisplayMode = CalendarMode.Decade;
+            CommitTargetValue(DisplayModeProperty, CalendarMode.Decade);
     }
 
     #endregion
@@ -879,10 +879,10 @@ public sealed partial class Calendar : Control, IVisualTreeHost
                 var firstOfMonth = new DateTime(DisplayDate.Year, DisplayDate.Month, 1);
                 int startDow = ((int)firstOfMonth.DayOfWeek - (int)FirstDayOfWeek + DaysPerWeek) % DaysPerWeek;
                 var date = firstOfMonth.AddDays(cellIndex - startDow);
-                SelectedDate = date.Date;
+                CommitTargetValue(SelectedDateProperty, date.Date);
                 // Navigate to the selected date's month if different
                 if (date.Month != DisplayDate.Month || date.Year != DisplayDate.Year)
-                    DisplayDate = new DateTime(date.Year, date.Month, 1);
+                    CommitTargetValue(DisplayDateProperty, new DateTime(date.Year, date.Month, 1));
                 DateActivated?.Invoke(date.Date);
                 break;
             }
@@ -891,8 +891,8 @@ public sealed partial class Calendar : Control, IVisualTreeHost
                 int month = cellIndex + 1;
                 if (month >= 1 && month <= 12)
                 {
-                    DisplayDate = new DateTime(DisplayDate.Year, month, 1);
-                    DisplayMode = CalendarMode.Month;
+                    CommitTargetValue(DisplayDateProperty, new DateTime(DisplayDate.Year, month, 1));
+                    CommitTargetValue(DisplayModeProperty, CalendarMode.Month);
                 }
                 break;
             }
@@ -902,8 +902,8 @@ public sealed partial class Calendar : Control, IVisualTreeHost
                 int year = decadeStart - 1 + cellIndex;
                 if (year >= 1 && year <= 9999)
                 {
-                    DisplayDate = new DateTime(year, DisplayDate.Month, 1);
-                    DisplayMode = CalendarMode.Year;
+                    CommitTargetValue(DisplayDateProperty, new DateTime(year, DisplayDate.Month, 1));
+                    CommitTargetValue(DisplayModeProperty, CalendarMode.Year);
                 }
                 break;
             }
@@ -938,35 +938,35 @@ public sealed partial class Calendar : Control, IVisualTreeHost
         switch (e.Key)
         {
             case Key.Left:
-                SelectedDate = current.AddDays(-1);
+                CommitTargetValue(SelectedDateProperty, current.AddDays(-1));
                 e.Handled = true;
                 break;
             case Key.Right:
-                SelectedDate = current.AddDays(1);
+                CommitTargetValue(SelectedDateProperty, current.AddDays(1));
                 e.Handled = true;
                 break;
             case Key.Up:
-                SelectedDate = current.AddDays(-7);
+                CommitTargetValue(SelectedDateProperty, current.AddDays(-7));
                 e.Handled = true;
                 break;
             case Key.Down:
-                SelectedDate = current.AddDays(7);
+                CommitTargetValue(SelectedDateProperty, current.AddDays(7));
                 e.Handled = true;
                 break;
             case Key.PageUp:
-                SelectedDate = current.AddMonths(-1);
+                CommitTargetValue(SelectedDateProperty, current.AddMonths(-1));
                 e.Handled = true;
                 break;
             case Key.PageDown:
-                SelectedDate = current.AddMonths(1);
+                CommitTargetValue(SelectedDateProperty, current.AddMonths(1));
                 e.Handled = true;
                 break;
             case Key.Home:
-                SelectedDate = new DateTime(current.Year, current.Month, 1);
+                CommitTargetValue(SelectedDateProperty, new DateTime(current.Year, current.Month, 1));
                 e.Handled = true;
                 break;
             case Key.End:
-                SelectedDate = new DateTime(current.Year, current.Month, DateTime.DaysInMonth(current.Year, current.Month));
+                CommitTargetValue(SelectedDateProperty, new DateTime(current.Year, current.Month, DateTime.DaysInMonth(current.Year, current.Month)));
                 e.Handled = true;
                 break;
             case Key.Enter:
@@ -1004,17 +1004,17 @@ public sealed partial class Calendar : Control, IVisualTreeHost
             case Key.Space:
                 // Drill down
                 if (DisplayMode == CalendarMode.Decade)
-                    DisplayMode = CalendarMode.Year;
+                    CommitTargetValue(DisplayModeProperty, CalendarMode.Year);
                 else if (DisplayMode == CalendarMode.Year)
-                    DisplayMode = CalendarMode.Month;
+                    CommitTargetValue(DisplayModeProperty, CalendarMode.Month);
                 e.Handled = true;
                 break;
             case Key.Escape:
                 // Drill up
                 if (DisplayMode == CalendarMode.Month)
-                    DisplayMode = CalendarMode.Year;
+                    CommitTargetValue(DisplayModeProperty, CalendarMode.Year);
                 else if (DisplayMode == CalendarMode.Year)
-                    DisplayMode = CalendarMode.Decade;
+                    CommitTargetValue(DisplayModeProperty, CalendarMode.Decade);
                 e.Handled = true;
                 break;
         }
@@ -1023,9 +1023,9 @@ public sealed partial class Calendar : Control, IVisualTreeHost
     private void NavigateDisplayDate(int offset)
     {
         if (DisplayMode == CalendarMode.Year)
-            DisplayDate = DisplayDate.AddMonths(offset);
+            CommitTargetValue(DisplayDateProperty, DisplayDate.AddMonths(offset));
         else if (DisplayMode == CalendarMode.Decade)
-            DisplayDate = DisplayDate.AddYears(offset);
+            CommitTargetValue(DisplayDateProperty, DisplayDate.AddYears(offset));
     }
 
     #endregion

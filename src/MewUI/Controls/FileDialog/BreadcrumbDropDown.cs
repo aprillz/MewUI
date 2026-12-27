@@ -152,7 +152,7 @@ internal sealed class BreadcrumbDropDown : PopupOwnerBase
     {
         if (item is string name && name.Length > 0)
         {
-            IsDropDownOpen = false;
+            CommitTargetValue(IsDropDownOpenProperty, false);
             _navigate(Path.Combine(_folderPath, name));
         }
     }

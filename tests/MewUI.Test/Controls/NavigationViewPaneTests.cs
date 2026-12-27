@@ -53,6 +53,25 @@ public sealed class NavigationViewPaneTests
     }
 
     [TestMethod]
+    public void AWidthChange_ClosesThePaneWithoutTellingTheBoundSource()
+    {
+        var open = new ObservableValue<bool>(true);
+        var view = new NavigationView();
+        view.SetBinding(NavigationView.IsPaneOpenProperty, open, BindingMode.TwoWay);
+
+        Laid(view, WIDE);
+        Laid(view, NARROW);
+        Assert.IsFalse(view.IsPaneOpen);
+        Assert.IsTrue(open.Value, "the layout closed the pane, not the user");
+
+        Laid(view, WIDE);
+        Assert.IsTrue(view.IsPaneOpen);
+
+        open.Value = false;
+        Assert.IsFalse(view.IsPaneOpen, "the binding ended on the way");
+    }
+
+    [TestMethod]
     public void OverlayPane_IsAnInsetCard_AndTheListsInsetTheirRowsInBothPlacements()
     {
         var view = new NavigationView().Items(new[] { "Home", "Settings" }).FooterItems(new[] { "Account" });

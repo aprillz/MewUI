@@ -58,6 +58,26 @@ public sealed class SplitPanelDragTests
     }
 
     [TestMethod]
+    public void Dragging_WritesTheBoundLengths()
+    {
+        if (SkipOnNonWindows()) return;
+
+        var (window, panel, first, _, splitter) = Host();
+        var length = new ObservableValue<GridLength>(panel.FirstLength);
+        panel.SetBinding(SplitPanel.FirstLengthProperty, length, BindingMode.TwoWay);
+        double startWidth = first.Bounds.Width;
+
+        window.SendMouseMove(splitter);
+        window.SendMouseDown(splitter);
+        window.SendMouseDrag(new Point(splitter.X + 30, splitter.Y));
+        window.SendMouseDrag(new Point(splitter.X + 50, splitter.Y));
+        window.SendMouseUp(new Point(splitter.X + 50, splitter.Y));
+
+        Assert.AreEqual(startWidth + 50, length.Value.Value, 0.5);
+        Assert.IsTrue(panel.HasPropertyBinding(SplitPanel.FirstLengthProperty.Id));
+    }
+
+    [TestMethod]
     public void CaptureTakenByAnotherElement_EndsTheDrag()
     {
         if (SkipOnNonWindows()) return;

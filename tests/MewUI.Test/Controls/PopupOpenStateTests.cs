@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Aprillz.MewUI;
 using Aprillz.MewUI.Controls;
 using MewUI.Test.Infrastructure;
@@ -181,6 +182,59 @@ public sealed class PopupOpenStateTests
     }
 
     [TestMethod]
+    public void ComboBox_CloseIsWrittenToTheBindingOnce()
+    {
+        if (Skip()) return;
+
+        var (window, combo, _) = TemplatedComboBox();
+        var model = new OpenModel();
+        model.BindTo(combo);
+        model.IsOpen = true;
+        Assert.AreEqual(1, window.OpenPopupCount);
+        model.Writes.Clear();
+
+        window.RequestClosePopups(PopupCloseRequest.PointerDown(pointerLeaf: null));
+
+        Assert.AreEqual("False", string.Join(' ', model.Writes));
+        Assert.AreEqual((0, false), (window.OpenPopupCount, combo.IsDropDownOpen));
+    }
+
+    [TestMethod]
+    public void ComboBox_ASourceThatRefusesToCloseKeepsTheDropDownOpen()
+    {
+        if (Skip()) return;
+
+        var (window, combo, popup) = TemplatedComboBox();
+        var model = new OpenModel { RefusesToClose = true };
+        model.BindTo(combo);
+        model.IsOpen = true;
+
+        window.RequestClosePopups(PopupCloseRequest.PointerDown(pointerLeaf: null));
+
+        Assert.AreEqual((1, true, true), (window.OpenPopupCount, combo.IsDropDownOpen, popup.IsOpen));
+
+        model.RefusesToClose = false;
+        model.IsOpen = false;
+        Assert.AreEqual((0, false, false), (window.OpenPopupCount, combo.IsDropDownOpen, popup.IsOpen));
+    }
+
+    [TestMethod]
+    public void ComboBox_CancelledOpeningWritesFalseThroughTheBinding()
+    {
+        if (Skip()) return;
+
+        var (window, combo, popup) = TemplatedComboBox();
+        popup.Opening += static (_, e) => e.Cancel = true;
+        var model = new OpenModel();
+        model.BindTo(combo);
+
+        model.IsOpen = true;
+
+        Assert.AreEqual(0, window.OpenPopupCount);
+        Assert.AreEqual((false, false, false), (popup.IsOpen, combo.IsDropDownOpen, model.IsOpen));
+    }
+
+    [TestMethod]
     public void ComboBox_FollowsItsOwnerOnTheNextLayoutPass()
     {
         if (Skip()) return;
@@ -252,6 +306,54 @@ public sealed class PopupOpenStateTests
         => new Menu().Item(new Command("test.openstate.one", "One")).Item(new Command("test.openstate.two", "Two"));
 
     private static ContextMenu CreateMenu() => new(CreateModel());
+
+    private static (Window Window, ComboBox Combo, Popup Popup) TemplatedComboBox()
+    {
+        var popup = new Popup();
+        var combo = CreateComboBox();
+        combo.Template = new DelegateControlTemplate<ComboBox>((_, context) =>
+        {
+            context.Register(PopupOwnerBase.PART_POPUP, popup);
+            return new Border { Child = popup };
+        });
+        var window = HeadlessWindow.Create();
+        window.Content = combo;
+        window.PerformLayout();
+        return (window, combo, popup);
+    }
+
+    private sealed class OpenModel : INotifyPropertyChanged
+    {
+        private bool _isOpen;
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public List<bool> Writes { get; } = [];
+
+        public bool RefusesToClose { get; set; }
+
+        public bool IsOpen
+        {
+            get => _isOpen;
+            set
+            {
+                Writes.Add(value);
+                if (_isOpen != value && (value || !RefusesToClose))
+                {
+                    _isOpen = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsOpen)));
+                }
+            }
+        }
+
+        public void BindTo(ComboBox combo)
+            => combo.SetBinding(
+                PopupOwnerBase.IsDropDownOpenProperty,
+                this,
+                static model => model.IsOpen,
+                static (model, value) => model.IsOpen = value,
+                mode: BindingMode.TwoWay);
+    }
 
     private static ComboBox CreateComboBox()
     {

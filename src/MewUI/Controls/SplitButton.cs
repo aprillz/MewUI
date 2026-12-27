@@ -194,7 +194,7 @@ public sealed partial class SplitButton : Button
         }
     }
 
-    private void ToggleDropDown() => IsDropDownOpen = !IsDropDownOpen;
+    private void ToggleDropDown() => CommitTargetValue(IsDropDownOpenProperty, !IsDropDownOpen);
 
     protected override VisualState ComputeVisualState()
     {
