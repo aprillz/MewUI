@@ -36,7 +36,7 @@ partial class GalleryView
                         .Width(280)
                         .Minimum(0)
                         .Maximum(100)
-                        .Bind(RangeBase.ValueProperty, source, RangeBase.ValueProperty),
+                        .Bind(RangeBase.ValueProperty, source, RangeBase.ValueProperty, BindingMode.OneWay),
                     new TextBlock()
                         .Bind(
                             TextBlock.TextProperty,

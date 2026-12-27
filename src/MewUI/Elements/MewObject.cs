@@ -1514,16 +1514,42 @@ public abstract partial class MewObject : IPropertyOwner
     /// When the source property changes, this object's binding value is updated without replacing
     /// a local value. Replaces any existing binding for the same property.
     /// </summary>
+    /// <remarks>
+    /// The default mode of <paramref name="property"/> applies; a read-only <paramref name="sourceProperty"/> is only
+    /// read.
+    /// </remarks>
     public void SetBinding<T>(MewProperty<T> property, MewObject source, MewProperty<T> sourceProperty)
+        => SetBinding(property, source, sourceProperty, mode: null);
+
+    /// <summary>
+    /// Binds a <see cref="MewProperty{T}"/> on this object to a <see cref="MewProperty{T}"/> on a source object in the
+    /// given mode. Replaces any existing binding for the same property.
+    /// </summary>
+    /// <param name="property">The property of this object to bind.</param>
+    /// <param name="source">The object to follow.</param>
+    /// <param name="sourceProperty">The property of <paramref name="source"/> to follow.</param>
+    /// <param name="mode">
+    /// Whether what the user enters here is written to <paramref name="source"/>. When null,
+    /// <paramref name="property"/> decides, and a read-only <paramref name="sourceProperty"/> is only read.
+    /// </param>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="mode"/> is <see cref="BindingMode.TwoWay"/> and <paramref name="sourceProperty"/> is read-only.
+    /// </exception>
+    public void SetBinding<T>(
+        MewProperty<T> property,
+        MewObject source,
+        MewProperty<T> sourceProperty,
+        BindingMode? mode)
     {
         ArgumentNullException.ThrowIfNull(property);
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(sourceProperty);
         ThrowIfReadOnly(property);
+        var resolvedMode = ResolveObjectBindingMode(property, sourceProperty, mode);
 
         PreparePropertyBinding(property.Id);
 
-        var binding = new MewObjectPropertyBinding<T>(this, property, source, sourceProperty);
+        var binding = new MewObjectPropertyBinding<T>(this, property, source, sourceProperty, resolvedMode);
         ActivatePropertyBinding(property.Id, binding);
     }
 
@@ -1531,6 +1557,9 @@ public abstract partial class MewObject : IPropertyOwner
     /// Binds a <see cref="MewProperty{TProp}"/> on this object to a <see cref="MewProperty{TSource}"/> on a source object
     /// with type conversion. Replaces any existing binding for the same property.
     /// </summary>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="mode"/> is <see cref="BindingMode.TwoWay"/> and <paramref name="sourceProperty"/> is read-only.
+    /// </exception>
     public void SetBinding<TProp, TSource>(
         MewProperty<TProp> property,
         MewObject source,
@@ -1544,18 +1573,32 @@ public abstract partial class MewObject : IPropertyOwner
         ArgumentNullException.ThrowIfNull(sourceProperty);
         ArgumentNullException.ThrowIfNull(convert);
         ThrowIfReadOnly(property);
+        var resolvedMode = convertBack == null
+            ? BindingMode.OneWay
+            : ResolveObjectBindingMode(property, sourceProperty, mode);
 
         PreparePropertyBinding(property.Id);
-
-        var resolvedMode = mode ?? (property.BindsTwoWayByDefault ? BindingMode.TwoWay : BindingMode.OneWay);
-        if (resolvedMode == BindingMode.TwoWay && convertBack == null)
-        {
-            resolvedMode = BindingMode.OneWay;
-        }
 
         var binding = new MewObjectPropertyBinding<TProp, TSource>(
             this, property, source, sourceProperty, convert, convertBack, resolvedMode);
         ActivatePropertyBinding(property.Id, binding);
+    }
+
+    private static BindingMode ResolveObjectBindingMode(
+        MewProperty property,
+        MewProperty sourceProperty,
+        BindingMode? mode)
+    {
+        if (mode == BindingMode.TwoWay && sourceProperty.IsReadOnly)
+        {
+            throw new ArgumentException(
+                $"A TwoWay binding writes to its source, and '{sourceProperty.Name}' is a read-only property.",
+                nameof(sourceProperty));
+        }
+
+        return mode ?? (property.BindsTwoWayByDefault && !sourceProperty.IsReadOnly
+            ? BindingMode.TwoWay
+            : BindingMode.OneWay);
     }
 
     /// <summary>
@@ -1615,6 +1658,12 @@ public abstract partial class MewObject : IPropertyOwner
 
     /// <summary>Commits a value an automation client set, the way the control commits a user's change.</summary>
     internal void CommitFromAutomation<T>(MewProperty<T> property, T value) => CommitTargetValue(property, value);
+
+    /// <summary>
+    /// Commits a value a binding on another object carried back, the way this object commits a user's change: a binding
+    /// on the property stays and passes the value on.
+    /// </summary>
+    internal void CommitFromBinding<T>(MewProperty<T> property, T value) => CommitTargetValue(property, value);
 }
 
 /// <summary>

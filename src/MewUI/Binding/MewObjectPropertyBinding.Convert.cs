@@ -17,7 +17,11 @@ internal sealed class MewObjectPropertyBinding<TProp, TSource> : IPropertyBindin
     private readonly Func<TProp, TSource>? _convertBack;
     private readonly BindingCapabilities _capabilities;
     private readonly WeakEventKey<MewObject, Action> _sourceChangedEvent;
-    private bool _updating;
+    private bool _committing;
+
+    // What the target commits while the source takes an earlier value: a change handler can set another.
+    private bool _hasLaterValue;
+    private TProp _laterValue = default!;
 
     public BindingCapabilities Capabilities => _capabilities;
 
@@ -64,45 +68,45 @@ internal sealed class MewObjectPropertyBinding<TProp, TSource> : IPropertyBindin
 
     private void OnSourceChanged()
     {
-        if (_updating) return;
-        _updating = true;
+        // What is being written is read back afterwards.
+        if (_committing)
+        {
+            return;
+        }
+
+        TSource sourceValue = default!;
+        TProp converted;
         try
         {
-            TSource sourceValue = default!;
-            TProp converted;
-            try
-            {
-                sourceValue = _source.GetBindingValue(_sourceProperty);
-            }
-            catch (Exception ex)
-            {
-                _target.ReportBindingError(
-                    _targetProperty,
-                    sourceValue,
-                    BindingStatus.BindingError,
-                    BindingErrorStage.SourceReadBack,
-                    ex);
-                return;
-            }
-
-            try
-            {
-                converted = _convert(sourceValue);
-            }
-            catch (Exception ex)
-            {
-                _target.ReportBindingError(
-                    _targetProperty,
-                    sourceValue,
-                    BindingStatus.BindingError,
-                    BindingErrorStage.Convert,
-                    ex);
-                return;
-            }
-
-            _target.ApplyBindingTargetValue(_targetProperty, converted);
+            sourceValue = _source.GetBindingValue(_sourceProperty);
         }
-        finally { _updating = false; }
+        catch (Exception ex)
+        {
+            _target.ReportBindingError(
+                _targetProperty,
+                sourceValue,
+                BindingStatus.BindingError,
+                BindingErrorStage.SourceReadBack,
+                ex);
+            return;
+        }
+
+        try
+        {
+            converted = _convert(sourceValue);
+        }
+        catch (Exception ex)
+        {
+            _target.ReportBindingError(
+                _targetProperty,
+                sourceValue,
+                BindingStatus.BindingError,
+                BindingErrorStage.Convert,
+                ex);
+            return;
+        }
+
+        _target.ApplyBindingTargetValue(_targetProperty, converted);
     }
 
     public void UpdateTargetFromSource() => OnSourceChanged();
@@ -119,59 +123,80 @@ internal sealed class MewObjectPropertyBinding<TProp, TSource> : IPropertyBindin
             return BindingCommitResult.Success(value);
         }
 
-        _updating = true;
+        // Two objects bound to each other would hand a commit back and forth, so a later one waits for its turn.
+        if (_committing)
+        {
+            _hasLaterValue = true;
+            _laterValue = (TProp)value!;
+            return BindingCommitResult.Success(value);
+        }
+
+        _committing = true;
+        _hasLaterValue = false;
         try
         {
-            TSource sourceCandidate;
-            try
-            {
-                sourceCandidate = _convertBack((TProp)value!);
-            }
-            catch (Exception ex)
-            {
-                return BindingCommitResult.Failure(
-                    BindingStatus.ValidationError,
-                    BindingErrorStage.ConvertBack,
-                    ex);
-            }
-
-            try
-            {
-                _source.PropertyStore.ValidateValueCandidate(_sourceProperty, sourceCandidate);
-            }
-            catch (Exception ex)
-            {
-                return BindingCommitResult.Failure(
-                    BindingStatus.ValidationError,
-                    BindingErrorStage.SourceValidation,
-                    ex);
-            }
-
-            try
-            {
-                _source.PropertyStore.SetLocalPrevalidated(_sourceProperty, sourceCandidate);
-            }
-            catch (Exception ex)
-            {
-                return BindingCommitResult.Failure(
-                    BindingStatus.BindingError,
-                    BindingErrorStage.SourceWrite,
-                    ex);
-            }
-
-            try
-            {
-                return BindingCommitResult.Success(_convert(_source.GetBindingValue(_sourceProperty)));
-            }
-            catch (Exception ex)
-            {
-                return BindingCommitResult.Failure(
-                    BindingStatus.BindingError,
-                    BindingErrorStage.Consistency,
-                    ex);
-            }
+            var result = WriteToSource((TProp)value!, _convertBack);
+            return result.Succeeded && _hasLaterValue && !Equals(_laterValue, result.Value)
+                ? WriteToSource(_laterValue, _convertBack)
+                : result;
         }
-        finally { _updating = false; }
+        finally
+        {
+            _committing = false;
+            _laterValue = default!;
+        }
+    }
+
+    private BindingCommitResult WriteToSource(TProp candidate, Func<TProp, TSource> convertBack)
+    {
+        TSource sourceCandidate;
+        try
+        {
+            sourceCandidate = convertBack(candidate);
+        }
+        catch (Exception ex)
+        {
+            return BindingCommitResult.Failure(
+                BindingStatus.ValidationError,
+                BindingErrorStage.ConvertBack,
+                ex);
+        }
+
+        try
+        {
+            _source.PropertyStore.ValidateValueCandidate(_sourceProperty, sourceCandidate);
+        }
+        catch (Exception ex)
+        {
+            return BindingCommitResult.Failure(
+                BindingStatus.ValidationError,
+                BindingErrorStage.SourceValidation,
+                ex);
+        }
+
+        try
+        {
+            _source.CommitFromBinding(_sourceProperty, sourceCandidate);
+        }
+        catch (Exception ex)
+        {
+            return BindingCommitResult.Failure(
+                BindingStatus.BindingError,
+                BindingErrorStage.SourceWrite,
+                ex);
+        }
+
+        try
+        {
+            return BindingCommitResult.Success(_convert(_source.GetBindingValue(_sourceProperty)));
+        }
+        catch (Exception ex)
+        {
+            return BindingCommitResult.Failure(
+                BindingStatus.BindingError,
+                BindingErrorStage.Consistency,
+                ex);
+        }
     }
 
     public void Dispose()
