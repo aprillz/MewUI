@@ -101,19 +101,12 @@ public static class DefaultStyles
     }
 
     /// <summary>
-    /// The style <paramref name="factory"/> builds, kept in <paramref name="style"/> after the first call and
-    /// marked as a default style, for an owner to lay under the style an element it owns selects.
+    /// The default style an owner lays under the style an element of <paramref name="elementType"/> selects: the look
+    /// <paramref name="factory"/> builds, kept in <paramref name="look"/> after the first call, over the default
+    /// style of that type.
     /// </summary>
-    internal static Style OwnerDefaultStyle(ref Style? style, Func<Style> factory)
-    {
-        if (style == null)
-        {
-            style = factory();
-            style.MarkAsDefaultStyle();
-        }
-
-        return style;
-    }
+    internal static Style OwnerDefaultStyle(ref Style? look, Func<Style> factory, Type elementType)
+        => OwnerStyleBuilder.LayerLook(look ??= factory(), elementType, GetStyleForTypeChain(elementType));
 
     private static void NoteTargetNoLock(Type targetType)
     {

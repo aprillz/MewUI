@@ -21,6 +21,9 @@ public sealed class Style
     private int[] _conditionPropertyIds = [];
     private bool _isFrozen;
 
+    /// <summary>The default styles owners built from this style as the look of an element, newest first.</summary>
+    internal LayeredLook? LayeredLooks { get; set; }
+
     /// <summary>
     /// Gets whether this application style completely replaces the framework default style; the style's
     /// own <see cref="BasedOn"/> chain is still applied.

@@ -427,9 +427,9 @@ public sealed partial class ToolBar : Control, IVisualTreeHost, IOwnerStyleSourc
         {
             return element switch
             {
-                ToggleButton => DefaultStyles.OwnerDefaultStyle(ref _toggleButtonDefaultStyle, DefaultStyles.CreateToolBarToggleButtonStyle),
-                Button => DefaultStyles.OwnerDefaultStyle(ref _buttonDefaultStyle, DefaultStyles.CreateToolBarButtonStyle),
-                Label => DefaultStyles.OwnerDefaultStyle(ref _labelDefaultStyle, DefaultStyles.CreateToolBarLabelStyle),
+                ToggleButton => DefaultStyles.OwnerDefaultStyle(ref _toggleButtonDefaultStyle, DefaultStyles.CreateToolBarToggleButtonStyle, element.GetType()),
+                Button => DefaultStyles.OwnerDefaultStyle(ref _buttonDefaultStyle, DefaultStyles.CreateToolBarButtonStyle, element.GetType()),
+                Label => DefaultStyles.OwnerDefaultStyle(ref _labelDefaultStyle, DefaultStyles.CreateToolBarLabelStyle, element.GetType()),
                 _ => DefaultStyles.GetStyleForTypeChain(element.GetType()),
             };
         }
