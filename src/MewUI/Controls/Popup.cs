@@ -541,7 +541,7 @@ public class Popup : FrameworkElement, ILogicalTreeHost
 
         if (ReferenceEquals(Content, child))
         {
-            Content = null;
+            SetCurrentValue(ContentProperty, null);
         }
     }
 

@@ -29,5 +29,5 @@ internal static class BindingDiagnostics
     [Conditional("DEBUG")]
     public static void ReportLocalReplacement(MewObject owner, MewProperty property)
         => Debug.WriteLine(
-            $"[Binding] {owner.GetType().Name}.{property.Name}: SetBinding removed the Local candidate before activation.");
+            $"[Binding] {owner.GetType().Name}.{property.Name}: SetBinding replaces the Local candidate.");
 }

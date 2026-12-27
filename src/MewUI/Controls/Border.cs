@@ -59,7 +59,7 @@ public sealed partial class Border : Control, IVisualTreeHost, ILogicalTreeHost
 
         if (ReferenceEquals(Child, child))
         {
-            Child = null;
+            SetCurrentValue(ChildProperty, null);
         }
     }
 

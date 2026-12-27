@@ -155,7 +155,7 @@ public sealed class FluentExtensionCoverageTests
     }
 
     [TestMethod]
-    public void ConvertedBinding_DirectWriteReplacesBindingWithLocalValue()
+    public void ConvertedBinding_AssignmentWritesTheConvertedSourceAndKeepsTheBinding()
     {
         var source = new ObservableValue<int>(12);
         var textBox = new TextBox()
@@ -167,10 +167,10 @@ public sealed class FluentExtensionCoverageTests
         Assert.AreEqual("24", textBox.Text);
 
         textBox.Text = "36";
-        Assert.AreEqual(24, source.Value);
+        Assert.AreEqual(36, source.Value);
 
         source.Value = 48;
-        Assert.AreEqual("36", textBox.Text);
+        Assert.AreEqual("48", textBox.Text);
     }
 
     [TestMethod]

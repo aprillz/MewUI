@@ -134,10 +134,10 @@ public abstract partial class UIElement
 
                 if (HasPropertyBinding(setter.Property.Id))
                 {
-                    // Well-defined by tier priority (Local shadows the trigger value, which stays
+                    // Well-defined by tier priority (the trigger value hides the bound one, which stays
                     // preserved underneath), but usually not what the author meant.
                     Debug.WriteLine(
-                        $"MewUI: '{setter.Property.Name}' on {GetType().Name} has both a binding and an element trigger; the trigger value is shadowed while the binding is attached.");
+                        $"MewUI: '{setter.Property.Name}' on {GetType().Name} has both a binding and an element trigger; the trigger value hides the bound one while its condition holds.");
                 }
             }
         }

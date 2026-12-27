@@ -639,6 +639,13 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
         {
             _syncingText = false;
         }
+
+        // The source of a two-way binding can keep another text than the one it was given.
+        string kept = GetValue(mirror);
+        if (!string.Equals(kept, value, StringComparison.Ordinal))
+        {
+            ApplyExternalTextCore(kept);
+        }
     }
 
     /// <summary>Swaps the backing document; session state resets while control identity and subscribers survive.</summary>

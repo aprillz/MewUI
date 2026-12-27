@@ -12,7 +12,7 @@ internal sealed class MewPropertyBinding<T> : IPropertyBinding
     private readonly MewProperty<T> _property;
     private readonly ObservableValue<T> _source;
     private readonly BindingCapabilities _capabilities;
-    private bool _updating;
+    private bool _committing;
 
     public BindingCapabilities Capabilities => _capabilities;
 
@@ -48,22 +48,17 @@ internal sealed class MewPropertyBinding<T> : IPropertyBinding
 
     private void OnSourceChanged()
     {
-        if (_updating)
+        // What is being written is read back afterwards.
+        if (_committing)
         {
             return;
         }
 
-        _updating = true;
-        try
-        {
-            var value = _source.Value;
-            _owner.ApplyBindingTargetValue(_property, value);
-        }
-        finally
-        {
-            _updating = false;
-        }
+        var value = _source.Value;
+        _owner.ApplyBindingTargetValue(_property, value);
     }
+
+    public void UpdateTargetFromSource() => OnSourceChanged();
 
     public void UpdateTargetValue(object? value)
     {
@@ -72,7 +67,8 @@ internal sealed class MewPropertyBinding<T> : IPropertyBinding
 
     public BindingCommitResult CommitTargetValue(object? value)
     {
-        _updating = true;
+        bool wasCommitting = _committing;
+        _committing = true;
         try
         {
             try
@@ -101,7 +97,7 @@ internal sealed class MewPropertyBinding<T> : IPropertyBinding
         }
         finally
         {
-            _updating = false;
+            _committing = wasCommitting;
         }
     }
 

@@ -117,7 +117,7 @@ public sealed class SystemBackdropElement : FrameworkElement, IVisualTreeHost, I
 
         if (ReferenceEquals(Child, child))
         {
-            Child = null;
+            SetCurrentValue(ChildProperty, null);
         }
     }
 

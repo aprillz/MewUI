@@ -14,7 +14,7 @@ internal sealed class MewPropertyBinding<TProp, TSource> : IPropertyBinding
     private readonly Func<TSource, TProp> _convert;
     private readonly Func<TProp, TSource>? _convertBack;
     private readonly BindingCapabilities _capabilities;
-    private bool _updating;
+    private bool _committing;
 
     public BindingCapabilities Capabilities => _capabilities;
 
@@ -54,46 +54,48 @@ internal sealed class MewPropertyBinding<TProp, TSource> : IPropertyBinding
 
     private void OnSourceChanged()
     {
-        if (_updating) return;
-        _updating = true;
+        // What is being written is read back afterwards.
+        if (_committing)
+        {
+            return;
+        }
+
+        TSource sourceValue = default!;
+        TProp converted;
         try
         {
-            TSource sourceValue = default!;
-            TProp converted;
-            try
-            {
-                sourceValue = _source.Value;
-            }
-            catch (Exception ex)
-            {
-                _owner.ReportBindingError(
-                    _property,
-                    sourceValue,
-                    BindingStatus.BindingError,
-                    BindingErrorStage.SourceReadBack,
-                    ex);
-                return;
-            }
-
-            try
-            {
-                converted = _convert(sourceValue);
-            }
-            catch (Exception ex)
-            {
-                _owner.ReportBindingError(
-                    _property,
-                    sourceValue,
-                    BindingStatus.BindingError,
-                    BindingErrorStage.Convert,
-                    ex);
-                return;
-            }
-
-            _owner.ApplyBindingTargetValue(_property, converted);
+            sourceValue = _source.Value;
         }
-        finally { _updating = false; }
+        catch (Exception ex)
+        {
+            _owner.ReportBindingError(
+                _property,
+                sourceValue,
+                BindingStatus.BindingError,
+                BindingErrorStage.SourceReadBack,
+                ex);
+            return;
+        }
+
+        try
+        {
+            converted = _convert(sourceValue);
+        }
+        catch (Exception ex)
+        {
+            _owner.ReportBindingError(
+                _property,
+                sourceValue,
+                BindingStatus.BindingError,
+                BindingErrorStage.Convert,
+                ex);
+            return;
+        }
+
+        _owner.ApplyBindingTargetValue(_property, converted);
     }
+
+    public void UpdateTargetFromSource() => OnSourceChanged();
 
     public void UpdateTargetValue(object? value)
     {
@@ -107,7 +109,8 @@ internal sealed class MewPropertyBinding<TProp, TSource> : IPropertyBinding
             return BindingCommitResult.Success(value);
         }
 
-        _updating = true;
+        bool wasCommitting = _committing;
+        _committing = true;
         try
         {
             TSource sourceCandidate;
@@ -147,7 +150,7 @@ internal sealed class MewPropertyBinding<TProp, TSource> : IPropertyBinding
                     ex);
             }
         }
-        finally { _updating = false; }
+        finally { _committing = wasCommitting; }
     }
 
     public void Dispose()

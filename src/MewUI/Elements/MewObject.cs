@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 
 namespace Aprillz.MewUI.Controls;
 
@@ -17,6 +18,15 @@ public abstract partial class MewObject : IPropertyOwner
     // Value is a PropertyForwardEntry for the common single-forward case, or a
     // List<PropertyForwardEntry> once a second forward is registered for the same source property.
     private Dictionary<int, object>? _propertyForwards;
+    // What is writing a property, the property an assignment is passing to its binding, and the exception a change
+    // handler of that one threw.
+    private PropertyWrite _write;
+    private MewProperty? _assignedProperty;
+    private Exception? _handlerFailure;
+
+    // The objects being given another item to show, the innermost last.
+    [ThreadStatic]
+    private static List<MewObject>? _protectingRoots;
 
     /// <summary>
     /// Per-instance value storage and animation management.
@@ -39,8 +49,23 @@ public abstract partial class MewObject : IPropertyOwner
     /// </summary>
     void IPropertyOwner.OnPropertyChanged(MewProperty property, object? oldValue, object? newValue)
     {
-        OnMewPropertyChanged(property);
-        NotifyObservers(property, oldValue, newValue);
+        if (!ReferenceEquals(_assignedProperty, property))
+        {
+            OnMewPropertyChanged(property);
+            NotifyObservers(property, oldValue, newValue);
+            return;
+        }
+
+        try
+        {
+            OnMewPropertyChanged(property);
+            NotifyObservers(property, oldValue, newValue);
+        }
+        catch (Exception ex)
+        {
+            _handlerFailure ??= ex;
+            throw;
+        }
     }
 
     // Fires the binding-observer side of a value change (property forwards, binding callbacks,
@@ -58,7 +83,8 @@ public abstract partial class MewObject : IPropertyOwner
                     var entry = list[index];
                     if (entry.TryGetTarget(out var target))
                     {
-                        entry.UpdateTarget(target, newValue);
+                        // What an earlier target set off can have changed the property again.
+                        entry.UpdateTarget(target, index == 0 ? newValue : GetBindingValue(property));
                     }
                     else
                     {
@@ -218,7 +244,8 @@ public abstract partial class MewObject : IPropertyOwner
         => property.GetBoxedDefaultForType(PropertyStore.OwnerType);
 
     /// <summary>
-    /// Sets the local value of a property, the highest-priority source, replacing any binding on it.
+    /// Assigns a value to a property. A two-way binding on it stays and writes the value to its source; without
+    /// one, the value becomes the local value, the highest-priority source, and replaces a one-way binding.
     /// </summary>
     /// <exception cref="InvalidOperationException">
     /// Thrown when <paramref name="property"/> was registered via
@@ -235,22 +262,108 @@ public abstract partial class MewObject : IPropertyOwner
         }
 
         var oldSource = PropertyStore.GetSource(property.Id);
-
-        bool hadBinding = HasPropertyBinding(property.Id);
-        if (!hadBinding)
+        var outerWrite = _write;
+        _write = outerWrite.Then(property);
+        try
         {
-            PropertyStore.SetLocal(property, value);
-            NotifyIfValueSourceChanged(property, oldSource);
+            if (_propertyBindings == null || !_propertyBindings.TryGetValue(property.Id, out var binding))
+            {
+                PropertyStore.SetLocal(property, value);
+            }
+            else
+            {
+                AssignToBound(property, value, binding);
+            }
+        }
+        finally
+        {
+            _write = outerWrite;
+        }
+
+        NotifyIfValueSourceChanged(property, oldSource);
+    }
+
+    private void AssignToBound<T>(MewProperty<T> property, T value, IPropertyBinding binding)
+    {
+        PropertyStore.ValidateValueCandidate(property, value);
+        if (binding.Capabilities.AcceptsTargetCommit && !ProtectsSources())
+        {
+            AssignThroughBinding(property, value, binding);
             return;
         }
 
-        PropertyStore.ValidateValueCandidate(property, value);
         BindingDiagnostics.ReportDirectWrite(this, property);
         DisposeExistingBinding(property.Id);
         PropertyStore.SetLocalPrevalidated(property, value);
         PropertyStore.ClearSource(property.Id, ValueSource.Binding);
-        NotifyIfValueSourceChanged(property, oldSource);
     }
+
+    private void AssignThroughBinding<T>(MewProperty<T> property, T value, IPropertyBinding binding)
+    {
+        object? written = value;
+        object? candidate = written == null ? null : PropertyStore.CoerceValueCandidate(property, written);
+        var outerAssigned = _assignedProperty;
+        var outerFailure = _handlerFailure;
+        Exception? failure;
+        _assignedProperty = property;
+        _handlerFailure = null;
+        try
+        {
+            RecordBindingCandidate(property.Id, written);
+            CommitCandidate(property, written, candidate, binding);
+            ClearLocalAboveBinding(property.Id, binding);
+        }
+        finally
+        {
+            failure = _handlerFailure;
+            _assignedProperty = outerAssigned;
+            _handlerFailure = outerFailure;
+        }
+
+        if (failure != null)
+        {
+            // A binding keeps the exceptions it meets as its own error; one of a change handler belongs to the caller.
+            ExceptionDispatchInfo.Throw(failure);
+        }
+    }
+
+    /// <summary>
+    /// Until <see cref="EndProtectingSources"/>, neither this object nor anything it holds writes to a binding
+    /// source: an assignment removes a two-way binding, and what a control commits stays in the target. For an object
+    /// about to show another item, whose bindings may still lead to the previous one.
+    /// </summary>
+    internal void BeginProtectingSources()
+        => (_protectingRoots ??= new List<MewObject>()).Add(this);
+
+    /// <summary>Ends what the latest <see cref="BeginProtectingSources"/> on this thread began.</summary>
+    internal static void EndProtectingSources()
+        => _protectingRoots!.RemoveAt(_protectingRoots.Count - 1);
+
+    /// <summary>Whether this object is, or may be, part of what <see cref="BeginProtectingSources"/> was called for.</summary>
+    internal bool ProtectsSources()
+    {
+        var roots = _protectingRoots;
+        if (roots == null)
+        {
+            return false;
+        }
+
+        for (int index = roots.Count - 1; index >= 0; index--)
+        {
+            if (!IsKnownOutside(roots[index]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether this object certainly is no part of <paramref name="root"/>. False when that cannot be told, as for a
+    /// detached element.
+    /// </summary>
+    private protected virtual bool IsKnownOutside(MewObject root) => false;
 
     /// <summary>
     /// Updates a binding-owned target value without bypassing read-only, validation, or coercion
@@ -271,19 +384,13 @@ public abstract partial class MewObject : IPropertyOwner
     internal bool ApplyBindingTargetValue<T>(MewProperty<T> property, T value)
     {
         RecordBindingCandidate(property.Id, value);
-        if (HasPropertyBinding(property.Id) &&
-            PropertyStore.GetSource(property.Id) == ValueSource.Default &&
-            EqualityComparer<T>.Default.Equals(GetBindingValue(property), value))
-        {
-            RecordBindingSuccess(property.Id, value);
-            return true;
-        }
 
+        var outerWrite = _write;
+        _write = new PropertyWrite(property, isFromBinding: true, isWithinSupply: true);
         try
         {
             UpdateBindingTarget(property, value);
-            object? effectiveCandidate = PropertyStore.GetSourceValue(property, ValueSource.Binding);
-            RecordBindingSuccess(property.Id, effectiveCandidate);
+            RecordAppliedBindingValue(property);
             return true;
         }
         catch (Exception ex)
@@ -300,25 +407,23 @@ public abstract partial class MewObject : IPropertyOwner
                 BindingErrorStage.TargetValidation,
                 ex);
             return false;
+        }
+        finally
+        {
+            _write = outerWrite;
         }
     }
 
     internal bool ApplyBindingTargetValue(MewProperty property, object? value)
     {
         RecordBindingCandidate(property.Id, value);
-        if (HasPropertyBinding(property.Id) &&
-            PropertyStore.GetSource(property.Id) == ValueSource.Default &&
-            Equals(GetBindingValue(property), value))
-        {
-            RecordBindingSuccess(property.Id, value);
-            return true;
-        }
 
+        var outerWrite = _write;
+        _write = new PropertyWrite(property, isFromBinding: true, isWithinSupply: true);
         try
         {
             UpdateBindingTarget(property, value);
-            object? effectiveCandidate = PropertyStore.GetSourceValue(property, ValueSource.Binding);
-            RecordBindingSuccess(property.Id, effectiveCandidate);
+            RecordAppliedBindingValue(property);
             return true;
         }
         catch (Exception ex)
@@ -336,40 +441,44 @@ public abstract partial class MewObject : IPropertyOwner
                 ex);
             return false;
         }
+        finally
+        {
+            _write = outerWrite;
+        }
     }
 
     /// <summary>
-    /// Changes the current target value without replacing a binding. A later binding update can
-    /// replace this value. When no binding supplies a target value, this sets a local value.
+    /// Changes the current target value without replacing a binding or writing to its source. A later
+    /// binding update can replace this value. When no binding supplies a target value, this sets a local value.
     /// </summary>
     public void SetCurrentValue<T>(MewProperty<T> property, T value)
     {
         ArgumentNullException.ThrowIfNull(property);
         ThrowIfReadOnly(property);
 
-        if (_propertyBindings?.TryGetValue(property.Id, out var binding) == true &&
-            binding.Capabilities.ProvidesTargetValue)
+        var oldSource = PropertyStore.GetSource(property.Id);
+        var outerWrite = _write;
+        _write = outerWrite.Then(null);
+        try
         {
-            RecordBindingCandidate(property.Id, value);
-            try
+            if (_propertyBindings?.TryGetValue(property.Id, out var binding) == true &&
+                binding.Capabilities.ProvidesTargetValue)
             {
-                binding.UpdateTargetValue(value);
-                object? candidate = PropertyStore.GetSourceValue(property, ValueSource.Binding);
-                RecordBindingSuccess(property.Id, candidate);
+                object? current = value;
+                RecordBindingCandidate(property.Id, current);
+                UpdateTargetOnly(property, current, binding);
             }
-            catch (Exception ex)
+            else
             {
-                ReportBindingError(
-                    property,
-                    value,
-                    BindingStatus.ValidationError,
-                    BindingErrorStage.TargetValidation,
-                    ex);
+                PropertyStore.SetLocal(property, value);
             }
-            return;
+        }
+        finally
+        {
+            _write = outerWrite;
         }
 
-        PropertyStore.SetLocal(property, value);
+        NotifyIfValueSourceChanged(property, oldSource);
     }
 
     /// <summary>
@@ -381,40 +490,89 @@ public abstract partial class MewObject : IPropertyOwner
         ArgumentNullException.ThrowIfNull(property);
         ThrowIfReadOnly(property);
 
-        if (_propertyBindings == null ||
-            !_propertyBindings.TryGetValue(property.Id, out var binding) ||
-            !binding.Capabilities.ProvidesTargetValue)
-        {
-            PropertyStore.SetLocal(property, value);
-            return;
-        }
-
-        RecordBindingCandidate(property.Id, value);
-
-        if (!binding.Capabilities.AcceptsTargetCommit)
-        {
-            try
-            {
-                binding.UpdateTargetValue(value);
-                object? targetValue = PropertyStore.GetSourceValue(property, ValueSource.Binding);
-                RecordBindingSuccess(property.Id, targetValue);
-            }
-            catch (Exception ex)
-            {
-                ReportBindingError(
-                    property,
-                    value,
-                    BindingStatus.ValidationError,
-                    BindingErrorStage.TargetValidation,
-                    ex);
-            }
-            return;
-        }
-
-        object? candidate = value;
+        var oldSource = PropertyStore.GetSource(property.Id);
+        var outerWrite = _write;
+        _write = outerWrite.Then(property);
         try
         {
-            PropertyStore.ValidateValueCandidate(property, value);
+            if (_propertyBindings == null ||
+                !_propertyBindings.TryGetValue(property.Id, out var binding) ||
+                !binding.Capabilities.ProvidesTargetValue)
+            {
+                PropertyStore.SetLocal(property, value);
+            }
+            else
+            {
+                CommitToBinding(property, value, binding);
+                ClearLocalAboveBinding(property.Id, binding);
+            }
+        }
+        finally
+        {
+            _write = outerWrite;
+        }
+
+        NotifyIfValueSourceChanged(property, oldSource);
+    }
+
+    /// <summary>Shows what the source of a bound property holds, in place of a current value set since.</summary>
+    internal void UpdateTargetFromSource(MewProperty property)
+    {
+        if (_propertyBindings?.TryGetValue(property.Id, out var binding) == true)
+        {
+            binding.UpdateTargetFromSource();
+        }
+    }
+
+    private bool IsCurrentBinding(int propertyId, IPropertyBinding binding)
+        => _propertyBindings?.TryGetValue(propertyId, out var current) == true && ReferenceEquals(current, binding);
+
+    private void ClearLocalAboveBinding(int propertyId, IPropertyBinding binding)
+    {
+        if (IsCurrentBinding(propertyId, binding))
+        {
+            // A template binding leaves the part's own value above it, where it would hide the written one.
+            ClearSourceWithTransition(propertyId, ValueSource.Local);
+        }
+    }
+
+    /// <summary>Clears the value of a source; an element with a transition for the property animates to what that reveals.</summary>
+    private protected virtual void ClearSourceWithTransition(int propertyId, ValueSource source)
+        => PropertyStore.ClearSource(propertyId, source);
+
+    /// <summary>
+    /// Whether the value of a property is being written by input or an assignment, which its source and the sources of
+    /// the properties that follow it are to receive. False for <see cref="SetCurrentValue"/>, for what a binding
+    /// supplies, and while a view is given another item.
+    /// </summary>
+    internal bool IsWritten(MewProperty property)
+        => ReferenceEquals(_write.Property, property) && !_write.IsFromBinding && !ProtectsSources();
+
+    /// <summary>
+    /// Whether the binding of a property is supplying its value, which the sources of the properties that follow it
+    /// are to receive and its own is not. False while a view is given another item.
+    /// </summary>
+    internal bool IsSupplied(MewProperty property)
+        => ReferenceEquals(_write.Property, property) && _write.IsFromBinding && !ProtectsSources();
+
+    private void CommitToBinding<T>(MewProperty<T> property, T value, IPropertyBinding binding)
+    {
+        object? written = value;
+        RecordBindingCandidate(property.Id, written);
+
+        // A binding path that several bindings share changes for one of them after the other: the value one supplies
+        // is not for the object the other is about to leave.
+        if (!binding.Capabilities.AcceptsTargetCommit || ProtectsSources() ||
+            (_write.IsWithinSupply && !binding.LeadsToCurrentSource))
+        {
+            UpdateTargetOnly(property, written, binding);
+            return;
+        }
+
+        object? candidate = written;
+        try
+        {
+            PropertyStore.ValidateValueCandidate(property, written);
             if (candidate != null)
             {
                 candidate = PropertyStore.CoerceValueCandidate(property, candidate);
@@ -424,25 +582,58 @@ public abstract partial class MewObject : IPropertyOwner
         {
             ReportBindingError(
                 property,
-                value,
+                written,
                 BindingStatus.ValidationError,
                 BindingErrorStage.TargetValidation,
                 ex);
             return;
         }
 
+        CommitCandidate(property, written, candidate, binding);
+    }
+
+    private void UpdateTargetOnly(MewProperty property, object? value, IPropertyBinding binding)
+    {
+        try
+        {
+            binding.UpdateTargetValue(value);
+            RecordAppliedBindingValue(property);
+        }
+        catch (Exception ex)
+        {
+            ReportBindingError(
+                property,
+                value,
+                BindingStatus.ValidationError,
+                BindingErrorStage.TargetValidation,
+                ex);
+        }
+    }
+
+    /// <summary>
+    /// Writes a value to the source and shows what the source made of it. <paramref name="written"/> has passed
+    /// validation; <paramref name="candidate"/> is what coercion made of it.
+    /// </summary>
+    private void CommitCandidate(MewProperty property, object? written, object? candidate, IPropertyBinding binding)
+    {
         BindingCommitResult result = binding.CommitTargetValue(candidate);
+        if (!IsCurrentBinding(property.Id, binding))
+        {
+            // A change handler removed or replaced the binding; what it left behind stands.
+            return;
+        }
+
         if (!result.Succeeded)
         {
             try
             {
-                binding.UpdateTargetValue(value);
+                PropertyStore.SetBindingPrevalidated(property, written);
             }
             catch (Exception ex)
             {
                 ReportBindingError(
                     property,
-                    value,
+                    written,
                     BindingStatus.ValidationError,
                     BindingErrorStage.TargetValidation,
                     ex);
@@ -455,12 +646,26 @@ public abstract partial class MewObject : IPropertyOwner
 
         try
         {
-            binding.UpdateTargetValue(result.Value);
-            object? normalized = PropertyStore.GetSourceValue(property, ValueSource.Binding);
-            RecordBindingSuccess(property.Id, normalized);
+            if (Equals(result.Value, written))
+            {
+                PropertyStore.SetBindingPrevalidated(property, written);
+            }
+            else
+            {
+                binding.UpdateTargetValue(result.Value);
+            }
+
+            RecordAppliedBindingValue(property);
         }
         catch (Exception ex)
         {
+            if (ReferenceEquals(ex, _handlerFailure))
+            {
+                // Source and target hold the value; the assignment hands the exception on.
+                RecordAppliedBindingValue(property);
+                return;
+            }
+
             ReportBindingError(
                 property,
                 candidate,
@@ -895,7 +1100,7 @@ public abstract partial class MewObject : IPropertyOwner
     {
         ThrowIfReadOnly(property);
         DisposeExistingBinding(property.Id);
-        ActivatePropertyBinding(property.Id, binding);
+        ActivatePropertyBinding(property.Id, binding, keepsLocal: true);
     }
 
     /// <summary>
@@ -1050,6 +1255,15 @@ public abstract partial class MewObject : IPropertyOwner
         }
     }
 
+    private void RecordAppliedBindingValue(MewProperty property)
+    {
+        // A change handler can replace the binding while its value is being applied.
+        if (PropertyStore.HasValue(property.Id, ValueSource.Binding))
+        {
+            RecordBindingSuccess(property.Id, PropertyStore.GetSourceValue(property, ValueSource.Binding));
+        }
+    }
+
     private BindingRuntimeState GetOrCreateBindingState(int propertyId)
     {
         _bindingStates ??= new Dictionary<int, BindingRuntimeState>(capacity: 2);
@@ -1105,17 +1319,41 @@ public abstract partial class MewObject : IPropertyOwner
         GetOrCreateBindingState(propertyId);
     }
 
-    private void ActivatePropertyBinding(int propertyId, IPropertyBinding binding)
+    private void RevealBindingValue(int propertyId)
+    {
+        var outerWrite = _write;
+        _write = new PropertyWrite(MewPropertyRegistry.GetProperty(propertyId), isFromBinding: true, isWithinSupply: true);
+        try
+        {
+            ClearSourceWithTransition(propertyId, ValueSource.Local);
+        }
+        finally
+        {
+            _write = outerWrite;
+        }
+    }
+
+    private void ActivatePropertyBinding(int propertyId, IPropertyBinding binding, bool keepsLocal = false)
     {
         var oldSource = PropertyStore.GetSource(propertyId);
         StorePropertyBinding(propertyId, binding);
         try
         {
             binding.Initialize();
+            if (!keepsLocal)
+            {
+                // Cleared after the binding has a value, so observers see one change and no default in between.
+                RevealBindingValue(propertyId);
+            }
         }
         catch
         {
             DisposeExistingBinding(propertyId);
+            if (!keepsLocal)
+            {
+                PropertyStore.ClearSource(propertyId, ValueSource.Local);
+            }
+
             PropertyStore.ClearSource(propertyId, ValueSource.Binding);
             throw;
         }
@@ -1143,7 +1381,6 @@ public abstract partial class MewObject : IPropertyOwner
         }
 
         DisposeExistingBinding(propertyId);
-        PropertyStore.ClearSource(propertyId, ValueSource.Local);
     }
 
     /// <summary>
@@ -1349,6 +1586,22 @@ public abstract partial class MewObject : IPropertyOwner
 
         _propertyForwards?.Clear();
         _propertyForwards = null;
+    }
+
+    /// <summary>
+    /// The property being written, or null for a current value; whether its binding supplies the value; and whether
+    /// all of it happens while a binding of the same object supplies one.
+    /// </summary>
+    private readonly struct PropertyWrite(MewProperty? property, bool isFromBinding, bool isWithinSupply)
+    {
+        public MewProperty? Property { get; } = property;
+
+        public bool IsFromBinding { get; } = isFromBinding;
+
+        public bool IsWithinSupply { get; } = isWithinSupply;
+
+        /// <summary>A write that input, an assignment or a current value makes during this one.</summary>
+        public PropertyWrite Then(MewProperty? property) => new(property, isFromBinding: false, IsWithinSupply);
     }
 
     private sealed class BindingRuntimeState
