@@ -186,28 +186,21 @@ MewPropertyOptions.AffectsRender | MewPropertyOptions.Inherits
 프로퍼티 값은 다음 우선순위로 해석됩니다 (높은 것이 이김):
 
 ```
-1. Local      ← SetValue() / CLR 프로퍼티 setter (사용자 명시 값)
-2. Animated   ← 애니메이션 시스템 (프레임마다 갱신되는 보간 값)
-3. Trigger    ← StateTrigger의 Setter (상태 조건 매칭 시)
-4. Style      ← Style의 기본 Setter
-5. Inherited  ← Inherits 플래그가 있을 때 부모 체인에서 해석된 값
-6. Default    ← Register() 시 지정한 기본값 (타입별 오버라이드 반영)
+1. Local           ← SetValue() / CLR 프로퍼티 setter (TwoWay로 바인딩한 프로퍼티는 제외)
+2. ElementTrigger  ← 요소의 Triggers에 선언한 ElementTrigger의 Setter
+3. TemplateTrigger ← 템플릿 소유자 스타일의 TargetName Setter
+4. Binding         ← SetBinding() / Bind()로 연결한 소스의 값, TwoWay로 바인딩한 프로퍼티에 대입한 값
+5. Style           ← Style의 Setter와 상태에 맞는 StateTrigger의 Setter
+6. Inherited       ← Inherits 플래그가 있을 때 부모 체인에서 해석된 값
+7. Default         ← Register() 시 지정한 기본값 (타입별 오버라이드 반영)
 ```
 
-- **Local** 값이 있으면 트리거/스타일 setter는 해당 프로퍼티에 대해 무시됩니다
-  (WPF와 동일).
-- **Animated** 값은 Local 아래에 있어 애니메이션이 사용자 명시 값을 덮지 않습니다.
-- **Trigger**는 같은 프로퍼티의 **Style** 기본 setter를 덮습니다. 트리거가 더 이상
-  매칭되지 않으면 해당 소스 값이 해제되어 스타일 기본값이 복원됩니다.
-- **Inherited**는 Default보다 높습니다. 상속 값은 부모 체인에서 해석된 뒤 캐시되며,
-  부모가 바뀌면 캐시가 무효화되어 다음 조회 때 재해석됩니다.
-
-내부적으로 낮은 우선순위 소스의 쓰기는 무시됩니다: 예를 들어 로컬 값이 있는
-프로퍼티에 스타일 setter가 값을 쓰려 하면 저장 자체가 거부됩니다.
-
-참고: 로컬 값을 제거하고 스타일/기본값으로 되돌리는 공개 API는 현재 없습니다.
-값 저장소(`PropertyValueStore`)와 그 `ClearLocal`은 internal이며 프레임워크
-내부(트리거 해제, 애니메이션 복원 등)에서만 사용됩니다.
+- 소스마다 값을 따로 보관합니다. 높은 소스의 값이 해제되면 그동안 갱신된 다음 소스의 값이 드러납니다.
+- **Local** 값은 `ClearLocalValue`로 제거합니다.
+- **Binding** 값은 프로퍼티의 기본값과 같아도 Style과 Inherited보다 우선합니다.
+- **Style** 안에서 setter와 트리거가 적용되는 순서는 [스타일 해결 우선순위](Styling.ko.md#스타일-해결-우선순위)에 있습니다.
+- **Inherited** 값은 부모 체인에서 해석된 뒤 캐시되며, 부모가 바뀌면 캐시가 무효화되어 다음 조회 때 재해석됩니다.
+- 애니메이션이 진행되는 동안에는 위에서 정해진 값 대신 보간 값이 보입니다([애니메이션 연동](#애니메이션-연동)).
 
 ---
 
@@ -290,13 +283,12 @@ new StackPanel()
 프로퍼티 값이 실제로 변경되면 다음 순서로 처리됩니다:
 
 ```
-SetValue / SetStyle / SetTrigger
-  → 더 높은 우선순위 소스가 이미 값을 가지면 거부
-  → coerce 콜백 적용 (null은 건너뜀)
-  → 동일 값이면 여기서 중단 (통지 생략)
+소스 하나에 값 쓰기 (로컬 set, 바인딩, 트리거, 스타일)
+  → 같은 소스에 같은 값이 이미 있으면 여기서 중단
   → validate 콜백 실행 (pre-commit veto; throw 시 상태 변화 없이 거부)
-  → 실행 중인 애니메이션 중단
-  → 값 저장 후:
+  → 그 소스의 자리에 값 저장, 유효한 값을 정하는 소스이면 실행 중인 애니메이션 중단
+  → 우선순위에 따라 유효한 값을 정하고 coerce 콜백 적용 (null은 건너뜀)
+  → 유효한 값이 그대로이면 여기서 중단 (통지 생략), 바뀌었으면:
 
 1. OnMewPropertyChanged(property)    ← virtual, 횡단 처리
    ├── AffectsLayout      → InvalidateMeasure()
@@ -343,10 +335,11 @@ child.SetBinding(PaddingProperty, parent, PaddingProperty);
 - 변환 바인딩에서 `TwoWay`인데 `convertBack`이 없으면 `OneWay`로 강등됩니다.
 - 같은 프로퍼티에 재바인딩하면 기존 바인딩이 먼저 Dispose됩니다.
 - `ClearBinding(property)`은 바인딩과 그 바인딩이 준 값을 함께 제거하고, 다음 하위 값 소스를 드러냅니다.
-- 바인딩된 프로퍼티에 `SetValue(property, value)`를 호출하면 바인딩이 제거되고, `SetBinding`은 기존 Local 값을 제거합니다.
+- `TwoWay`로 바인딩된 프로퍼티에 `SetValue(property, value)`를 호출하거나 CLR 프로퍼티로 대입하면 소스에 쓰고 바인딩을 유지합니다. `OneWay`이면 바인딩이 제거되고 Local 값이 됩니다.
+- `SetCurrentValue(property, value)`는 바인딩을 유지한 채 대상의 현재 값만 바꾸고 소스에는 쓰지 않습니다.
+- `SetBinding`은 기존 Local 값을 제거합니다.
 - 읽기전용 프로퍼티는 바인딩 대상이 될 수 없습니다.
-- 프로퍼티-to-프로퍼티 바인딩에서 소스 변경은 대상의 **스타일(target) 계층**에
-  기록됩니다. 대상에 로컬 값이 있으면 로컬이 계속 이깁니다.
+- 프로퍼티-to-프로퍼티 바인딩에도 같은 규칙이 적용됩니다. `TwoWay`이면 대상에 입력하거나 대입한 값을 소스 프로퍼티에 쓰며, 소스 프로퍼티에 걸린 바인딩은 유지됩니다.
 
 > 바인딩에 대한 자세한 내용은 [Binding](Binding.ko.md) 문서를 참고하세요.
 
@@ -360,11 +353,9 @@ child.SetBinding(PaddingProperty, parent, PaddingProperty);
 
 - 프레임마다: `SetAnimatedValue(propertyId, value)` (내부 API)
 - 완료 시: `ClearAnimatedValue(propertyId)`가 보존해 둔 base 값과 소스를 복원
-- 애니메이션 중 어떤 소스로든 `SetValue`가 들어오면 실행 중인 애니메이션이
-  중단되고 새 값이 저장됩니다
+- 유효한 값을 정하는 소스에 새 값이 들어오면 실행 중인 애니메이션이 중단됩니다. 그보다 낮은 소스의 값이 바뀔 때는 애니메이션이 계속됩니다
 
-효과: 해석 관점에서 Animated는 Local보다 낮고 Trigger/Style보다 높습니다.
-스타일 전환(Transition)이 이 메커니즘 위에서 동작합니다.
+스타일과 요소의 `Transitions`가 이 메커니즘 위에서 동작합니다. 언제 실행되는지는 [Transition](Styling.ko.md#24-transition)에 있습니다.
 
 ---
 

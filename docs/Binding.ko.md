@@ -48,7 +48,37 @@ public enum BindingMode
 
 기본 모드는 대상 속성이 정합니다. 입력 속성(`TextBox.TextProperty` 등)은 TwoWay, 표시 속성(`Label.TextProperty` 등)은 OneWay입니다. 명시적으로 `mode`를 넘기면 그 값이 우선합니다.
 
-TwoWay로 해석됐는데 소스에 쓸 수단이 없을 때의 처리는 API마다 다릅니다. `ObservableValue` 변환 바인딩은 `convertBack`이 없으면 OneWay가 됩니다. **INPC 소스와 경로 바인딩은 예외를 던집니다.** 입력 컨트롤이 조용히 단방향이 되는 것보다 즉시 알려주는 편이 낫기 때문입니다.
+TwoWay로 해석됐는데 소스에 쓸 수단이 없을 때의 처리는 API마다 다릅니다. `ObservableValue`나 다른 요소의 속성을 변환해서 바인딩할 때 `convertBack`이 없으면 OneWay가 됩니다. 다른 요소의 읽기 전용 속성은 `mode`를 넘기지 않으면 OneWay가 되고, `BindingMode.TwoWay`를 넘기면 예외를 던집니다. **INPC 소스와 경로 바인딩은 예외를 던집니다.** 입력 컨트롤이 조용히 단방향이 되는 것보다 즉시 알려주는 편이 낫기 때문입니다.
+
+### 바인딩 값의 우선순위
+
+바인딩이 전달한 값은 스타일 값과 상속된 값보다 우선합니다. 전달한 값이 속성의 기본값과 같아도 마찬가지입니다. 예를 들어 `BorderThickness`에 0을 바인딩하면 스타일이 정한 두께가 아니라 0이 쓰입니다. `ClearBinding`으로 바인딩을 해제하면 스타일 값이나 상속된 값으로 돌아갑니다. 전체 순서는 [값 해결 우선순위](Styling.ko.md#값-해결-우선순위)에 있습니다.
+
+### 바인딩한 속성에 대입하기
+
+TwoWay로 바인딩한 속성에 값을 대입하면 사용자가 입력했을 때와 똑같이 소스에 쓰고, 바인딩은 유지됩니다.
+
+```csharp
+var name = new ObservableValue<string>("Kim");
+var nameBox = new TextBox().BindText(name);
+
+nameBox.Text = "";   // name.Value도 ""가 됩니다
+name.Value = "Lee";  // nameBox에 "Lee"가 표시됩니다
+```
+
+| 하려는 일 | 방법 | 소스 | 바인딩 |
+|---|---|---|---|
+| 값을 바꾼다 | 속성에 대입, `SetValue` | TwoWay이면 씁니다 | TwoWay는 유지, OneWay는 제거 |
+| 컨트롤에 보이는 값만 바꾼다 | `SetCurrentValue` | 쓰지 않습니다 | 유지 |
+| 바인딩을 없앤다 | `ClearBinding` | 쓰지 않습니다 | 제거 |
+
+`SetCurrentValue`로 바꾼 값은 소스가 다음에 바뀔 때까지 남습니다.
+
+- 소스에는 속성이 받아들인 값이 쓰입니다. `Maximum`이 100인 슬라이더에 150을 대입하면 소스에 100이 쓰이고, 나중에 `Maximum`을 올려도 100에 머뭅니다.
+- 대입한 값은 바인딩의 값이므로 `ClearBinding`을 호출하면 함께 사라집니다. 값을 남기려면 `ClearBinding`을 호출한 뒤에 대입하세요.
+- `ValueChanged` 같은 컨트롤의 변경 핸들러에서 난 예외는 대입한 코드로 전달됩니다. 소스에 쓰는 동안 난 예외는 전달되지 않습니다.
+
+한 요소를 다른 데이터에 다시 쓸 때는 새 소스에 바인딩하거나 `ClearBinding`을 호출한 뒤에 값을 대입하세요. 이전 바인딩이 남아 있을 때 대입하면 이전 데이터가 바뀝니다. 아이템 템플릿의 `Bind`와 `Unbind`, 그리고 `PrepareContainer`와 `ClearContainer` 콜백은 예외입니다. 그 안에서 아이템 컨테이너나 컨테이너 안의 요소에 대입한 값은 이전 아이템에 쓰이지 않고 바인딩을 대신합니다. `ItemsSource`가 바뀐 `ComboBox`처럼 컨트롤이 그 안에서 스스로 바꾼 선택도 아이템에 쓰이지 않습니다. 컨트롤은 바인딩이 전달하는 선택을 표시하므로 `ItemsSource`와 바인딩 중 어느 것을 먼저 지정해도 됩니다.
 
 ---
 
@@ -109,6 +139,33 @@ sealed class UserViewModel : INotifyPropertyChanged
 ```csharp
 new ProgressBar().Bind(RangeBase.ValueProperty, slider, RangeBase.ValueProperty);
 ```
+
+대상이 입력 컨트롤이면 양방향입니다. 처음 값은 소스 컨트롤이 정하고, 그 뒤에는 어느 쪽에서 입력해도 다른 쪽에 반영됩니다. 소스를 따라가기만 하려면 `mode`를 넘깁니다.
+
+```csharp
+// 슬라이더와 숫자 입력이 값 하나를 함께 씁니다
+new NumericUpDown().Bind(RangeBase.ValueProperty, slider, RangeBase.ValueProperty);
+
+// 슬라이더를 따라가기만 합니다
+new NumericUpDown().Bind(RangeBase.ValueProperty, slider, RangeBase.ValueProperty, BindingMode.OneWay);
+```
+
+대상에 입력하거나 대입한 값은 소스 컨트롤에 직접 입력한 것과 같게 쓰입니다.
+
+- 소스가 값을 자기 범위에 맞춰 고치면 대상도 고친 값을 표시합니다.
+- 소스의 속성이 뷰모델에 양방향으로 바인딩되어 있으면 뷰모델까지 전달되고, 그 바인딩은 유지됩니다.
+
+컨트롤이나 창이 스스로 정하는 상태는 읽기 전용 속성입니다. 대상으로는 쓸 수 없고 소스로는 쓸 수 있습니다.
+
+```csharp
+// 편집기에 실행 취소할 내용이 있는 동안 활성화합니다
+undoButton.Bind(UIElement.IsEnabledProperty, editor, TextBase.CanUndoProperty);
+
+// 창 크기를 따라갑니다
+sizeText.Bind(TextBlock.TextProperty, window, Window.ClientSizeProperty, size => $"{size.Width:0} x {size.Height:0}");
+```
+
+한 컨트롤의 속성이 같은 컨트롤의 다른 속성을 따르게 하려면 스타일에 [`Setter.Bind`](Styling.ko.md#28-다른-속성을-따르는-setter)를 씁니다.
 
 ### 2.4 무엇을 고를까
 
@@ -306,6 +363,7 @@ new Label().Bind(Label.TextProperty, vm, DisplayNamePath, fallbackValue: "-");
 ### 4.4 null과 fallback
 
 - 중간 값이 null이면 경로를 값 없음 상태로 보고 `fallbackValue`를 씁니다. 3.2절의 getter 오버로드도 getter나 `convert` 바로 뒤에서 이 값을 받습니다.
+- `fallbackValue`를 넘기지 않으면 속성 타입의 기본값(`default(T)`)을 씁니다. 이 값도 바인딩 값이므로 스타일 값보다 우선합니다. 경로가 연결되기 전에도 스타일과 같은 모양을 유지하려면 그 값을 `fallbackValue`로 넘깁니다.
 - 관찰 가능한 중간 값이 다시 non-null이 되면 경로를 자동으로 다시 연결합니다.
 - **마지막 세그먼트의 null은 실제 소스 값**이며 fallback으로 대체하지 않습니다.
 - selector가 null `ObservableValue`를 반환하면 잘못된 경로이므로 예외를 던집니다.
@@ -461,6 +519,17 @@ counter.Unsubscribe(OnChanged);
 |--------|------|------|
 | `BindSelectedIndex(ObservableValue<int>)` | 양방향 | 선택 인덱스 |
 
+`SelectedIndex`와 `SelectedItem`을 서로 다른 소스에 바인딩하면 두 소스가 같은 선택을 가리키도록 유지됩니다. 한쪽 소스를 바꾸면 다른 쪽 소스에도 새 선택이 쓰입니다. 바인딩할 때 두 소스의 값이 다르면 나중에 바인딩한 쪽의 선택이 남습니다.
+
+소스가 선택을 받아들이지 않고 다른 값을 남기면(예: `coerce`) 컨트롤도 그 값을 선택합니다. `GridView`, `TreeView`, `TabControl`, `NavigationView`도 같습니다.
+
+### Calendar / DatePicker
+
+| 메서드 | 방향 | 설명 |
+|--------|------|------|
+| `BindSelectedDate(ObservableValue<DateTime?>)` | 양방향 | 선택한 날짜 |
+| `BindSelectedDate<TSource>(ObservableValue<TSource>, convert, convertBack?)` | convertBack 있으면 양방향 | 변환 |
+
 ### Slider / ProgressBar
 
 | 메서드 | 방향 | 설명 |
@@ -483,7 +552,8 @@ counter.Unsubscribe(OnChanged);
 | `Bind(MewProperty<T>, TSource, getter, setter?)` | 대상 기본값 | INPC 소스 (2.2절). setter는 선택 |
 | `Bind(MewProperty<TProp>, TSource, getter, convert, setter?, convertBack?)` | convertBack 있으면 양방향 | INPC 변환 |
 | `Bind(MewProperty<T>, TSource, Func<TSource, ObservableValue<T>>)` | 기본 | 소유자를 통해 도달하는 `ObservableValue` |
-| `Bind(MewProperty<T>, MewObject, MewProperty<T>)` | 기본 | 다른 요소의 속성 (2.3절) |
+| `Bind(MewProperty<T>, MewObject, MewProperty<T>, mode?)` | 대상 기본값 | 다른 요소의 속성 (2.3절) |
+| `Bind(MewProperty<TProp>, MewObject, MewProperty<TSource>, convert, convertBack?, mode?)` | convertBack 있으면 대상 기본값 | 다른 요소의 속성 변환 |
 | `Bind(MewProperty<T>, TRoot, BindingPath<TRoot, T>, mode?, fallbackValue?)` | 기본 | 경로 (4절) |
 | `Bind(MewProperty<T>, TSource, getter, fallbackValue, setter?)` | 대상 기본값 | fallback이 있는 INPC 소스 (4.4절) |
 | `Bind(MewProperty<TProp>, TSource, getter, convert, fallbackValue, setter?, convertBack?)` | convertBack 있으면 양방향 | fallback이 있는 INPC 변환 (4.4절) |

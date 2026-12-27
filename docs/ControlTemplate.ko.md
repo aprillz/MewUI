@@ -303,8 +303,8 @@ ctx.Bind(part, targetProperty, sourceProperty, value => /* ... */);   // 파트�
 - 변환 오버로드는 주인 속성 하나로 파트들을 서로 다르게 움직입니다. 예를 들어 `IsEditing`
   하나로 한 파트는 보이고 다른 파트는 투명하게 합니다.
 - 템플릿 해체 시 자동 해제됩니다.
-- 주인의 유효 값(상속 값과 스타일 값 포함)을 읽어 바인딩 계층에 씁니다. 바인딩된 값은 파트 자신의 스타일을 덮고, 파트에 직접 지정한 값이 이깁니다.
-- `BindingMode.TwoWay`는 파트의 변경을 `SetCurrentValue`로 주인에 되씁니다. 앱이 주인에 건 바인딩은 유지됩니다. 팝업의 `IsOpen`을 `IsDropDownOpen`에 연결하는 것이 대표적인 예이며, 변환 오버로드는 이때 `convertBack`을 받습니다.
+- 주인의 유효 값(상속 값과 스타일 값 포함)을 읽어 바인딩 계층에 씁니다. 바인딩된 값은 파트 자신의 스타일을 덮고, 템플릿이 파트에 직접 지정한 값이 이깁니다. 직접 지정한 값은 사용자가 그 파트에 값을 입력하면 없어집니다.
+- `BindingMode.TwoWay`는 파트의 변경을 주인에 되씁니다. 사용자가 파트에 입력한 값과 코드로 파트에 대입한 값은 주인에 직접 입력한 것과 같아서, 앱이 주인에 양방향 바인딩을 걸었다면 뷰모델까지 전달됩니다. 파트의 스타일이나 `SetCurrentValue`가 바꾼 값은 주인의 현재 값만 바꿉니다. 모든 경우에 앱이 주인에 건 바인딩은 유지됩니다. 팝업의 `IsOpen`을 `IsDropDownOpen`에 연결하는 것이 대표적인 예이며, 변환 오버로드는 이때 `convertBack`을 받습니다.
 - 스타일 트리거와 트랜지션도 그대로 동작합니다. 트리거는 주인 컨트롤의 속성에 쓰고,
   바인딩이 매 애니메이션 틱을 파트로 전달하므로 색 전환 등이 끊기지 않습니다.
 
@@ -367,6 +367,12 @@ new Style(typeof(SplitButton))
         },
     ],
 };
+```
+
+`Setter.BindTarget(name, property, source)`는 파트의 속성을 주인 컨트롤의 속성 값으로 유지합니다. `ctx.Bind`와 달리 템플릿이 아니라 스타일에 선언하므로, 템플릿을 바꾸지 않고 추가하거나 상태에 따라 다른 속성을 읽게 할 수 있습니다. `source`는 파트가 아니라 주인 컨트롤의 속성입니다. 값을 따라가는 규칙은 [다른 속성을 따르는 Setter](Styling.ko.md#28-다른-속성을-따르는-setter)와 같습니다.
+
+```csharp
+Setter.BindTarget(SplitButton.NAME_SEPARATOR, Control.BackgroundProperty, TextElement.ForegroundProperty, color => color.WithAlpha(128))
 ```
 
 - 값은 템플릿 트리거 계층에 놓입니다. 파트 자신의 스타일과 템플릿 바인딩보다 위, 파트의 요소 트리거와 파트에 직접 지정한 값보다 아래입니다.

@@ -48,7 +48,37 @@ public enum BindingMode
 
 The target property decides the default. Input properties such as `TextBox.TextProperty` default to TwoWay, display properties such as `Label.TextProperty` default to OneWay. An explicit `mode` argument wins.
 
-What happens when a binding resolves to TwoWay but has no way to write back depends on the API. A converted `ObservableValue` binding without `convertBack` degrades to OneWay. **An INotifyPropertyChanged source and a path binding throw.** Telling you immediately beats leaving an input control silently one-way.
+What happens when a binding resolves to TwoWay but has no way to write back depends on the API. A converted binding to an `ObservableValue` or to another element's property degrades to OneWay without `convertBack`. A read-only property of another element is bound OneWay when `mode` is omitted, and passing `BindingMode.TwoWay` for it throws. **An INotifyPropertyChanged source and a path binding throw.** Telling you immediately beats leaving an input control silently one-way.
+
+### Precedence of a binding value
+
+A value supplied by a binding wins over style values and inherited values, also when it equals the property's default value. Binding `BorderThickness` to 0, for example, gives 0 rather than the thickness of the style. `ClearBinding` returns the property to its style or inherited value. The full order is in [Value resolution order](Styling.md#value-resolution-order).
+
+### Assigning to a bound property
+
+Assigning to a property with a TwoWay binding writes to the source, exactly as user input does, and keeps the binding.
+
+```csharp
+var name = new ObservableValue<string>("Kim");
+var nameBox = new TextBox().BindText(name);
+
+nameBox.Text = "";   // name.Value is now "" as well
+name.Value = "Lee";  // nameBox shows "Lee"
+```
+
+| To | Use | Source | Binding |
+|---|---|---|---|
+| Change the value | Property assignment, `SetValue` | Written when TwoWay | Kept when TwoWay, removed when OneWay |
+| Change only what the control shows | `SetCurrentValue` | Not written | Kept |
+| Remove the binding | `ClearBinding` | Not written | Removed |
+
+A value set with `SetCurrentValue` stays until the source changes next.
+
+- The source receives the value the property accepts. Assigning 150 to a slider whose `Maximum` is 100 writes 100, and raising `Maximum` afterwards leaves it at 100.
+- The assigned value belongs to the binding, so `ClearBinding` takes it away as well. To keep a value, assign it after `ClearBinding`.
+- An exception thrown by a change handler of the control, such as `ValueChanged`, reaches the code that assigned. An exception thrown while the source is being written does not.
+
+When you reuse one element for different data, bind it to the new source or call `ClearBinding` before you assign. An assignment made while the previous binding is still in place changes the previous data. The `Bind` and `Unbind` callbacks of an item template, and `PrepareContainer` and `ClearContainer`, are the exception: a value assigned there to the item container or to an element in it is not written to the previous item and takes the place of the binding. A selection that a control changes by itself there, as a `ComboBox` does when it is given another `ItemsSource`, is not written to an item either: the control shows the selection its binding supplies, whichever of the two you set first.
 
 ---
 
@@ -109,6 +139,33 @@ Connects one control's property straight to another's.
 ```csharp
 new ProgressBar().Bind(RangeBase.ValueProperty, slider, RangeBase.ValueProperty);
 ```
+
+The binding is two-way when the target is an input control. The source control supplies the first value, and from then on input on either side shows up on the other. Pass `mode` to only follow the source.
+
+```csharp
+// The slider and the number box share one value
+new NumericUpDown().Bind(RangeBase.ValueProperty, slider, RangeBase.ValueProperty);
+
+// Only follows the slider
+new NumericUpDown().Bind(RangeBase.ValueProperty, slider, RangeBase.ValueProperty, BindingMode.OneWay);
+```
+
+A value entered in or assigned to the target is written as if it had been entered in the source control.
+
+- When the source adjusts the value to its own range, the target shows the adjusted value.
+- When the property of the source is bound two-way to a view model, the value reaches the view model and that binding stays in place.
+
+State that a control or a window decides for itself is a read-only property. It cannot be a target, but it works as a source.
+
+```csharp
+// Enabled while the editor has something to undo
+undoButton.Bind(UIElement.IsEnabledProperty, editor, TextBase.CanUndoProperty);
+
+// Follows the size of the window
+sizeText.Bind(TextBlock.TextProperty, window, Window.ClientSizeProperty, size => $"{size.Width:0} x {size.Height:0}");
+```
+
+To make a property of a control follow another property of the same control, use [`Setter.Bind`](Styling.md#28-setters-that-follow-another-property) in a style.
 
 ### 2.4 Choosing between them
 
@@ -306,6 +363,7 @@ A non-observing `Then(getter)` is evaluated on the initial attach and whenever a
 ### 4.4 Null and fallback
 
 - A null intermediate makes the path unavailable and applies `fallbackValue`. The getter overloads of 3.2 take one as well, right after the getter or `convert`.
+- Without a `fallbackValue`, the default value of the property type (`default(T)`) is used. It is a binding value as well, so it wins over the style value. To keep the look of the style until the path connects, pass that value as `fallbackValue`.
 - When an observed intermediate becomes non-null again, the path reconnects automatically.
 - **Null from the last segment is the real source value** and is not replaced by the fallback.
 - A selector that returns a null `ObservableValue` is a broken path and throws.
@@ -461,6 +519,17 @@ counter.Unsubscribe(OnChanged);
 |--------|-----------|-------------|
 | `BindSelectedIndex(ObservableValue<int>)` | Two-way | Selected index |
 
+When `SelectedIndex` and `SelectedItem` are bound to different sources, the two sources are kept at the same selection. Changing one source writes the new selection to the other. If the sources differ when you bind them, the selection of the one bound last stays.
+
+When a source does not accept a selection and keeps another value, for example through `coerce`, the control selects that value as well. `GridView`, `TreeView`, `TabControl` and `NavigationView` do the same.
+
+### Calendar / DatePicker
+
+| Method | Direction | Description |
+|--------|-----------|-------------|
+| `BindSelectedDate(ObservableValue<DateTime?>)` | Two-way | Selected date |
+| `BindSelectedDate<TSource>(ObservableValue<TSource>, convert, convertBack?)` | Two-way with convertBack | Converted |
+
 ### Slider / ProgressBar
 
 | Method | Direction | Description |
@@ -483,7 +552,8 @@ counter.Unsubscribe(OnChanged);
 | `Bind(MewProperty<T>, TSource, getter, setter?)` | Target default | INotifyPropertyChanged source (2.2); setter optional |
 | `Bind(MewProperty<TProp>, TSource, getter, convert, setter?, convertBack?)` | Two-way with convertBack | Converted INotifyPropertyChanged source |
 | `Bind(MewProperty<T>, TSource, Func<TSource, ObservableValue<T>>)` | Default | `ObservableValue` reached through an owner |
-| `Bind(MewProperty<T>, MewObject, MewProperty<T>)` | Default | Another element's property (2.3) |
+| `Bind(MewProperty<T>, MewObject, MewProperty<T>, mode?)` | Target default | Another element's property (2.3) |
+| `Bind(MewProperty<TProp>, MewObject, MewProperty<TSource>, convert, convertBack?, mode?)` | Target default with convertBack | Another element's property, converted |
 | `Bind(MewProperty<T>, TRoot, BindingPath<TRoot, T>, mode?, fallbackValue?)` | Default | Path (section 4) |
 | `Bind(MewProperty<T>, TSource, getter, fallbackValue, setter?)` | Target default | INotifyPropertyChanged source with a fallback (4.4) |
 | `Bind(MewProperty<TProp>, TSource, getter, convert, fallbackValue, setter?, convertBack?)` | Two-way with convertBack | Converted, with a fallback (4.4) |

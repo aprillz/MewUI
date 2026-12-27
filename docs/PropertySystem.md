@@ -183,23 +183,21 @@ MewPropertyOptions.AffectsRender | MewPropertyOptions.Inherits
 Property values are resolved in the following priority order. Higher entries win:
 
 ```
-1. Local      <- SetValue() / CLR property setter (user-explicit value)
-2. Animated   <- Animation system (interpolated value updated each frame)
-3. Trigger    <- StateTrigger Setter (when a state condition matches)
-4. Style      <- Style base Setter
-5. Inherited  <- Resolved through the parent chain when the Inherits flag is set
-6. Default    <- Default value passed to Register(), including type-specific overrides
+1. Local           <- SetValue() / CLR property setter, unless the property has a TwoWay binding
+2. ElementTrigger  <- Setter of an ElementTrigger in the element's Triggers
+3. TemplateTrigger <- TargetName Setter in the style of the control that owns the template
+4. Binding         <- Value of the source connected with SetBinding() / Bind(), and a value assigned to a TwoWay-bound property
+5. Style           <- Style Setter, and the Setter of a StateTrigger that matches the state
+6. Inherited       <- Resolved through the parent chain when the Inherits flag is set
+7. Default         <- Default value passed to Register(), including type-specific overrides
 ```
 
-- When a **Local** value exists, trigger/style setters are ignored for that property, matching WPF behavior.
-- **Animated** values sit below Local, so animations do not override user-explicit values.
-- **Trigger** values override the same property's **Style** base setter. When a trigger no longer matches, that source value is cleared and the style base value is restored.
-- **Inherited** values have higher priority than Default. Inherited values are resolved through the parent chain and cached; when the parent changes, the cache is invalidated and resolved again on the next lookup.
-
-Internally, writes from lower-priority sources are ignored. For example, if a property has a local value, attempts by a style setter to write that property are rejected before storage.
-
-Note: there is currently no public API for clearing a local value and returning to the style/default value.
-The value store (`PropertyValueStore`) and its `ClearLocal` operation are internal and are used only by the framework, such as when clearing triggers or restoring animation values.
+- Each source keeps its own value. When the value of a higher source is cleared, the next source shows through with whatever it was updated to meanwhile.
+- `ClearLocalValue` removes a **Local** value.
+- A **Binding** value wins over Style and Inherited also when it equals the property's default value.
+- [Style resolution order](Styling.md#style-resolution-order) gives the order in which setters and triggers apply within **Style**.
+- **Inherited** values are resolved through the parent chain and cached; when the parent changes, the cache is invalidated and resolved again on the next lookup.
+- While an animation runs, its interpolated value shows in place of the value decided above ([Animation Integration](#animation-integration)).
 
 ---
 
@@ -280,13 +278,12 @@ new StackPanel()
 When a property's value actually changes, processing happens in this order:
 
 ```
-SetValue / SetStyle / SetTrigger
-  -> reject if a higher-priority source already owns the value
-  -> apply coerce callback (skipped for null)
-  -> stop here if the value is equal (skip notification)
+Write a value to one source (local set, binding, trigger, style)
+  -> stop here if that source already holds an equal value
   -> run validate callback (pre-commit veto; throwing rejects with no state change)
-  -> stop any running animation
-  -> store the value, then:
+  -> store the value for that source, and stop a running animation if that source decides the effective value
+  -> resolve the effective value by precedence and apply coerce callback (skipped for null)
+  -> stop here if the effective value is unchanged (skip notification), otherwise:
 
 1. OnMewPropertyChanged(property)    <- virtual, cross-cutting handling
    |-- AffectsLayout      -> InvalidateMeasure()
@@ -333,9 +330,11 @@ Rules:
 - Conversion bindings are downgraded to `OneWay` when the requested mode is `TwoWay` but `convertBack` is missing.
 - Rebinding the same property disposes the previous binding first.
 - `ClearBinding(property)` removes the binding and the value it supplied, revealing the next lower value source.
-- `SetValue(property, value)` on a bound property removes the binding, and `SetBinding` removes an existing local value.
+- `SetValue(property, value)`, or assigning the CLR property, on a property with a `TwoWay` binding writes to the source and keeps the binding. With a `OneWay` binding it removes the binding and sets the local value.
+- `SetCurrentValue(property, value)` keeps the binding and changes only the current value of the target, without writing to the source.
+- `SetBinding` removes an existing local value.
 - Read-only properties cannot be binding targets.
-- In property-to-property binding, source changes are written to the target's **Style** tier. If the target has a local value, the local value still wins.
+- The same rules apply to property-to-property binding. A `TwoWay` one writes what is entered in or assigned to the target to the source property and keeps a binding on that property.
 
 > See the [Binding](Binding.md) document for more details.
 
@@ -349,10 +348,9 @@ Each frame updates the interpolated value:
 
 - Each frame: `SetAnimatedValue(propertyId, value)` (internal API)
 - On completion: `ClearAnimatedValue(propertyId)` restores the preserved base value and source
-- If `SetValue` arrives from any source while an animation is running, the animation is stopped and the new value is stored
+- A new value in the source that decides the effective value stops the running animation. A change in a lower source leaves it running
 
-Effectively, Animated resolves below Local and above Trigger/Style.
-Style transitions run on top of this mechanism.
+The `Transitions` of a style and of an element run on top of this mechanism. [Transitions](Styling.md#24-transitions) says when they run.
 
 ---
 

@@ -20,6 +20,7 @@ Receiver: `MewObject` and derived types (`where T : MewObject`).
 | Method | Sets | Summary |
 |---|---|---|
 | `Bind(MewProperty<T> property, MewObject source, MewProperty<T> sourceProperty)` |  | Binds a MewProperty to another MewObject's MewProperty and returns the element for chaining. |
+| `Bind(MewProperty<T> property, MewObject source, MewProperty<T> sourceProperty, BindingMode? mode)` |  | Binds a MewProperty to another MewObject's MewProperty in the given mode and returns the element for chaining. |
 | `Bind(MewProperty<T> property, ObservableValue<T> source, BindingMode? mode = null)` |  | Binds a MewProperty to an ObservableValue and returns the element for chaining. |
 | `Bind(MewProperty<T> property, TRoot source, BindingPath<TRoot, T> path, BindingMode? mode = null, T fallbackValue = null)` |  | Binds a property to a reusable delegate-based path and returns the element for chaining. |
 | `Bind(MewProperty<T> property, TSource source, Func<TSource, ObservableValue<T>> selector, BindingMode? mode = null)` |  | Binds a property to an ObservableValue reached through source and returns the element for chaining. |
