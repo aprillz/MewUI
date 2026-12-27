@@ -20,8 +20,8 @@ public sealed class TextEditorSession
     public EditableTextDocument Document { get; }
     public int CaretPosition { get; private set; }
     public int AnchorPosition { get; private set; }
-    public bool CanUndo => Document.History.CanUndo;
-    public bool CanRedo => Document.History.CanRedo;
+    public bool CanUndo => Document.CanUndo;
+    public bool CanRedo => Document.CanRedo;
     public bool IsComposing => _composition is not null;
     public TextRange Selection => new(
         Math.Min(CaretPosition, AnchorPosition),

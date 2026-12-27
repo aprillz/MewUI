@@ -49,23 +49,25 @@ public partial class Window
         set => SetValue(SystemBackdropProperty, value);
     }
 
+    private static readonly MewPropertyKey<SystemMaterial> ActualSystemBackdropPropertyKey =
+        MewProperty<SystemMaterial>.RegisterReadOnly<Window>(nameof(ActualSystemBackdrop), SystemMaterial.None,
+            MewPropertyOptions.AffectsRender, static (self, _, _) => self.OnActualMaterialChanged());
+
     /// <summary>The material the backend shows now.</summary>
-    internal SystemMaterial ActualSystemBackdrop { get; private set; }
+    internal static readonly MewProperty<SystemMaterial> ActualSystemBackdropProperty = ActualSystemBackdropPropertyKey.Property;
+
+    /// <summary>The material the backend shows now.</summary>
+    internal SystemMaterial ActualSystemBackdrop => GetValue(ActualSystemBackdropProperty);
 
     /// <summary>Whether a frame fills the window with the fallback brush because the asked-for material is not showing.</summary>
     private bool DrawsBackdropFallback
         => SystemBackdrop.Kind != SystemMaterial.None && ActualSystemBackdrop == SystemMaterial.None && BackdropFallbackBrush != null;
 
     /// <summary>Records the material the backend applied.</summary>
-    internal void SetActualSystemBackdrop(SystemMaterial material)
-    {
-        if (ActualSystemBackdrop == material)
-        {
-            return;
-        }
+    internal void SetActualSystemBackdrop(SystemMaterial material) => SetValue(ActualSystemBackdropPropertyKey, material);
 
-        ActualSystemBackdrop = material;
-        InvalidateVisual();
+    private void OnActualMaterialChanged()
+    {
         foreach (var element in _backdropElements)
         {
             // Each one clears its box or fills it with its fallback brush, depending on what shows now.

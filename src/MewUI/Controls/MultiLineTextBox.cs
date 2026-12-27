@@ -21,6 +21,12 @@ public sealed partial class MultiLineTextBox : TextBase, ITextContentAreaOwner, 
             MewPropertyOptions.BindsTwoWayByDefault,
             static (self, _, value) => self.ApplyExternalTextCore(value));
 
+    /// <summary>The backing document; replacing it resets the caret, the selection, the scroll offsets and the undo history.</summary>
+    public static readonly MewProperty<EditableTextDocument> DocumentProperty =
+        MewProperty<EditableTextDocument>.Register<MultiLineTextBox>(nameof(Document), null!, MewPropertyOptions.None,
+            static (self, _, newValue) => self.OnDocumentPropertyChanged(newValue),
+            validate: static (_, value) => ArgumentNullException.ThrowIfNull(value));
+
     public static readonly MewProperty<bool> WrapProperty =
         MewProperty<bool>.Register<MultiLineTextBox>(nameof(Wrap), true,
             MewPropertyOptions.AffectsLayout | MewPropertyOptions.AffectsRender,
@@ -107,6 +113,7 @@ public sealed partial class MultiLineTextBox : TextBase, ITextContentAreaOwner, 
         _document.Changed += OnDocumentChanged;
         _editor.StateChanged += OnEditorStateChanged;
         _editor.TextCommitted += OnSessionTextCommitted;
+        SetValue(DocumentProperty, document);
 
         _verticalScrollBar = new ScrollBar { Orientation = Orientation.Vertical, IsVisible = false };
         _horizontalScrollBar = new ScrollBar { Orientation = Orientation.Horizontal, IsVisible = false };
@@ -185,7 +192,7 @@ public sealed partial class MultiLineTextBox : TextBase, ITextContentAreaOwner, 
     public EditableTextDocument Document
     {
         get => _document;
-        set => ReplaceDocument(value);
+        set => SetValue(DocumentProperty, value);
     }
 
     IReadOnlyTextDocument ITextViewHost.Document => _document;
@@ -1391,9 +1398,21 @@ public sealed partial class MultiLineTextBox : TextBase, ITextContentAreaOwner, 
         if (invalidate) InvalidateArrange();
     }
 
+    private void OnDocumentPropertyChanged(EditableTextDocument? document)
+    {
+        if (document == null)
+        {
+            // Nothing supplies a document any more, so the one shown stays.
+            SetCurrentValue(DocumentProperty, _document);
+        }
+        else
+        {
+            ReplaceDocument(document);
+        }
+    }
+
     private void ReplaceDocument(EditableTextDocument document)
     {
-        ArgumentNullException.ThrowIfNull(document);
         if (ReferenceEquals(document, _document))
         {
             return;
@@ -1413,6 +1432,9 @@ public sealed partial class MultiLineTextBox : TextBase, ITextContentAreaOwner, 
         ResetView();
         InvalidateMeasure();
         InvalidateVisual();
+
+        // A position bound before its document was there is reached now.
+        CoerceValue(CaretPositionProperty);
         DocumentChanged?.Invoke(this);
     }
 

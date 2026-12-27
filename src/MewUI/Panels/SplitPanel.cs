@@ -42,8 +42,18 @@ public sealed partial class SplitPanel : Panel
     public static readonly MewProperty<double> MaxSecondProperty =
         MewProperty<double>.Register<SplitPanel>(nameof(MaxSecond), double.PositiveInfinity, MewPropertyOptions.AffectsLayout);
 
-    private UIElement? _first;
-    private UIElement? _second;
+    /// <summary>The element shown in the first pane; null leaves the pane empty.</summary>
+    public static readonly MewProperty<UIElement?> FirstProperty =
+        MewProperty<UIElement?>.Register<SplitPanel>(nameof(First), null, MewPropertyOptions.AffectsLayout,
+            static (self, oldValue, newValue) => self.OnPaneChanged(oldValue, newValue, SecondProperty!),
+            validate: static (self, value) => self.ValidateLogicalChild(value, allowTransfer: true));
+
+    /// <summary>The element shown in the second pane; null leaves the pane empty.</summary>
+    public static readonly MewProperty<UIElement?> SecondProperty =
+        MewProperty<UIElement?>.Register<SplitPanel>(nameof(Second), null, MewPropertyOptions.AffectsLayout,
+            static (self, oldValue, newValue) => self.OnPaneChanged(oldValue, newValue, FirstProperty),
+            validate: static (self, value) => self.ValidateLogicalChild(value, allowTransfer: true));
+
     private readonly SplitterThumb _splitter;
 
     private double _dragStartMain;
@@ -154,18 +164,8 @@ public sealed partial class SplitPanel : Panel
     /// </summary>
     public UIElement? First
     {
-        get => _first;
-        set
-        {
-            if (ReferenceEquals(_first, value))
-            {
-                return;
-            }
-
-            _first = value;
-            RebuildChildren();
-            InvalidateMeasure();
-        }
+        get => GetValue(FirstProperty);
+        set => SetValue(FirstProperty, value);
     }
 
     /// <summary>
@@ -173,17 +173,38 @@ public sealed partial class SplitPanel : Panel
     /// </summary>
     public UIElement? Second
     {
-        get => _second;
-        set
-        {
-            if (ReferenceEquals(_second, value))
-            {
-                return;
-            }
+        get => GetValue(SecondProperty);
+        set => SetValue(SecondProperty, value);
+    }
 
-            _second = value;
-            RebuildChildren();
-            InvalidateMeasure();
+    private void OnPaneChanged(UIElement? oldElement, UIElement? newElement, MewProperty<UIElement?> otherPaneProperty)
+    {
+        if (newElement == null && oldElement != null && !ChildrenList.Contains(oldElement))
+        {
+            // Another host took it; adding the other pane again would only take its focus away.
+            return;
+        }
+
+        if (newElement != null && ReferenceEquals(GetValue(otherPaneProperty), newElement))
+        {
+            // The element moves here from the other pane.
+            SetCurrentValue(otherPaneProperty, null);
+        }
+
+        RebuildChildren();
+    }
+
+    protected override void OnLogicalChildTaken(Element child)
+    {
+        base.OnLogicalChildTaken(child);
+
+        if (ReferenceEquals(First, child))
+        {
+            SetCurrentValue(FirstProperty, null);
+        }
+        else if (ReferenceEquals(Second, child))
+        {
+            SetCurrentValue(SecondProperty, null);
         }
     }
 
@@ -191,16 +212,18 @@ public sealed partial class SplitPanel : Panel
     {
         Clear();
 
-        if (_first != null)
+        var first = First;
+        if (first != null)
         {
-            Add(_first);
+            Add(first);
         }
 
         Add(_splitter);
 
-        if (_second != null)
+        var second = Second;
+        if (second != null)
         {
-            Add(_second);
+            Add(second);
         }
     }
 
@@ -208,8 +231,8 @@ public sealed partial class SplitPanel : Panel
     {
         var paddedSize = availableSize.Deflate(Padding);
 
-        var first = _first;
-        var second = _second;
+        var first = First;
+        var second = Second;
 
         bool firstVisible = first is { IsVisible: true };
         bool secondVisible = second is { IsVisible: true };
@@ -318,8 +341,8 @@ public sealed partial class SplitPanel : Panel
     {
         var content = bounds.Deflate(Padding);
 
-        var first = _first;
-        var second = _second;
+        var first = First;
+        var second = Second;
 
         bool firstVisible = first is { IsVisible: true };
         bool secondVisible = second is { IsVisible: true };
@@ -516,7 +539,7 @@ public sealed partial class SplitPanel : Panel
             return;
         }
 
-        if (_first is not { IsVisible: true } first || _second is not { IsVisible: true } second)
+        if (First is not { IsVisible: true } first || Second is not { IsVisible: true } second)
         {
             return;
         }
@@ -544,7 +567,7 @@ public sealed partial class SplitPanel : Panel
             return;
         }
 
-        if (_first is not { IsVisible: true } || _second is not { IsVisible: true })
+        if (First is not { IsVisible: true } || Second is not { IsVisible: true })
         {
             return;
         }

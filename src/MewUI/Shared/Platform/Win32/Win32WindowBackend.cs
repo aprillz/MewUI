@@ -2331,7 +2331,7 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
             0x0004 | 0x0010); // SWP_NOZORDER | SWP_NOACTIVATE
 
         // WM_SIZE is usually sent after SetWindowPos, but we need a consistent client size for the
-        // layout pass we run below (otherwise a stale _clientSizeDip can cause a 1-frame "broken" layout).
+        // layout pass we run below (otherwise a stale ClientSize can cause a 1-frame "broken" layout).
         User32.GetClientRect(Handle, out var clientRect);
         Window.SetClientSizeDip(clientRect.Width / Window.DpiScale, clientRect.Height / Window.DpiScale);
 

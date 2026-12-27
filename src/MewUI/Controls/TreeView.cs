@@ -1939,36 +1939,54 @@ public partial class TreeRowContainer : ItemContainer
     /// </summary>
     public static readonly MewProperty<Thickness> IndentationProperty = IndentationPropertyKey.Property;
 
+    private static readonly MewPropertyKey<int> DepthPropertyKey =
+        MewProperty<int>.RegisterReadOnly<TreeRowContainer>(nameof(Depth), 0, MewPropertyOptions.AffectsRender,
+            static (self, _, _) => self.UpdateIndentation());
+
+    /// <summary>The depth of the node in the tree; 0 for a root node.</summary>
+    public static readonly MewProperty<int> DepthProperty = DepthPropertyKey.Property;
+
+    private static readonly MewPropertyKey<bool> HasChildrenPropertyKey =
+        MewProperty<bool>.RegisterReadOnly<TreeRowContainer>(nameof(HasChildren), false, MewPropertyOptions.AffectsRender);
+
+    /// <summary>Whether the node has children.</summary>
+    public static readonly MewProperty<bool> HasChildrenProperty = HasChildrenPropertyKey.Property;
+
+    private static readonly MewPropertyKey<bool> IsExpandedPropertyKey =
+        MewProperty<bool>.RegisterReadOnly<TreeRowContainer>(nameof(IsExpanded), false, MewPropertyOptions.AffectsRender);
+
+    /// <summary>Whether the node is expanded.</summary>
+    public static readonly MewProperty<bool> IsExpandedProperty = IsExpandedPropertyKey.Property;
+
     private double _indent;
-    private int _depth;
-    private bool _hasChildren;
-    private bool _isExpanded;
 
     internal double Indent
     {
         get => _indent;
         set
         {
-            SetGlyphValue(ref _indent, value);
+            if (_indent == value)
+            {
+                return;
+            }
+
+            _indent = value;
             UpdateIndentation();
+            InvalidateVisual();
         }
     }
 
     /// <summary>Gets the depth of the node in the tree; 0 for a root node.</summary>
     public int Depth
     {
-        get => _depth;
-        internal set
-        {
-            SetGlyphValue(ref _depth, value);
-            UpdateIndentation();
-        }
+        get => GetValue(DepthProperty);
+        internal set => SetValue(DepthPropertyKey, value);
     }
 
     /// <summary>Gets the space before the content of the row: the indent of its node and the expander column.</summary>
     public Thickness Indentation => GetValue(IndentationProperty);
 
-    private void UpdateIndentation() => SetValue(IndentationPropertyKey, new Thickness((_depth + 1) * _indent, 0, 0, 0));
+    private void UpdateIndentation() => SetValue(IndentationPropertyKey, new Thickness((Depth + 1) * _indent, 0, 0, 0));
 
     // A template leaves the indentation where it binds it; without one the row leaves it before its padding.
     protected override Size MeasureContent(Size availableSize)
@@ -1988,39 +2006,28 @@ public partial class TreeRowContainer : ItemContainer
     /// <summary>Gets whether the node has children, which shows the expander.</summary>
     public bool HasChildren
     {
-        get => _hasChildren;
-        internal set => SetGlyphValue(ref _hasChildren, value);
+        get => GetValue(HasChildrenProperty);
+        internal set => SetValue(HasChildrenPropertyKey, value);
     }
 
     /// <summary>Gets whether the node is expanded.</summary>
     public bool IsExpanded
     {
-        get => _isExpanded;
-        internal set => SetGlyphValue(ref _isExpanded, value);
+        get => GetValue(IsExpandedProperty);
+        internal set => SetValue(IsExpandedPropertyKey, value);
     }
 
     protected override void OnRender(IGraphicsContext context)
     {
         base.OnRender(context);
 
-        if (!_hasChildren || _indent <= 0)
+        if (!HasChildren || _indent <= 0)
         {
             return;
         }
 
         var row = Bounds;
-        var glyphRect = new Rect(row.X + _depth * _indent, row.Y, _indent, row.Height);
-        TreeView.DrawExpanderGlyph(context, glyphRect, _isExpanded, Foreground);
-    }
-
-    private void SetGlyphValue<T>(ref T field, T value)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value))
-        {
-            return;
-        }
-
-        field = value;
-        InvalidateVisual();
+        var glyphRect = new Rect(row.X + Depth * _indent, row.Y, _indent, row.Height);
+        TreeView.DrawExpanderGlyph(context, glyphRect, IsExpanded, Foreground);
     }
 }

@@ -34,8 +34,11 @@ public partial class Label : Control, IVisualTreeHost
             MewPropertyOptions.AffectsLayout,
             static (self, _, _) => self.OnTextTrimmingChanged());
 
+    /// <summary>The element that receives the activation of this label's access key; null lets the key bubble up.</summary>
+    public static readonly MewProperty<UIElement?> TargetProperty =
+        MewProperty<UIElement?>.Register<Label>(nameof(Target), null);
+
     private readonly AccessText _accessText;
-    private UIElement? _target;
 
     public Label()
     {
@@ -50,8 +53,8 @@ public partial class Label : Control, IVisualTreeHost
     /// </summary>
     public UIElement? Target
     {
-        get => _target;
-        set => _target = value;
+        get => GetValue(TargetProperty);
+        set => SetValue(TargetProperty, value);
     }
 
     private void OnTextChanged() => _accessText.RawText = Text;
@@ -66,8 +69,9 @@ public partial class Label : Control, IVisualTreeHost
 
     internal override void OnAccessKey()
     {
-        if (_target != null)
-            _target.OnAccessKey();
+        var target = Target;
+        if (target != null)
+            target.OnAccessKey();
         else
             base.OnAccessKey();
     }

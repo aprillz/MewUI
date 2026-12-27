@@ -11,6 +11,18 @@ namespace Aprillz.MewUI.Controls;
 /// </summary>
 public class TransitionContentControl : Control, IVisualTreeHost
 {
+    /// <summary>The content element; changing it plays <see cref="Transition"/>.</summary>
+    public static readonly MewProperty<Element?> ContentProperty =
+        MewProperty<Element?>.Register<TransitionContentControl>(nameof(Content), null,
+            MewPropertyOptions.AffectsLayout,
+            static (self, _, newValue) => self.OnContentChanged(newValue),
+            validate: static (self, value) => self.ValidateLogicalChild(value, allowTransfer: true));
+
+    /// <summary>The transition a content change plays; the default is a fade.</summary>
+    public static readonly MewProperty<ContentTransition> TransitionProperty =
+        MewProperty<ContentTransition>.Register<TransitionContentControl>(nameof(Transition), ContentTransition.CreateFade(),
+            validate: static (_, value) => ArgumentNullException.ThrowIfNull(value));
+
     private readonly TransitionSlot _exitSlot;
     private readonly TransitionSlot _enterSlot;
     private AnimationClock? _delayClock;
@@ -33,7 +45,11 @@ public class TransitionContentControl : Control, IVisualTreeHost
     /// <summary>
     /// Gets or sets the transition applied when content changes.
     /// </summary>
-    public ContentTransition Transition { get; set; } = ContentTransition.CreateFade();
+    public ContentTransition Transition
+    {
+        get => GetValue(TransitionProperty);
+        set => SetValue(TransitionProperty, value);
+    }
 
     /// <summary>
     /// Gets the effective opacity of the visible content during transition.
@@ -47,37 +63,32 @@ public class TransitionContentControl : Control, IVisualTreeHost
     /// <summary>Gets or sets the content element; changing it plays the configured transition.</summary>
     public Element? Content
     {
-        get => _enterSlot.Child;
-        set
-        {
-            if (ReferenceEquals(_enterSlot.Child, value))
-            {
-                return;
-            }
+        get => GetValue(ContentProperty);
+        set => SetValue(ContentProperty, value);
+    }
 
-            // If a crossfade is still running, the current content has only faded part-way in. Carry it out
-            // from its current alpha rather than snapping it to fully opaque first - otherwise an interrupting
-            // change (e.g. clicking to the next slide mid-fade) makes it flash fully visible and then fade
-            // out. Any older outgoing layer is dropped (it was already on its way out).
-            double carryAlpha = _progress < 1.0 ? _progress : 1.0;
+    private void OnContentChanged(Element? content)
+    {
+        // If a crossfade is still running, the current content has only faded part-way in. Carry it out
+        // from its current alpha rather than snapping it to fully opaque first - otherwise an interrupting
+        // change (e.g. clicking to the next slide mid-fade) makes it flash fully visible and then fade
+        // out. Any older outgoing layer is dropped (it was already on its way out).
+        double carryAlpha = _progress < 1.0 ? _progress : 1.0;
 
-            _delayClock?.Stop();
-            _delayClock = null;
-            _clock?.Stop();
-            _clock = null;
+        _delayClock?.Stop();
+        _delayClock = null;
+        _clock?.Stop();
+        _clock = null;
 
-            // At least one of old/new is non-null here (an identical no-op set returned early above), so
-            // there is always something to animate: exit old (if any) from carryAlpha, enter new (if any).
-            // Content→null = exit-only fade-out; null→Content = enter-only fade-in.
-            var outgoing = _enterSlot.Child;
-            _enterSlot.Child = null;
-            _exitSlot.Child = outgoing;
-            _enterSlot.Child = value;
-            _oldContentAlpha = carryAlpha;
-            StartTransition();
-
-            InvalidateMeasure();
-        }
+        // At least one of old/new is non-null here (an unchanged value reports no change), so there is always
+        // something to animate: exit old (if any) from carryAlpha, enter new (if any).
+        // Content→null = exit-only fade-out; null→Content = enter-only fade-in.
+        var outgoing = _enterSlot.Child;
+        _enterSlot.Child = null;
+        _exitSlot.Child = outgoing;
+        _enterSlot.Child = content;
+        _oldContentAlpha = carryAlpha;
+        StartTransition();
     }
 
     private void StartTransition()
@@ -303,8 +314,8 @@ public class TransitionContentControl : Control, IVisualTreeHost
 
     protected override void OnDispose()
     {
+        SetCurrentValue(ContentProperty, null);
         FinishTransition();
-        _enterSlot.Child = null;
         base.OnDispose();
     }
 

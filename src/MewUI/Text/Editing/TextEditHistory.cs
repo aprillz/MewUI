@@ -20,6 +20,8 @@ internal sealed class TextEditHistory
     // Set while a suppressed replace runs, so the recorder learns both whether the document changed
     // and what it removed without asking for either up front.
     private TextChange? _appliedChange;
+    private bool _reportedCanUndo;
+    private bool _reportedCanRedo;
 
     internal TextEditHistory(EditableTextDocument document)
     {
@@ -38,11 +40,27 @@ internal sealed class TextEditHistory
         {
             _sizeLimit = value;
             Trim();
+            ReportAvailability();
         }
     }
 
     public bool CanUndo => _undo.Count > 0;
     public bool CanRedo => _redo.Count > 0;
+
+    /// <summary>Occurs after <see cref="CanUndo"/> or <see cref="CanRedo"/> changed.</summary>
+    public event Action? AvailabilityChanged;
+
+    private void ReportAvailability()
+    {
+        if (_reportedCanUndo == CanUndo && _reportedCanRedo == CanRedo)
+        {
+            return;
+        }
+
+        _reportedCanUndo = CanUndo;
+        _reportedCanRedo = CanRedo;
+        AvailabilityChanged?.Invoke();
+    }
 
     /// <summary>Applies a replace and records it. Returns false without touching the document when the replacement is a no-op.</summary>
     public bool RecordReplace(
@@ -103,12 +121,12 @@ internal sealed class TextEditHistory
     private void Record(in EditCommand command)
     {
         _redo.Clear();
-        if (_sizeLimit == 0)
+        if (_sizeLimit != 0)
         {
-            return;
+            _undo.Add(command with { GroupId = _openGroupId != 0 ? _openGroupId : _nextGroupId++ });
+            Trim();
         }
-        _undo.Add(command with { GroupId = _openGroupId != 0 ? _openGroupId : _nextGroupId++ });
-        Trim();
+        ReportAvailability();
     }
 
     private void Trim()
@@ -162,6 +180,7 @@ internal sealed class TextEditHistory
             anchor = command.AnchorBefore;
             caret = command.CaretBefore;
         }
+        ReportAvailability();
         return true;
     }
 
@@ -181,6 +200,7 @@ internal sealed class TextEditHistory
             caret = command.CaretAfter;
             if (!_redo.TryPeek(out var next) || next.GroupId != groupId)
             {
+                ReportAvailability();
                 return true;
             }
             command = _redo.Pop();
@@ -191,6 +211,7 @@ internal sealed class TextEditHistory
     {
         _undo.Clear();
         _redo.Clear();
+        ReportAvailability();
     }
 
     private void ReplaceSuppressed(int start, int length, string text)

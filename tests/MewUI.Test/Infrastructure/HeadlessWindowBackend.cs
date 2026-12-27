@@ -15,6 +15,9 @@ internal sealed class HeadlessWindowBackend : IWindowBackend, IWindowSystemBackd
 
     public CursorType LastCursor { get; private set; } = CursorType.Arrow;
 
+    /// <summary>The area the platform's own buttons take, as a platform that draws them reports it.</summary>
+    public Thickness NativeChromeButtonInset { get; set; }
+
     public void SetResizable(bool resizable) { }
 
     public void PresentSurface() { }
