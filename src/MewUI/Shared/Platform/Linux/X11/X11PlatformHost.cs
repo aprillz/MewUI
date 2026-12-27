@@ -232,7 +232,8 @@ public sealed class X11PlatformHost : IPlatformHost
                 if (!HandleLoopException(app, ex)) break;
             }
 
-            if (scheduler.IsContinuous)
+            bool anyWindowOnScreen = AnyWindowOnScreen();
+            if (scheduler.RunsContinuously(anyWindowOnScreen))
             {
                 try
                 {
@@ -245,7 +246,7 @@ public sealed class X11PlatformHost : IPlatformHost
 
                 try
                 {
-                    int fps = scheduler.EffectiveFrameCap(GetDisplayRefreshHz());
+                    int fps = scheduler.EffectiveFrameCap(GetDisplayRefreshHz(), anyWindowOnScreen);
                     if (fps > 0)
                     {
                         long frameTicks = ticksPerSecond / fps;
@@ -313,6 +314,8 @@ public sealed class X11PlatformHost : IPlatformHost
         const int FocusIn = 9;
         const int FocusOut = 10;
         const int DestroyNotify = 17;
+        const int UnmapNotify = 18;
+        const int MapNotify = 19;
         const int Expose = 12;
         const int ConfigureNotify = 22;
         const int ClientMessage = 33;
@@ -327,6 +330,8 @@ public sealed class X11PlatformHost : IPlatformHost
             EnterNotify or LeaveNotify => ev.xcrossing.window,
             FocusIn or FocusOut => ev.xfocus.window,
             DestroyNotify => ev.xdestroywindow.window,
+            UnmapNotify => ev.xunmap.window,
+            MapNotify => ev.xmap.window,
             Expose => ev.xexpose.window,
             ConfigureNotify => ev.xconfigure.window,
             ClientMessage => ev.xclient.window,
@@ -971,11 +976,24 @@ public sealed class X11PlatformHost : IPlatformHost
         _dispatcher?.ClearWakeRequest();
     }
 
+    private bool AnyWindowOnScreen()
+    {
+        foreach (var backend in _windows.Values)
+        {
+            if (backend.IsOnScreen)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private bool AnyWindowNeedsRender()
     {
         foreach (var backend in _windows.Values)
         {
-            if (backend.NeedsRender && backend.Display != 0 && backend.Handle != 0)
+            if (backend.HasFrameDue && backend.Display != 0 && backend.Handle != 0)
             {
                 return true;
             }
@@ -994,7 +1012,7 @@ public sealed class X11PlatformHost : IPlatformHost
         _renderBackends.Clear();
         foreach (var backend in _windows.Values)
         {
-            if (backend.NeedsRender && backend.Display != 0 && backend.Handle != 0)
+            if (backend.HasFrameDue && backend.Display != 0 && backend.Handle != 0)
             {
                 _renderBackends.Add(backend);
             }
@@ -1040,7 +1058,7 @@ public sealed class X11PlatformHost : IPlatformHost
         _renderBackends.Clear();
         foreach (var backend in _windows.Values)
         {
-            if (backend.Display != 0 && backend.Handle != 0 &&
+            if (backend.Display != 0 && backend.Handle != 0 && backend.IsOnScreen &&
                 pulse.ShouldRender(backend.Window, backend.NeedsRender))
             {
                 _renderBackends.Add(backend);
@@ -1205,7 +1223,7 @@ public sealed class X11PlatformHost : IPlatformHost
             int minDelayMs = int.MaxValue;
             foreach (var backend in _windows.Values)
             {
-                if (!backend.NeedsRender)
+                if (!backend.HasFrameDue)
                 {
                     continue;
                 }

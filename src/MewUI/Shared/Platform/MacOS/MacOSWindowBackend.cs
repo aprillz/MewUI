@@ -2261,6 +2261,12 @@ internal sealed class MacOSWindowBackend : IWindowBackend, IWindowSystemBackdrop
         get => Volatile.Read(ref _needsRender) != 0;
     }
 
+    /// <summary>Whether what is drawn can be seen; a hidden or minimized window shows nothing.</summary>
+    internal bool IsOnScreen => !_hidden && MacOSInterop.IsWindowVisible(_nsWindow);
+
+    /// <summary>Whether something asked for a frame that can be seen; the request of any other window waits.</summary>
+    internal bool HasFrameDue => NeedsRender && IsOnScreen;
+
     internal void RenderIfNeeded()
     {
         if (!NeedsRender)

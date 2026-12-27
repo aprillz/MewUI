@@ -234,11 +234,24 @@ public sealed class MacOSPlatformHost : IPlatformHost
         }
     }
 
+    private bool AnyWindowOnScreen()
+    {
+        foreach (var backend in _windows.Values)
+        {
+            if (backend.IsOnScreen)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private bool AnyWindowNeedsRender()
     {
         foreach (var backend in _windows.Values)
         {
-            if (backend.NeedsRender)
+            if (backend.HasFrameDue)
             {
                 return true;
             }
@@ -257,7 +270,7 @@ public sealed class MacOSPlatformHost : IPlatformHost
         _renderBackends.Clear();
         foreach (var backend in _windows.Values)
         {
-            if (backend.NeedsRender)
+            if (backend.HasFrameDue)
             {
                 _renderBackends.Add(backend);
             }
@@ -303,7 +316,10 @@ public sealed class MacOSPlatformHost : IPlatformHost
         _renderBackends.Clear();
         foreach (var backend in _windows.Values)
         {
-            _renderBackends.Add(backend);
+            if (backend.IsOnScreen)
+            {
+                _renderBackends.Add(backend);
+            }
         }
 
         for (int i = 0; i < _renderBackends.Count; i++)
@@ -319,7 +335,7 @@ public sealed class MacOSPlatformHost : IPlatformHost
         _renderBackends.Clear();
         foreach (var backend in _windows.Values)
         {
-            if (pulse.ShouldRender(backend.Window, backend.NeedsRender))
+            if (backend.IsOnScreen && pulse.ShouldRender(backend.Window, backend.NeedsRender))
             {
                 _renderBackends.Add(backend);
             }
@@ -429,7 +445,7 @@ public sealed class MacOSPlatformHost : IPlatformHost
     {
         var app = _app!;
         long lastFrameTicks = Stopwatch.GetTimestamp();
-        bool lastContinuous = app.RenderLoopSettings.IsContinuous;
+        bool lastContinuous = app.RenderLoopSettings.RunsContinuously(AnyWindowOnScreen());
 
         while (_running && (keepRunning == null || keepRunning()))
         {
@@ -449,7 +465,8 @@ public sealed class MacOSPlatformHost : IPlatformHost
             }
 
             var scheduler = app.RenderLoopSettings;
-            if (lastContinuous && !scheduler.IsContinuous)
+            bool anyWindowOnScreen = AnyWindowOnScreen();
+            if (lastContinuous && !scheduler.RunsContinuously(anyWindowOnScreen))
             {
                 foreach (var backend in _windows.Values)
                 {
@@ -469,13 +486,13 @@ public sealed class MacOSPlatformHost : IPlatformHost
                     }
                 }
             }
-            int frameCap = scheduler.EffectiveFrameCap(GetDisplayRefreshHz());
+            int frameCap = scheduler.EffectiveFrameCap(GetDisplayRefreshHz(), anyWindowOnScreen);
             long frameTicks = frameCap > 0 ? Stopwatch.Frequency / frameCap : 0;
 
             // A cap only holds if it gates the render itself. Dispatcher work and render requests both
             // cut the wait below short, and an animation produces them every frame.
             bool frameDue = frameTicks == 0 || Stopwatch.GetTimestamp() - lastFrameTicks >= frameTicks;
-            if (scheduler.IsContinuous)
+            if (scheduler.RunsContinuously(anyWindowOnScreen))
             {
                 if (frameDue)
                 {
@@ -547,14 +564,14 @@ public sealed class MacOSPlatformHost : IPlatformHost
                     RequestRender();
                 }
             }
-            lastContinuous = scheduler.IsContinuous;
+            lastContinuous = scheduler.RunsContinuously(anyWindowOnScreen);
 
             if (!_running)
             {
                 break;
             }
 
-            if (scheduler.IsContinuous && frameCap <= 0)
+            if (lastContinuous && frameCap <= 0)
             {
                 // No cap means VSync was turned off, which asks for every frame the machine can produce.
                 // Every window renders on every pass in that mode, so this does not idle.
@@ -565,7 +582,7 @@ public sealed class MacOSPlatformHost : IPlatformHost
 
             int timeoutMs;
             bool waitingOutFrameBudget =
-                scheduler.IsContinuous && frameTicks > 0 && Stopwatch.GetTimestamp() - lastFrameTicks < frameTicks;
+                lastContinuous && frameTicks > 0 && Stopwatch.GetTimestamp() - lastFrameTicks < frameTicks;
 
             if (waitingOutFrameBudget)
             {
@@ -589,7 +606,7 @@ public sealed class MacOSPlatformHost : IPlatformHost
             }
             else
             {
-                if (scheduler.IsContinuous)
+                if (lastContinuous)
                 {
                     timeoutMs = 0;
                 }

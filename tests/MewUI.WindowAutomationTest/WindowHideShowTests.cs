@@ -7,7 +7,8 @@ using Aprillz.MewUI.Controls;
 namespace MewUI.WindowAutomationTest;
 
 /// <summary>
-/// A window hidden after it was shown comes back where it was when it is shown again (issue #314).
+/// A window hidden after it was shown comes back where it was when it is shown again (issue #314), and a window that
+/// is hidden or minimized draws nothing until it is back on screen.
 /// </summary>
 [TestClass]
 [DoNotParallelize]
@@ -149,6 +150,82 @@ public sealed class WindowHideShowTests
         });
     }
 
+    [TestMethod]
+    [DataRow(true, DisplayName = "Minimized")]
+    [DataRow(false, DisplayName = "Hidden")]
+    public async Task AWindowOffTheScreen_DrawsNothing_AndReturnsWithWhatChanged(bool minimized)
+    {
+        Assert.IsTrue(RealAppSession.IsAvailable, "the application loop did not start on this platform");
+
+        await RealAppSession.RunAsync(async () =>
+        {
+            var fill = new Border { Background = Color.FromRgb(200, 0, 0) };
+            var window = CreateWindow("OffScreenFrames");
+            window.Padding = Thickness.Zero;
+            window.Content = fill;
+            int frames = 0;
+            window.FrameRendered += () => frames++;
+            var loop = Application.Current.RenderLoopSettings;
+
+            try
+            {
+                window.Show();
+                window.MoveTo(300, 200);
+                loop.Continuous = true;
+                await Task.Delay(SETTLE_MS);
+                Assert.IsGreaterThan(0, frames, "the window on screen drew nothing");
+
+                if (minimized)
+                {
+                    window.WindowState = WindowState.Minimized;
+                }
+                else
+                {
+                    window.Hide();
+                }
+
+                await Task.Delay(SETTLE_MS);
+                if (minimized && OperatingSystem.IsLinux() && !X11.IsIconic((nuint)window.Handle))
+                {
+                    Assert.Inconclusive("the window manager did not iconify the window");
+                }
+
+                frames = 0;
+                fill.Background = Color.FromRgb(0, 200, 0);
+                await Task.Delay(SETTLE_MS);
+                Assert.AreEqual(0, frames, "the window drew frames that nobody could see");
+
+                // From here only the change made off screen asks for a frame.
+                loop.Continuous = false;
+                if (minimized)
+                {
+                    window.WindowState = WindowState.Normal;
+                }
+                else
+                {
+                    window.Show();
+                }
+
+                await Task.Delay(SETTLE_MS);
+                Assert.IsGreaterThan(0, frames, "the window back on screen drew nothing");
+                if (OperatingSystem.IsWindows())
+                {
+                    var (blue, green, red, _) = ScreenCapture.OfClientArea(window.Handle).At(100, 100);
+                    Assert.AreEqual((0, 200, 0), (red, green, blue), "the window came back with its old content");
+                }
+                else if (OperatingSystem.IsLinux())
+                {
+                    Assert.AreEqual(0x00C800u, X11.PixelAt((nuint)window.Handle, 100, 100), "the window came back with its old content");
+                }
+            }
+            finally
+            {
+                loop.Continuous = false;
+                window.Close();
+            }
+        });
+    }
+
     private static Window CreateWindow(string title) => new()
     {
         Title = title,
@@ -198,6 +275,38 @@ public sealed class WindowHideShowTests
             }
         }
 
+        public static bool IsIconic(nuint window)
+        {
+            nint display = XOpenDisplay(0);
+            try
+            {
+                return WmState(display, window) == ICONIC_STATE;
+            }
+            finally
+            {
+                _ = XCloseDisplay(display);
+            }
+        }
+
+        /// <summary>Reads one pixel of the window from the server, as 0xRRGGBB.</summary>
+        public static uint PixelAt(nuint window, int x, int y)
+        {
+            const int Z_PIXMAP = 2;
+            nint display = XOpenDisplay(0);
+            try
+            {
+                nint image = XGetImage(display, window, x, y, 1, 1, nuint.MaxValue, Z_PIXMAP);
+                Assert.AreNotEqual((nint)0, image, "the window could not be read");
+                uint pixel = (uint)XGetPixel(image, 0, 0) & 0xFFFFFF;
+                _ = XDestroyImage(image);
+                return pixel;
+            }
+            finally
+            {
+                _ = XCloseDisplay(display);
+            }
+        }
+
         [StructLayout(LayoutKind.Sequential)]
         public struct XWindowAttributes
         {
@@ -229,6 +338,10 @@ public sealed class WindowHideShowTests
         [DllImport("libX11.so.6")] public static extern nuint XDefaultRootWindow(nint display);
         [DllImport("libX11.so.6")] public static extern nint XInternAtom(nint display, string name, int onlyIfExists);
         [DllImport("libX11.so.6")] public static extern int XFree(nint data);
+        [DllImport("libX11.so.6")]
+        private static extern nint XGetImage(nint display, nuint window, int x, int y, uint width, uint height, nuint planes, int format);
+        [DllImport("libX11.so.6")] private static extern nuint XGetPixel(nint image, int x, int y);
+        [DllImport("libX11.so.6")] private static extern int XDestroyImage(nint image);
         [DllImport("libX11.so.6")] public static extern int XGetWindowAttributes(nint display, nuint window, out XWindowAttributes attributes);
         [DllImport("libX11.so.6")]
         public static extern int XTranslateCoordinates(nint display, nuint source, nuint destination, int sourceX, int sourceY,

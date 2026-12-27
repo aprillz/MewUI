@@ -503,6 +503,12 @@ internal struct XEvent
     public XDestroyWindowEvent xdestroywindow;
 
     [FieldOffset(0)]
+    public XMapEvent xmap;
+
+    [FieldOffset(0)]
+    public XUnmapEvent xunmap;
+
+    [FieldOffset(0)]
     public XKeyEvent xkey;
 
     [FieldOffset(0)]
@@ -678,6 +684,30 @@ internal struct XDestroyWindowEvent
     public nint display;
     public nint @event;
     public nint window;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct XMapEvent
+{
+    public int type;
+    public ulong serial;
+    public int send_event;
+    public nint display;
+    public nint @event;
+    public nint window;
+    public int override_redirect;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct XUnmapEvent
+{
+    public int type;
+    public ulong serial;
+    public int send_event;
+    public nint display;
+    public nint @event;
+    public nint window;
+    public int from_configure;
 }
 
 [StructLayout(LayoutKind.Sequential)]
