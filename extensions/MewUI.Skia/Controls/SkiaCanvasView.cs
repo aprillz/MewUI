@@ -30,19 +30,35 @@ public class SkiaCanvasView : FrameworkElement, IPixelBufferSource
     private string? _gpuDemotionReason;
     private IGpuInteropInvalidationSource? _gpuInteropInvalidationSource;
 
+    /// <summary>Whether the control invalidates itself at the end of each render; the default is true.</summary>
+    public static readonly MewProperty<bool> ContinuousAnimationProperty =
+        MewProperty<bool>.Register<SkiaCanvasView>(nameof(ContinuousAnimation), true, MewPropertyOptions.AffectsRender);
+
+    /// <summary>The color the canvas is cleared with before painting; null clears to transparent.</summary>
+    public static readonly MewProperty<Color?> BackgroundProperty =
+        MewProperty<Color?>.Register<SkiaCanvasView>(nameof(Background), null, MewPropertyOptions.AffectsRender);
+
     /// <summary>Occurs on each render pass with the Skia canvas sized to the current bounds.</summary>
     public event Action<SKCanvas, SKImageInfo>? PaintSurface;
 
     /// <summary>Gets or sets whether the control invalidates itself at the end of each render so animated Skia content keeps
     /// repainting without a render request; the default is true.</summary>
-    public bool ContinuousAnimation { get; set; } = true;
+    public bool ContinuousAnimation
+    {
+        get => GetValue(ContinuousAnimationProperty);
+        set => SetValue(ContinuousAnimationProperty, value);
+    }
 
     /// <summary>Gets whether rendering still goes through the backend's surface host rather than the CPU upload path.</summary>
     public bool IsGpuPath => !_gpuDemoted;
 
     /// <summary>Gets or sets the color the canvas is cleared with before painting; null clears to transparent, and a fully
     /// opaque color allows the faster non-blended present.</summary>
-    public Color? Background { get; set; }
+    public Color? Background
+    {
+        get => GetValue(BackgroundProperty);
+        set => SetValue(BackgroundProperty, value);
+    }
 
     /// <summary>Gets a description of the active render path for diagnostics.</summary>
     public string PathDescription => _gpuDemoted
