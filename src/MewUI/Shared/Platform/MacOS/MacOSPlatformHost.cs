@@ -576,7 +576,6 @@ public sealed class MacOSPlatformHost : IPlatformHost
                 // No cap means VSync was turned off, which asks for every frame the machine can produce.
                 // Every window renders on every pass in that mode, so this does not idle.
                 Thread.Yield();
-                _dispatcher!.ClearWakeRequest();
                 continue;
             }
 
@@ -637,9 +636,16 @@ public sealed class MacOSPlatformHost : IPlatformHost
                 // Interlocked.Exchange provides the full StoreLoad fence the double-checked park needs on ARM64.
                 Interlocked.Exchange(ref _parked, 1);
 
+                // The request of a post made while the loop ran still stands, and would keep later posts from waking the wait.
+                _dispatcher!.ClearWakeRequest();
+                if (!waitingOutFrameBudget)
+                {
+                    timeoutMs = _dispatcher.GetPollTimeoutMs(maxMs: 1000);
+                }
+
                 // A window that needs render does not justify skipping the park while the frame budget
                 // still has time left: the render cannot happen before the deadline anyway.
-                if (_dispatcher!.HasPendingWork || (!waitingOutFrameBudget && AnyWindowNeedsRender()))
+                if (_dispatcher.HasPendingWork || (!waitingOutFrameBudget && AnyWindowNeedsRender()))
                 {
                     Volatile.Write(ref _parked, 0);
                 }
@@ -667,7 +673,6 @@ public sealed class MacOSPlatformHost : IPlatformHost
                     }
                 }
             }
-            _dispatcher.ClearWakeRequest();
         }
     }
 

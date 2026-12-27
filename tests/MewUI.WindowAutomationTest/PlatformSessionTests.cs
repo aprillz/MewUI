@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using Aprillz.MewUI;
 using Aprillz.MewUI.Controls;
 
@@ -39,6 +41,25 @@ public sealed class PlatformSessionTests
             finally
             {
                 window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task WorkFinishedOnAnotherThread_ResumesOnTheIdleLoopAtOnce()
+    {
+        Assert.IsTrue(RealAppSession.IsAvailable, "the application loop did not start on this platform");
+
+        await RealAppSession.RunAsync(async () =>
+        {
+            const int DELAY_MS = 60;
+            // Far below the one second after which an idle loop comes round by itself.
+            const int LATEST_MS = 500;
+            for (int round = 0; round < 10; round++)
+            {
+                var elapsed = Stopwatch.StartNew();
+                await Task.Delay(DELAY_MS);
+                Assert.IsLessThan(LATEST_MS, elapsed.ElapsedMilliseconds, $"round {round}: nothing woke the loop");
             }
         });
     }
