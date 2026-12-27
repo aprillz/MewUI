@@ -185,7 +185,7 @@ var slider = new Style(typeof(Slider))
 };
 ```
 
-A setter in the same style chain cannot target a property that a trigger compares; the style throws when it is first used. Use flags for state that is not a property, such as the pointer or focus, and conditions for everything a property expresses.
+The setters of a style may set a property that a trigger compares, and the trigger compares the value they give. A trigger's setters cannot target a property that a trigger in the same style chain compares; the style throws when it is first used. When triggers keep changing each other's conditions through bindings, one update recomputes an element only a limited number of times and leaves it as it is by then. Use flags for state that is not a property, such as the pointer or focus, and conditions for everything a property expresses.
 
 #### Control-defined states
 
@@ -220,6 +220,10 @@ var style = new Style(typeof(Button))
     Triggers = [...],
 };
 ```
+
+A transition runs when a look that is already on screen changes. Values settled between adding an element to a window and the end of the window's next update pass are the element's first look, so they appear at once. When a list row starts showing another item, the values of the new item also appear at once, and only what changes while the row shows the same item animates. Rows compare the items themselves, or their keys when `ItemsView.Create` was given a `keySelector`.
+
+Transitions set on an element's own `Transitions` property follow the same rule. To animate an element as it appears, change the value once the first look is in place, for example in the window's `Loaded` handler.
 
 ### 2.5 BasedOn
 
@@ -291,6 +295,30 @@ Scope:
 - For an inherited property (`Foreground`, `Font*`), Unset reverts to the value inherited from ancestors; if no ancestor provides one, to the type default (including any `OverrideDefaultValue`).
 - In a nested `BasedOn` chain, an Unset at a more-derived level wins over base setters below it, and a still-more-derived level can re-set the property.
 - `Unset` can appear in base setters or trigger setters. In a trigger it takes effect only while that trigger matches; later active declarations can set the property again.
+
+### 2.8 Setters that follow another property
+
+`Setter.Bind(property, source)` keeps one property of a control at the value of another property of the same control. Pass a conversion as the third argument to use a value computed from the one read.
+
+```csharp
+var outlineButton = new Style(typeof(Button))
+{
+    Setters =
+    [
+        Setter.Bind(Control.BorderBrushProperty, TextElement.ForegroundProperty, color => color.WithAlpha(128)),
+    ],
+};
+```
+
+The border color of this style follows the text color whether a local value, a trigger, inheritance or the theme changes it. The value is always read from the styled control itself. The style holds no reference to a control, so any number of controls can share it.
+
+- It ranks like `Setter.Create`: a local value, a binding or a matching trigger that sets the same property hides it. It also works in the `Setters` of a trigger. An `ElementTrigger` set on an element directly can use it too.
+- It is one-way. Changing the property it sets does not change the property it reads.
+- While the source animates, the property moves along with it every frame. When the property has a transition of its own, it animates once, with that transition, to the value the source ends at.
+- The source must be a property the style's target type has, or an inherited property.
+- Setters of a style that read each other in a circle throw `InvalidOperationException` when the style is first used. The check assumes that the setters of any two triggers can be active together.
+
+To make a part of a control template follow a property of the control, use `Setter.BindTarget`. See [Styling template parts by name](ControlTemplate.md#target-name).
 
 ---
 
@@ -425,7 +453,7 @@ overlay rather than another persistent candidate in the table.
 
 When a property has a `Local` value, element trigger and style candidates are retained but shadowed for that property. `ClearLocalValue` removes the local value and reveals the next candidate.
 
-Bindings follow a different rule. A binding and a local value do not coexist on one property: `SetValue` (and the CLR property setter) removes the binding on that property, and `SetBinding` removes the local value. `ClearLocalValue` therefore does not bring a binding back; call `SetBinding` again to restore it.
+Bindings follow a different rule. A binding and a local value do not coexist on one property. Assigning to a property with a TwoWay binding (`SetValue` and the CLR property setter) writes the value to the source and keeps the binding. That value belongs to `Binding` and not to `Local`, so an element trigger that sets the same property hides it. Assigning to a property with a OneWay binding removes the binding and sets the local value. `SetBinding` removes the local value. `ClearLocalValue` does not bring a removed binding back; call `SetBinding` again to restore it.
 
 ```csharp
 var btn = new Button().Content("Red Button");
@@ -452,6 +480,8 @@ When the theme changes:
 2. Same `Style` instance is reused (styles are static/shared)
 3. `ResolveValue(newTheme)` produces new colors from the new palette
 4. Transitions animate the color change smoothly
+
+A theme change reaches, once each, every element inside the overlays, open popups and adorners a window shows, along with the window's content.
 
 ### Style.ForType
 

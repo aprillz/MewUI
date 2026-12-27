@@ -185,7 +185,7 @@ var slider = new Style(typeof(Slider))
 };
 ```
 
-같은 스타일 사슬의 setter는 트리거가 비교하는 속성을 대상으로 할 수 없습니다. 이 경우 스타일을 처음 쓸 때 예외가 납니다. 포인터나 포커스처럼 속성이 아닌 상태에는 플래그를, 속성으로 표현되는 상태에는 조건을 씁니다.
+스타일의 setter는 트리거가 비교하는 속성도 정할 수 있고, 트리거는 그 값과 비교합니다. 트리거의 setter는 같은 스타일 사슬의 트리거가 비교하는 속성을 대상으로 할 수 없으며, 이 경우 스타일을 처음 쓸 때 예외가 납니다. 바인딩을 거쳐 트리거들이 서로의 조건을 계속 바꾸면 한 번의 갱신에서 정해진 횟수까지만 다시 계산하고, 요소는 그때의 모양으로 남습니다. 포인터나 포커스처럼 속성이 아닌 상태에는 플래그를, 속성으로 표현되는 상태에는 조건을 씁니다.
 
 #### 컨트롤이 정의한 상태
 
@@ -220,6 +220,10 @@ var style = new Style(typeof(Button))
     Triggers = [...],
 };
 ```
+
+Transition은 화면에 표시된 모양이 바뀔 때 실행됩니다. 요소가 창에 추가된 뒤 창이 update pass를 한 번 마칠 때까지 정해지는 값은 요소의 첫 모양이므로 애니메이션 없이 바로 표시됩니다. 목록의 행이 다른 항목을 표시하게 될 때도 새 항목의 값이 바로 표시되고, 같은 항목을 표시하는 동안 바뀐 값만 애니메이션합니다. 행이 같은 항목인지는 항목 자체로 비교하며, `ItemsView.Create`에 `keySelector`를 넘겼으면 키로 비교합니다.
+
+요소의 `Transitions` 속성에 지정한 Transition도 같은 규칙을 따릅니다. 요소가 나타날 때부터 애니메이션하려면 창의 `Loaded` 처리기처럼 첫 표시가 끝난 시점에 값을 바꿉니다.
 
 ### 2.5 BasedOn
 
@@ -290,6 +294,30 @@ var menuDropDown = new Style(typeof(ContextMenu))
 - 상속 속성(`Foreground`, `Font*`)이면 조상에서 상속된 값으로 복귀하고, 조상에 값이 없으면 타입 기본값(`OverrideDefaultValue` 포함)으로 복귀합니다.
 - 중첩 `BasedOn` 체인에서는 더 파생된 레벨의 Unset이 아래 base setter를 이기고, 더더욱 파생된 레벨은 그 속성을 다시 set할 수 있습니다.
 - `Unset`은 base setter와 trigger setter 모두에 사용할 수 있습니다. Trigger 안에서는 해당 trigger가 매칭되는 동안만 적용되며, 뒤의 활성 선언이 속성을 다시 설정할 수 있습니다.
+
+### 2.8 다른 속성을 따르는 Setter
+
+`Setter.Bind(property, source)`는 컨트롤의 속성 하나를 같은 컨트롤의 다른 속성 값으로 유지합니다. 세 번째 인자로 변환 함수를 넘기면 읽은 값에서 계산한 값을 씁니다.
+
+```csharp
+var outlineButton = new Style(typeof(Button))
+{
+    Setters =
+    [
+        Setter.Bind(Control.BorderBrushProperty, TextElement.ForegroundProperty, color => color.WithAlpha(128)),
+    ],
+};
+```
+
+위 스타일의 테두리색은 글자색이 로컬 값, 트리거, 상속, 테마 가운데 무엇으로 바뀌든 따라갑니다. 값을 읽는 곳은 항상 스타일이 지정된 컨트롤 자신입니다. 스타일은 컨트롤에 대한 참조를 갖지 않으므로 여러 컨트롤이 함께 쓸 수 있습니다.
+
+- 우선순위는 `Setter.Create`와 같습니다. 로컬 값, 바인딩, 같은 속성을 정하는 활성 트리거가 있으면 가려집니다. 트리거의 `Setters`에도 쓸 수 있습니다. 요소에 직접 지정하는 `ElementTrigger`에서도 쓸 수 있습니다.
+- 단방향입니다. 컨트롤의 값을 바꿔도 읽은 속성은 바뀌지 않습니다.
+- 읽는 속성이 애니메이션 중이면 매 프레임 함께 움직입니다. 설정하는 속성에 Transition이 따로 있으면 읽는 속성의 최종 값까지 그 Transition으로 한 번 애니메이션합니다.
+- 읽는 속성은 스타일의 대상 형식이 가진 속성이거나 상속되는 속성이어야 합니다.
+- 스타일의 Setter가 서로를 읽어 순환하면 스타일을 처음 쓸 때 `InvalidOperationException`이 발생합니다. 트리거의 Setter는 동시에 활성화될 수 있는 것으로 보고 검사합니다.
+
+컨트롤 템플릿의 파트가 컨트롤의 속성을 따르게 하려면 `Setter.BindTarget`을 씁니다. [이름으로 템플릿 파트 스타일 지정](ControlTemplate.ko.md#target-name)을 참고하세요.
 
 ---
 
@@ -424,7 +452,7 @@ Animation은 현재 유효한 소스 위에 값을 일시적으로 표시합니�
 
 속성에 `Local` 값이 있으면 element trigger와 스타일 후보는 유지되지만 가려집니다. `ClearLocalValue`로 Local 값을 지우면 다음 후보가 다시 드러납니다.
 
-바인딩은 규칙이 다릅니다. 한 속성에 바인딩과 Local 값은 함께 있을 수 없습니다. `SetValue`(CLR 속성 setter 포함)는 그 속성의 바인딩을 제거하고, `SetBinding`은 Local 값을 제거합니다. 따라서 `ClearLocalValue`로는 바인딩이 돌아오지 않으며, 바인딩을 되살리려면 `SetBinding`을 다시 호출합니다.
+바인딩은 규칙이 다릅니다. 한 속성에 바인딩과 Local 값은 함께 있을 수 없습니다. TwoWay로 바인딩한 속성에 대입하면(`SetValue`와 CLR 속성 setter) 값이 소스에 쓰이고 바인딩은 유지됩니다. 이 값은 Local이 아니라 `Binding`에 속하므로, 같은 속성을 정하는 element trigger가 있으면 가려집니다. OneWay로 바인딩한 속성에 대입하면 바인딩이 제거되고 Local 값이 됩니다. `SetBinding`은 Local 값을 제거합니다. `ClearLocalValue`로는 제거된 바인딩이 돌아오지 않으며, 바인딩을 되살리려면 `SetBinding`을 다시 호출합니다.
 
 ```csharp
 var btn = new Button().Content("빨간 버튼");
@@ -451,6 +479,8 @@ Setter.Create(Control.BackgroundProperty, (Theme t) => t.Palette.ButtonFace)
 2. 같은 `Style` 인스턴스 재사용 (스타일은 static/공유)
 3. `ResolveValue(newTheme)`이 새 팔레트에서 색상 생성
 4. Transition이 색상 변경을 부드럽게 애니메이션
+
+테마 변경은 창의 콘텐츠와 함께 창이 보여 주는 오버레이, 열린 팝업, 어도너의 모든 하위 요소에 한 번씩 전달됩니다.
 
 ### Style.ForType
 

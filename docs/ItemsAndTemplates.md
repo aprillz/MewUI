@@ -130,7 +130,7 @@ What cleanup (`Reset`) undoes, and what it does not:
 
 Cleanup runs in reverse order of registration. If one entry throws, the rest still run and the first exception is rethrown at the end.
 
-That last row matters most. Assigning a property **conditionally** leaves the previous item's value on a reused container.
+That last row matters most. Assigning a property **conditionally** leaves the previous item's value on a reused container. A value assigned inside `Bind` or `Unbind`, or inside `PrepareContainer` or `ClearContainer` below, is never written to the previous item: a two-way binding to that item still on the property is removed, and the value takes its place.
 
 ```csharp
 // Wrong: an item that fails the condition keeps the previous item's color

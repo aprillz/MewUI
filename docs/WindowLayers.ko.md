@@ -82,7 +82,7 @@ Overlay 자신의 책임입니다. 적중 검사가 활성화된 전체 Window O
 
 `Remove`는 Overlay를 분리하지만 dispose하지 않습니다. 제거 후 필요한 dispose는 호출자가
 담당합니다. Window 자체가 dispose될 때는 등록된 서비스와 레이어에 남아 있는 Overlay를
-Window가 dispose합니다.
+하위 요소까지 Window가 dispose하고, 그 요소들의 바인딩도 함께 끝납니다.
 
 ## AdornerLayer
 
@@ -110,7 +110,7 @@ Window layout 중 Adorner는 Window 좌표계에 있는 대상 요소의 bounds�
 대상 요소의 입력을 가로채지 않아야 한다면 `IsHitTestVisible = false`를 사용합니다.
 
 `Remove`는 Adorner를 분리하지만 dispose하지 않습니다. 계속 연결된 Adorner는 Window의 시각
-트리를 dispose할 때 함께 dispose됩니다.
+트리를 dispose할 때 하위 요소까지 함께 dispose됩니다.
 
 ## Popup
 
@@ -137,7 +137,8 @@ light-dismiss, 닫힘 알림을 관리합니다. 내부 `staysOpen` 정책이 �
 그립니다. 하지만 popup subtree는 계속 소유 `Window`에 뿌리를 둡니다.
 
 - theme, DPI, style, 상속 속성과 `FindVisualRoot()`는 계속 소유 Window를 사용합니다.
-- `ContextParentOverride`는 popup 소유 요소를 통해 상속 context를 해석합니다.
+- `ContextParentOverride`는 popup 소유 요소를 통해 상속 context를 해석합니다. popup이 열려 있는
+  동안 소유 요소의 상속 값이 바뀌면 popup 콘텐츠에도 바로 전달됩니다.
 - 렌더링과 pointer capture는 native popup 표면을 사용합니다.
 - 입력 bubbling은 popup root를 넘어 소유 컨트롤로 이어집니다.
 

@@ -35,8 +35,9 @@
 - `MewPropertyOptions` makes invalidation automatic: `AffectsLayout` calls `InvalidateMeasure()`, `AffectsRender` calls `InvalidateVisual()`, `AffectsVisualState` calls `InvalidateVisualState()`, `Inherits` takes the value from the parent chain when the element has none, `BindsTwoWayByDefault` makes `Bind` two-way.
 - `changed` receives `(owner, oldValue, newValue)`, `coerce` receives `(owner, proposedValue)` and returns the value to store, `validate` receives `(owner, proposedValue)` and throws to reject it. Call `CoerceValue(property)` when something the coercion depends on changes.
 - State that the control derives itself (pressed, selected, editing) is a **read-only** property: `RegisterReadOnly` returns a `MewPropertyKey<T>`, the key stays private, `Key.Property` is exposed publicly, and the control writes with `SetValue(key, value)`.
+- When user input changes a property, call `CommitTargetValue(property, value)`. A binding the application made stays in place, even a OneWay one, and a TwoWay one writes to the source. A change the user did not ask for, such as one caused by the available size, goes through `SetCurrentValue(property, value)`, which leaves the source alone.
 - A per-type default is set with `SomeProperty.OverrideDefaultValue<TOwner>(value)` in the static constructor. It is a default, so `ClearLocalValue(property)` returns to it and a style can still override it.
-- Value precedence is `Local > Animated > Trigger > Style > Inherited > Default`. A value assigned in the constructor is a local value and **blocks style setters and triggers** for that property. Put appearance defaults (colors, padding, minimum size) in the style, not in the constructor.
+- Value precedence is `Local > ElementTrigger > TemplateTrigger > Binding > Style > Inherited > Default`. A value assigned in the constructor is a local value and **blocks style setters and triggers** for that property. Put appearance defaults (colors, padding, minimum size) in the style, not in the constructor.
 
 ```csharp
 public static readonly MewProperty<string> FormatProperty =

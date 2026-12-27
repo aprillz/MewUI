@@ -44,7 +44,7 @@ Both `Window.InvalidateMeasure()` and `Window.InvalidateArrange()` additionally 
 
 `RequestUpdatePass()` posts a merged, single callback to the dispatcher at `DispatcherPriority.Layout` (repeated calls within the same tick coalesce into one `PerformLayout()` call, followed by a render request). `PerformLayout()` does, in order:
 
-1) `UpdateVisualStates()`: resolves queued visual-state changes (style triggers/animations) before layout reads state-dependent values (e.g. a trigger changing Padding).
+1) `UpdateVisualStates()`: resolves queued visual-state changes (style triggers/animations) before layout reads state-dependent values (e.g. a trigger changing Padding). Elements queued while it runs are resolved in the same call, and one that keeps coming back is dropped after a fixed number of rounds.
 2) Resolve the window's own style and apply its template (the `Window` itself bypasses `MeasureOverride`, so template application happens here).
 3) For `FitContent*` window-sizing modes, measure content against the max constraints first and resize the window to match.
 4) Skip check: if the client size, padding, and content reference are unchanged, and no element in the tree has `IsMeasureDirty`/`IsArrangeDirty` set (a full tree walk, since a container may clear its own dirty flag while a virtualized descendant stays dirty), and no popup/adorner/overlay layout is dirty, the pass returns without re-running Measure/Arrange.
@@ -145,7 +145,7 @@ The pattern used in practice (see `ScrollViewer.GetContentClipBounds`):
 
 - `Window.Dpi` (default 96) and `Window.DpiScale => Dpi / 96.0` are the source of truth.
 - Elements resolve their effective DPI by walking up to the owning `Window` (`GetDpiCached`/`FrameworkElement.GetDpi()`), caching the result per-context-version so repeated calls in a render loop are O(1); the cache only re-walks the chain after the element's parent chain has actually changed. When detached from any `Window`, it falls back to the OS system DPI.
-- When the OS reports a DPI change, `Window.RaiseDpiChanged` clears the cached DPI for the whole visual tree, then calls `NotifyDpiChanged` (which calls `OnDpiChanged` then `InvalidateMeasure()` + `InvalidateVisual()`) on every attached `FrameworkElement`, plus popups, adorners, and the overlay layer.
+- When the OS reports a DPI change, `Window.RaiseDpiChanged` clears the cached DPI for the whole visual tree, then calls `NotifyDpiChanged` (which calls `OnDpiChanged` then `InvalidateMeasure()` + `InvalidateVisual()`) on every attached `FrameworkElement`, including those inside open popups, adorners and overlays.
 
 ### Caching
 

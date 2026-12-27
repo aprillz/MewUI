@@ -307,8 +307,8 @@ ctx.Bind(part, targetProperty, sourceProperty, value => /* ... */);   // the par
 - The converting overload lets one owner property drive parts differently, for example an
   `IsEditing` flag that shows one part and fades another.
 - Released automatically when the template is torn down.
-- Reads the owner's effective value, including inherited and styled values, and writes at the binding level: the bound value overrides the part's own style, and a value set on the part directly wins.
-- `BindingMode.TwoWay` also writes part changes back to the owner with `SetCurrentValue`, which keeps a binding the application put on the owner. A popup's `IsOpen` bound to `IsDropDownOpen` is the typical case. The converting overload takes a `convertBack` for this.
+- Reads the owner's effective value, including inherited and styled values, and writes at the binding level: the bound value overrides the part's own style, and a value the template sets on the part directly wins. That value is gone once the user enters one in the part.
+- `BindingMode.TwoWay` also writes part changes back to the owner. What the user enters in the part, and what code assigns to it, counts as entered in the owner, so it reaches the view model when the application bound the owner two-way. A part value changed by a style or by `SetCurrentValue` only changes the current value of the owner. In every case the binding the application put on the owner stays. A popup's `IsOpen` bound to `IsDropDownOpen` is the typical case. The converting overload takes a `convertBack` for this.
 - Style triggers and transitions keep working: triggers write to the owner's properties, and
   the binding forwards every animation tick to the part, so color transitions stay smooth.
 
@@ -372,6 +372,12 @@ new Style(typeof(SplitButton))
         },
     ],
 };
+```
+
+`Setter.BindTarget(name, property, source)` keeps a property of the part at the value of a property of the owning control. Unlike `ctx.Bind` it is declared in a style rather than in the template, so it can be added without changing the template, and a state can make the part read another property. `source` is a property of the owning control, not of the part. How the value follows it is described in [Setters that follow another property](Styling.md#28-setters-that-follow-another-property).
+
+```csharp
+Setter.BindTarget(SplitButton.NAME_SEPARATOR, Control.BackgroundProperty, TextElement.ForegroundProperty, color => color.WithAlpha(128))
 ```
 
 - The value sits at the template trigger level: above the part's own style and template bindings, below the part's element triggers and values set on the part directly.

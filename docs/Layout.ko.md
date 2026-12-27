@@ -44,7 +44,7 @@ MewUI는 히트 테스트와 Measure/Arrange 결과를 프레임 간 재사용�
 
 `RequestUpdatePass()`는 디스패처에 `DispatcherPriority.Layout`으로 병합된 콜백 하나를 게시합니다(같은 틱 안의 반복 호출은 `PerformLayout()` 한 번과 뒤이은 렌더 요청으로 합쳐집니다). `PerformLayout()`은 순서대로 다음을 수행합니다.
 
-1) `UpdateVisualStates()`: 레이아웃이 상태 의존 값을 읽기 전에 큐에 쌓인 visual state 변경(스타일 트리거/애니메이션)을 먼저 반영합니다(예: 트리거가 Padding을 바꾸는 경우).
+1) `UpdateVisualStates()`: 레이아웃이 상태 의존 값을 읽기 전에 큐에 쌓인 visual state 변경(스타일 트리거/애니메이션)을 먼저 반영합니다(예: 트리거가 Padding을 바꾸는 경우). 반영하는 동안 새로 큐에 들어온 요소도 같은 호출에서 처리하며, 같은 요소가 계속 다시 들어오면 정해진 횟수에서 멈춥니다.
 2) 윈도우 자신의 스타일을 해석하고 템플릿을 적용합니다(`Window` 자신은 `MeasureOverride`를 우회하므로 템플릿 적용이 여기서 일어남).
 3) `FitContent*` 계열 윈도우 크기 모드는 먼저 최대 제약으로 콘텐츠를 측정한 뒤 그 결과에 맞춰 윈도우 크기를 조정합니다.
 4) 스킵 검사: 클라이언트 크기/패딩/콘텐츠 참조가 이전과 같고, 트리 안의 어떤 요소도 `IsMeasureDirty`/`IsArrangeDirty`가 아니며(컨테이너가 자신의 dirty 플래그를 지웠어도 가상화된 자손이 여전히 dirty일 수 있으므로 전체 트리 순회로 확인), 팝업/adorner/오버레이 레이아웃도 dirty가 아니면 Measure/Arrange를 다시 돌리지 않고 반환합니다.
@@ -145,7 +145,7 @@ Render는 Bounds와 현재 visual 상태로 실제 픽셀을 그립니다.
 
 - `Window.Dpi`(기본값 96)와 `Window.DpiScale => Dpi / 96.0`이 최종 기준입니다.
 - 요소는 소유 `Window`까지 부모 체인을 타고 올라가 실효 DPI를 구합니다(`GetDpiCached`/`FrameworkElement.GetDpi()`). 결과는 context-version 단위로 캐시되어 렌더 루프에서 반복 호출해도 O(1)입니다. 부모 체인이 실제로 바뀐 뒤에만 다시 체인을 탐색합니다. 어떤 `Window`에도 붙어있지 않으면 OS 시스템 DPI로 대체합니다.
-- OS가 DPI 변경을 통지하면 `Window.RaiseDpiChanged`가 visual 트리 전체의 DPI 캐시를 지운 뒤, 붙어있는 모든 `FrameworkElement`(그리고 팝업, adorner, 오버레이 레이어)에 대해 `NotifyDpiChanged`(내부에서 `OnDpiChanged` 호출 후 `InvalidateMeasure()` + `InvalidateVisual()`)를 호출합니다.
+- OS가 DPI 변경을 통지하면 `Window.RaiseDpiChanged`가 visual 트리 전체의 DPI 캐시를 지운 뒤, 붙어있는 모든 `FrameworkElement`(열린 팝업, adorner, 오버레이의 하위 요소 포함)에 대해 `NotifyDpiChanged`(내부에서 `OnDpiChanged` 호출 후 `InvalidateMeasure()` + `InvalidateVisual()`)를 호출합니다.
 
 ### 캐시
 

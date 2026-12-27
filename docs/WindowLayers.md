@@ -83,7 +83,8 @@ model.
 
 `Remove` detaches an overlay but does not dispose it. After removal, the caller remains responsible
 for any required disposal. When the window itself is disposed, registered services and overlays
-still in the layer are disposed by the window.
+still in the layer are disposed by the window, together with everything inside them, and the bindings
+of those elements end.
 
 ## AdornerLayer
 
@@ -111,8 +112,8 @@ The layer renders adorners in insertion order and hit-tests them in reverse inse
 `IsHitTestVisible = false` when an adorner is visual-only and should not intercept the adorned
 element's input.
 
-`Remove` detaches the adorner without disposing it. Adorners that remain attached are disposed when
-the window's visual tree is disposed.
+`Remove` detaches the adorner without disposing it. Adorners that remain attached are disposed, with
+everything inside them, when the window's visual tree is disposed.
 
 ## Popups
 
@@ -139,7 +140,8 @@ The normal runtime host wraps popup content in `PopupChrome` and draws it in a n
 `PopupWindow`. The popup subtree nevertheless remains rooted in the owner `Window`:
 
 - theme, DPI, styles, inherited properties, and `FindVisualRoot()` continue to use the owner window;
-- `ContextParentOverride` resolves inherited context through the popup-owning element;
+- `ContextParentOverride` resolves inherited context through the popup-owning element, and a change of
+  an inherited value there reaches the open popup right away;
 - rendering and pointer capture use the native popup surface;
 - input bubbling crosses the popup root back to the owning control.
 

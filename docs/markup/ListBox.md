@@ -21,6 +21,7 @@ Receiver: `NavigationView`.
 | `PaneDisplayMode(PaneDisplayMode value)` | `PaneDisplayMode` | Sets the requested pane placement; Auto resolves from the width. |
 | `PaneWidth(double value)` | `PaneWidth` | Sets the expanded pane width. |
 | `SelectedIndex(int value)` | `SelectedIndex` | Sets the selected item index (-1 = none). |
+| `SelectedItem(object value)` | `SelectedItem` | Sets the selected item of the main or the footer list, or null when nothing is selected. |
 | `WithContentSelector(Func<object, Element> value)` | `ContentSelector` | Sets the selector mapping the selected item to its content element, which is cached per item. |
 | `WithFooterContentSelector(Func<object, Element> value)` | `FooterContentSelector` | Sets the selector mapping a selected footer item to its content element. |
 

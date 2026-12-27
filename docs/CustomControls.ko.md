@@ -35,8 +35,9 @@
 - `MewPropertyOptions`가 무효화를 자동으로 처리합니다. `AffectsLayout`은 `InvalidateMeasure()`를, `AffectsRender`는 `InvalidateVisual()`을, `AffectsVisualState`는 `InvalidateVisualState()`를 호출합니다. `Inherits`는 요소에 값이 없을 때 부모 체인에서 값을 가져오고, `BindsTwoWayByDefault`는 `Bind`의 기본 모드를 양방향으로 만듭니다.
 - `changed`는 `(owner, oldValue, newValue)`를 받고, `coerce`는 `(owner, proposedValue)`를 받아 저장할 값을 반환하며, `validate`는 `(owner, proposedValue)`를 받아 거부할 때 예외를 던집니다. 강제 조건이 의존하는 값이 바뀌면 `CoerceValue(property)`를 호출합니다.
 - 컨트롤이 스스로 도출하는 상태(눌림, 선택, 편집 중)는 **읽기 전용** 속성으로 만듭니다. `RegisterReadOnly`가 `MewPropertyKey<T>`를 반환하면 키는 private으로 보관하고 `Key.Property`만 공개하며, 컨트롤은 `SetValue(key, value)`로 값을 씁니다.
+- 사용자 입력으로 속성을 바꿀 때는 `CommitTargetValue(property, value)`를 호출합니다. 앱이 건 바인딩이 OneWay여도 유지되고, TwoWay이면 소스에 씁니다. 크기 변화처럼 사용자가 시키지 않은 변경은 `SetCurrentValue(property, value)`로 써서 소스를 그대로 둡니다.
 - 타입별 기본값은 static 생성자에서 `SomeProperty.OverrideDefaultValue<TOwner>(value)`로 지정합니다. 기본값이므로 `ClearLocalValue(property)`를 호출하면 이 값으로 돌아가고, 스타일이 이 값을 덮어쓸 수 있습니다.
-- 값 우선순위는 `Local > Animated > Trigger > Style > Inherited > Default`입니다. 생성자에서 대입한 값은 로컬 값이므로 해당 속성의 **스타일 setter와 트리거를 막습니다.** 모양에 관한 기본값(색, 패딩, 최소 크기)은 생성자가 아니라 스타일에 둡니다.
+- 값 우선순위는 `Local > ElementTrigger > TemplateTrigger > Binding > Style > Inherited > Default`입니다. 생성자에서 대입한 값은 로컬 값이므로 해당 속성의 **스타일 setter와 트리거를 막습니다.** 모양에 관한 기본값(색, 패딩, 최소 크기)은 생성자가 아니라 스타일에 둡니다.
 
 ```csharp
 public static readonly MewProperty<string> FormatProperty =
