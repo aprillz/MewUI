@@ -197,7 +197,7 @@ internal sealed class SelectingItemAutomationPeer : ItemContainerAutomationPeer,
         }
         else
         {
-            list.CommitFromAutomation(SelectingItemsControl.SelectedIndexProperty, OwnerContainer.Index);
+            list.CommitSelectedIndex(OwnerContainer.Index);
         }
     }
 
@@ -231,7 +231,7 @@ internal sealed class SelectingItemAutomationPeer : ItemContainerAutomationPeer,
         }
         else if (list.SelectedIndex == OwnerContainer.Index)
         {
-            list.CommitFromAutomation(SelectingItemsControl.SelectedIndexProperty, -1);
+            list.CommitSelectedIndex(-1);
         }
     }
 

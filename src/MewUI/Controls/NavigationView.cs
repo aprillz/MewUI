@@ -59,6 +59,11 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
     private bool _footerActive;          // true when the selected item lives in the footer region
     private bool _suppressSelectionSync; // guards the two lists clearing each other
 
+    // While SelectedItem and the lists are made to agree, and whether the binding sources are told of what follows.
+    private bool _syncingItem;
+    private bool _selectionCommits;
+    private bool _committingIndex;
+
     private PaneDisplayMode _effectiveMode = PaneDisplayMode.Inline;
     private bool _effectiveModeChangedPending;
     // The inline pane's open state, parked while the placement is Overlay so it survives the round trip.
@@ -101,6 +106,26 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         MewProperty<bool>.Register<NavigationView>(nameof(IsPaneToggleButtonVisible), true,
             MewPropertyOptions.AffectsLayout, static (self, _, _) => self.SyncToggleVisibility());
 
+    /// <summary>The index of the selected item in the main list, or -1; an index in the empty list waits for its item.</summary>
+    public static readonly MewProperty<int> SelectedIndexProperty =
+        MewProperty<int>.Register<NavigationView>(nameof(SelectedIndex), -1,
+            MewPropertyOptions.BindsTwoWayByDefault,
+            static (self, _, newValue) => self.OnSelectedIndexChanged(newValue),
+            static (self, value) => self.CoerceSelectedIndex(value));
+
+    /// <summary>The selected item of the main or the footer list, or null; an item neither list has yet waits for it.</summary>
+    public static readonly MewProperty<object?> SelectedItemProperty =
+        MewProperty<object?>.Register<NavigationView>(nameof(SelectedItem), null,
+            MewPropertyOptions.BindsTwoWayByDefault,
+            static (self, _, newValue) => self.OnSelectedItemChanged(newValue),
+            static (self, value) => self.CoerceSelectedItem(value)!);
+
+    private static readonly MewPropertyKey<PaneDisplayMode> EffectivePaneDisplayModePropertyKey =
+        MewProperty<PaneDisplayMode>.RegisterReadOnly<NavigationView>(nameof(EffectivePaneDisplayMode), PaneDisplayMode.Inline);
+
+    /// <summary>The placement in effect; it changes together with <see cref="EffectivePaneDisplayModeChanged"/>.</summary>
+    public static readonly MewProperty<PaneDisplayMode> EffectivePaneDisplayModeProperty = EffectivePaneDisplayModePropertyKey.Property;
+
     private static readonly MewPropertyKey<double> PaneHostWidthPropertyKey =
         MewProperty<double>.RegisterReadOnly<NavigationView>(nameof(PaneHostWidth), 0.0);
 
@@ -129,11 +154,18 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
 
     public NavigationView()
     {
-        _pane = new NavigationList { StyleName = _paneListStyleName, ItemContainerStyleName = ItemStyleName };
+        _pane = new NavigationList { StyleName = _paneListStyleName, ItemContainerStyleName = ItemStyleName, View = this };
         _pane.SelectionChanged += OnMainSelectionChanged;
 
         _footerPane = new NavigationList { StyleName = _paneListStyleName, ItemContainerStyleName = ItemStyleName };
         _footerPane.SelectionChanged += OnFooterSelectionChanged;
+
+        _pane.ObserveProperty(SelectingItemsControl.SelectedIndexProperty, OnPaneSelectedIndexChanged);
+        foreach (var list in new[] { _pane, _footerPane })
+        {
+            list.ObserveProperty(SelectingItemsControl.SelectedItemProperty, _ => FollowSelectedItem(list));
+            list.ItemsUpdated += OnListItemsUpdated;
+        }
 
         // The hamburger is a standalone element pinned to the top-left in every mode, so the pane can slide
         // (Minimal overlay) or resize (Expanded/Compact) underneath it without the toggle ever moving.
@@ -264,7 +296,7 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
     /// Gets the placement in effect, with <see cref="PaneDisplayMode.Auto"/> already resolved: never
     /// returns Auto. Raises <see cref="EffectivePaneDisplayModeChanged"/> when it changes.
     /// </summary>
-    public PaneDisplayMode EffectivePaneDisplayMode => _effectiveMode;
+    public PaneDisplayMode EffectivePaneDisplayMode => GetValue(EffectivePaneDisplayModeProperty);
 
     /// <summary>Gets or sets whether the pane is expanded (an icon rail when inline, hidden when overlaid).</summary>
     public bool IsPaneOpen
@@ -301,12 +333,19 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
     /// <summary>Gets or sets the selected item index (-1 = none).</summary>
     public int SelectedIndex
     {
-        get => _pane.SelectedIndex;
-        set => _pane.SelectedIndex = value;
+        get => GetValue(SelectedIndexProperty);
+        set => SetValue(SelectedIndexProperty, value);
     }
 
-    /// <summary>Gets the selected item object (from either the main or footer region), or <see langword="null"/>.</summary>
-    public object? SelectedItem => _footerActive ? _footerPane.SelectedItem : _pane.SelectedItem;
+    /// <summary>Gets or sets the selected item of the main or the footer list, or null when nothing is selected.</summary>
+    public object? SelectedItem
+    {
+        get => GetValue(SelectedItemProperty);
+        set => SetValue(SelectedItemProperty, value);
+    }
+
+    /// <summary>The item the lists have selected.</summary>
+    private object? ListItem => _footerActive ? _footerPane.SelectedItem : _pane.SelectedItem;
 
     /// <summary>Gets whether the pane currently shows item text.</summary>
     public bool PaneShowsText => IsPaneOpen;
@@ -377,6 +416,304 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         InvalidateVisual();
     }
 
+    private int CoerceSelectedIndex(int index)
+    {
+        var items = _pane.ItemsSource;
+        if (index < 0 || items.Count == 0)
+        {
+            return Math.Max(index, -1);
+        }
+
+        index = ItemsView.ClampIndex(index, items.Count);
+        return _pane.IsSelectable(index) || items.SelectedIndex == index ? index : _pane.SelectedIndex;
+    }
+
+    private object? CoerceSelectedItem(object? item)
+    {
+        if (item == null || (_pane.ItemsSource.Count == 0 && _footerPane.ItemsSource.Count == 0))
+        {
+            return item;
+        }
+
+        var list = FindList(item, out int index);
+        if (list == null)
+        {
+            return null;
+        }
+
+        return list.IsSelectable(index) || list.ItemsSource.SelectedIndex == index ? item : ListItem;
+    }
+
+    private NavigationList? FindList(object item, out int index)
+    {
+        index = _pane.IndexOfItem(item);
+        if (index >= 0)
+        {
+            return _pane;
+        }
+
+        index = _footerPane.IndexOfItem(item);
+        return index >= 0 ? _footerPane : null;
+    }
+
+    /// <summary>Whether a binding supplies the selection.</summary>
+    internal bool IsSelectionBound => HasPropertyBinding(SelectedIndexProperty.Id) || HasPropertyBinding(SelectedItemProperty.Id);
+
+    /// <summary>Selects what the bindings supply, in a view whose main list was given another selection.</summary>
+    internal void ShowBoundSelection()
+    {
+        if (IsSelectionBound)
+        {
+            UpdateTargetFromSource(SelectedIndexProperty);
+            CoerceValue(SelectedIndexProperty);
+            UpdateTargetFromSource(SelectedItemProperty);
+            GiveIndexToPane(commits: false);
+        }
+    }
+
+    /// <summary>
+    /// Takes an index and selects it in the main list, once a source bound here has had its say.
+    /// </summary>
+    internal void CommitIndex(int index)
+    {
+        bool wasCommitting = _committingIndex;
+        _committingIndex = true;
+        try
+        {
+            CommitTargetValue(SelectedIndexProperty, index);
+            if (SelectedIndex != index)
+            {
+                // An index given while the list was shorter is the same value, but no longer past the end.
+                CoerceValue(SelectedIndexProperty);
+            }
+        }
+        finally
+        {
+            _committingIndex = wasCommitting;
+        }
+
+        // Not during the write: a binding keeps the exceptions it meets, and one of a page or a handler is the caller's.
+        GiveIndexToPane(commits: true);
+    }
+
+    private void GiveIndexToPane(bool commits)
+    {
+        if (_pane.SelectedIndex != SelectedIndex)
+        {
+            _pane.TakeViewIndex(SelectedIndex, commits);
+        }
+    }
+
+    private void OnSelectedIndexChanged(int index)
+    {
+        if (!_committingIndex)
+        {
+            GiveIndexToPane(IsWritten(SelectedIndexProperty) || IsSupplied(SelectedIndexProperty));
+        }
+
+        // The application can have made another selection before this one got here.
+        if (index >= 0 && SelectedIndex == index && _pane.ItemsSource.Count == 0 && !_syncingItem && !Equals(SelectedItem, ListItem))
+        {
+            // Of an item and an index that both wait for their list, the one asked for last stands.
+            SetSelectedItem(ListItem, commits: false);
+        }
+    }
+
+    private void OnSelectedItemChanged(object? item)
+    {
+        if (!_syncingItem && Equals(SelectedItem, item))
+        {
+            SelectItem(item, IsWritten(SelectedItemProperty) || IsSupplied(SelectedItemProperty));
+        }
+    }
+
+    /// <summary>Selects the item in the list that has it. With <paramref name="commits"/> the source of the index is told.</summary>
+    private void SelectItem(object? item, bool commits)
+    {
+        int index = -1;
+        var list = item == null ? null : FindList(item, out index);
+        bool waits = item != null && list == null;
+        _syncingItem = true;
+        // An item that waits for its list selects nothing yet, which the source of the index is not told.
+        _selectionCommits = commits && !waits;
+        try
+        {
+            if (list == _footerPane)
+            {
+                _footerPane.SelectedIndex = index;
+            }
+            else
+            {
+                SetSelectedIndex(index, _selectionCommits);
+                if (list == null)
+                {
+                    _footerPane.SelectedIndex = -1;
+                }
+            }
+        }
+        finally
+        {
+            _syncingItem = false;
+        }
+
+        if (!waits)
+        {
+            // The source of the index can settle on another item.
+            ShowListItem(commits);
+        }
+    }
+
+    /// <summary>
+    /// Brings the item up to date with the lists. A source that insists on another item than the source of the index
+    /// is not followed.
+    /// </summary>
+    private void ShowListItem(bool commits)
+    {
+        if (commits && !Equals(SelectedItem, ListItem))
+        {
+            SetSelectedItem(ListItem, commits: true);
+        }
+
+        if (!Equals(SelectedItem, ListItem))
+        {
+            SetSelectedItem(ListItem, commits: false);
+        }
+    }
+
+    /// <summary>
+    /// Tells the source of the item of the one a list has selected. When it keeps another, that one is selected in
+    /// its place and this returns false.
+    /// </summary>
+    private bool OfferItem(object? item, bool commits)
+    {
+        object? shown = SelectedItem;
+        SetSelectedItem(item, commits);
+        if (!commits || Equals(SelectedItem, item))
+        {
+            return true;
+        }
+
+        object? answer = SelectedItem;
+        int index = -1;
+        bool inFooter = answer != null && FindList(answer, out index) == _footerPane;
+        bool wasSyncing = _syncingItem;
+        bool wasSuppressed = _suppressSelectionSync;
+        _syncingItem = true;
+        _suppressSelectionSync = true;
+        try
+        {
+            SetSelectedIndex(inFooter ? -1 : index, commits: true);
+
+            // The lists are in the middle of the selection that was refused, where they do not follow the properties.
+            _footerActive = inFooter && SelectedIndex < 0;
+            _pane.ItemsSource.SelectedIndex = SelectedIndex;
+            _footerPane.ItemsSource.SelectedIndex = _footerActive ? index : -1;
+        }
+        finally
+        {
+            _syncingItem = wasSyncing;
+            _suppressSelectionSync = wasSuppressed;
+        }
+
+        ShowListItem(commits: false);
+        if (!Equals(shown, ListItem))
+        {
+            ReportSelection();
+        }
+
+        return false;
+    }
+
+    private void SetSelectedIndex(int index, bool commits)
+    {
+        if (SelectedIndex == index)
+        {
+            return;
+        }
+
+        if (commits)
+        {
+            CommitIndex(index);
+        }
+        else
+        {
+            SetCurrentValue(SelectedIndexProperty, index);
+        }
+    }
+
+    private void SetSelectedItem(object? item, bool commits)
+    {
+        bool wasSyncing = _syncingItem;
+        _syncingItem = true;
+        try
+        {
+            if (commits)
+            {
+                CommitTargetValue(SelectedItemProperty, item);
+            }
+            else
+            {
+                SetCurrentValue(SelectedItemProperty, item);
+            }
+        }
+        finally
+        {
+            _syncingItem = wasSyncing;
+        }
+    }
+
+    /// <summary>Whether the sources are told of the selection a list is making.</summary>
+    private bool TellsSources(NavigationList list) => _syncingItem ? _selectionCommits : !list.IsTakingCurrentValue;
+
+    private void OnPaneSelectedIndexChanged(int index)
+    {
+        // A view given another item shows what the binding supplies, not what the new items select.
+        if (SelectedIndex != index && !(ProtectsSources() && HasPropertyBinding(SelectedIndexProperty.Id)))
+        {
+            bool commits = _pane.IsWritten(SelectingItemsControl.SelectedIndexProperty) ||
+                _pane.IsSupplied(SelectingItemsControl.SelectedIndexProperty);
+            SetSelectedIndex(index, commits);
+
+            // The source bound here can keep another index.
+            GiveIndexToPane(commits);
+        }
+    }
+
+    private void FollowSelectedItem(NavigationList list)
+    {
+        if (!_syncingItem && !_suppressSelectionSync)
+        {
+            FollowItem(list, ListItem);
+        }
+    }
+
+    /// <summary>Returns false when the source of the item kept another one, which is selected and reported instead.</summary>
+    private bool FollowItem(NavigationList list, object? item)
+        => Equals(SelectedItem, item) || OfferItem(item, TellsSources(list));
+
+    private void OnListItemsUpdated()
+    {
+        if (_syncingItem)
+        {
+            return;
+        }
+
+        _syncingItem = true;
+        try
+        {
+            CoerceValue(SelectedItemProperty);
+        }
+        finally
+        {
+            _syncingItem = false;
+        }
+
+        if (!Equals(SelectedItem, ListItem))
+        {
+            SelectItem(SelectedItem, commits: true);
+        }
+    }
+
     private void OnMainSelectionChanged(object? item)
     {
         if (!_suppressSelectionSync)
@@ -395,16 +732,29 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
 
     private void HandleSelection(bool fromFooter, object? item)
     {
+        var list = fromFooter ? _footerPane : _pane;
+        if (!_syncingItem && !FollowItem(list, item ?? ListItem))
+        {
+            return;
+        }
+
         // A pick in one region clears the other, so the whole pane has a single selection.
         if (item != null)
         {
+            object? shown = _pane.SelectedItem;
             _footerActive = fromFooter;
             _suppressSelectionSync = true;
             try
             {
                 if (fromFooter)
                 {
-                    _pane.SelectedIndex = -1;
+                    SetSelectedIndex(-1, TellsSources(list));
+                    if (SelectedIndex >= 0)
+                    {
+                        // The source of the index keeps an item of the main list.
+                        _footerActive = false;
+                        _footerPane.ItemsSource.SelectedIndex = -1;
+                    }
                 }
                 else
                 {
@@ -415,14 +765,40 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
             {
                 _suppressSelectionSync = false;
             }
+
+            if (_footerActive != fromFooter)
+            {
+                if (!_syncingItem)
+                {
+                    ShowListItem(commits: true);
+                }
+
+                if (Equals(shown, ListItem))
+                {
+                    return;
+                }
+            }
         }
 
+        ReportSelection();
+    }
+
+    private void ReportSelection()
+    {
         if (_effectiveMode == PaneDisplayMode.Overlay && IsPaneOpen)
         {
             CommitTargetValue(IsPaneOpenProperty, false);   // dismiss the overlay after a pick
         }
         UpdateContent();
-        SelectionChanged?.Invoke(item);
+
+        // The selection is settled: one the application makes while it is told of it starts anew.
+        var outer = (_syncingItem, _selectionCommits, _suppressSelectionSync);
+        (_syncingItem, _selectionCommits, _suppressSelectionSync) = (false, false, false);
+        try
+        {
+            SelectionChanged?.Invoke(ListItem);
+        }
+        finally { (_syncingItem, _selectionCommits, _suppressSelectionSync) = outer; }
     }
 
     private void UpdateContent()
@@ -433,7 +809,7 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
             return;
         }
 
-        var item = _footerActive ? _footerPane.SelectedItem : _pane.SelectedItem;
+        var item = ListItem;
         Element? content;
         if (item != null)
         {
@@ -789,6 +1165,7 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         if (_effectiveModeChangedPending)
         {
             _effectiveModeChangedPending = false;
+            SetValue(EffectivePaneDisplayModePropertyKey, _effectiveMode);
             EffectivePaneDisplayModeChanged?.Invoke();
         }
     }

@@ -23,6 +23,45 @@ public partial class NavigationList : SelectingItemsControl
         ScrollHost.AutoHideScrollBars = true;
     }
 
+    /// <summary>The navigation view this is the main list of. The selected index is that of the view.</summary>
+    internal NavigationView? View { get; init; }
+
+    /// <inheritdoc/>
+    internal override void CommitSelectedIndex(int index)
+    {
+        if (View == null || ProtectsSources())
+        {
+            base.CommitSelectedIndex(index);
+        }
+        else
+        {
+            View.CommitIndex(index);
+        }
+    }
+
+    /// <summary>Selects the index the view has. With <paramref name="commits"/> a source bound to this list is told.</summary>
+    internal void TakeViewIndex(int index, bool commits)
+    {
+        if (commits)
+        {
+            CommitTargetValue(SelectedIndexProperty, index);
+        }
+        else
+        {
+            SetCurrentValue(SelectedIndexProperty, index);
+        }
+    }
+
+    /// <inheritdoc/>
+    private protected override bool IsSelectionBound() => base.IsSelectionBound() || View?.IsSelectionBound == true;
+
+    /// <inheritdoc/>
+    private protected override void ShowBoundSelection()
+    {
+        base.ShowBoundSelection();
+        View?.ShowBoundSelection();
+    }
+
     /// <summary>
     /// Gets or sets the per-item kind selector; null makes every row a selectable
     /// <see cref="NavigationItemKind.Item"/>.
@@ -35,7 +74,7 @@ public partial class NavigationList : SelectingItemsControl
             _kindSelector = value;
             if (SelectedIndex >= 0 && KindAt(SelectedIndex) != NavigationItemKind.Item)
             {
-                CommitTargetValue(SelectedIndexProperty, -1);
+                CommitSelectedIndex(-1);
             }
             InvalidateItemBindings();
             InvalidateVisual();
@@ -47,6 +86,23 @@ public partial class NavigationList : SelectingItemsControl
     /// sets <see cref="ItemInvokedEventArgs.Handled"/> keeps the selection as it is.
     /// </summary>
     public event Action<ItemInvokedEventArgs>? ItemInvoked;
+
+    /// <summary>Occurs after the items changed or were replaced and the selection followed.</summary>
+    internal event Action? ItemsUpdated;
+
+    /// <inheritdoc/>
+    private protected override void OnItemsSourceChanged(IItemsView previous, IItemsView current)
+    {
+        base.OnItemsSourceChanged(previous, current);
+        ItemsUpdated?.Invoke();
+    }
+
+    /// <inheritdoc/>
+    private protected override void OnItemsChanged(ItemsChange change)
+    {
+        base.OnItemsChanged(change);
+        ItemsUpdated?.Invoke();
+    }
 
     /// <summary>Fully clears the container pool and rebuilds all rows (e.g. after a template-affecting change).</summary>
     public void RefreshItems()
@@ -159,7 +215,7 @@ public partial class NavigationList : SelectingItemsControl
         ItemInvoked?.Invoke(args);
         if (!args.Handled)
         {
-            CommitTargetValue(SelectedIndexProperty, index);
+            CommitSelectedIndex(index);
         }
 
         InvalidateVisual();
