@@ -344,6 +344,7 @@ internal static class MewUiMetadataUpdateHandler
         // Drop instantiated default styles so edited style factories re-run on the next lookup.
         // Runs before UpdateApplication, so the subsequent rebuild resolves fresh styles.
         DefaultStyles.ClearInstantiatedStyles();
+        FrameworkNamedStyles.ClearInstantiatedStyles();
     }
 
     internal static void UpdateApplication(Type[]? updatedTypes)
