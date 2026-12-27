@@ -35,9 +35,10 @@ public sealed class ControlTemplateContext
     /// <param name="sourceProperty">The owner property to follow, read as its effective value.</param>
     /// <param name="mode">Whether a change of the part is written back to the owner.</param>
     /// <remarks>
-    /// The bound value overrides the part's style and gives way to a value set on the part directly. A
-    /// two-way binding writes back with <see cref="MewObject.SetCurrentValue{T}"/>, which keeps a binding
-    /// the application put on the owner.
+    /// The bound value overrides the part's style and gives way to a value set on the part directly. In a
+    /// two-way binding, what the user enters in the part counts as entered in the owner, so a two-way binding
+    /// the application put on the owner carries it on to its source. Any other change of the part is written
+    /// with <see cref="MewObject.SetCurrentValue{T}"/>. Both keep the application's binding.
     /// </remarks>
     /// <exception cref="InvalidOperationException"><paramref name="targetProperty"/> is read-only.</exception>
     public void Bind<T>(
