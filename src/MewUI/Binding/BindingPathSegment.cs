@@ -264,5 +264,5 @@ internal sealed class MewPropertyBindingPathSegment<TOwner, TValue> : IBindingPa
         => ((TOwner)endpoint).PropertyStore.ValidateValueCandidate(_property, value);
 
     public void Write(object endpoint, object? value)
-        => ((TOwner)endpoint).PropertyStore.SetLocalPrevalidated(_property, value);
+        => ((TOwner)endpoint).CommitFromBinding(_property, (TValue)value!);
 }

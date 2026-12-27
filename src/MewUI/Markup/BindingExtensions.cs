@@ -50,6 +50,28 @@ public static partial class BindingExtensions
     }
 
     /// <summary>
+    /// Binds a <see cref="MewProperty{T}"/> to another <see cref="MewObject"/>'s <see cref="MewProperty{T}"/>
+    /// in the given mode and returns the element for chaining.
+    /// </summary>
+    /// <typeparam name="TElement">Target object type.</typeparam>
+    /// <typeparam name="T">Property value type.</typeparam>
+    /// <param name="element">Target object.</param>
+    /// <param name="property">Target property.</param>
+    /// <param name="source">Source object.</param>
+    /// <param name="sourceProperty">Source property.</param>
+    /// <param name="mode">Binding mode; null for the default mode of the target property.</param>
+    /// <returns>The target object for chaining.</returns>
+    public static TElement Bind<TElement, T>(this TElement element,
+        MewProperty<T> property, MewObject source, MewProperty<T> sourceProperty,
+        BindingMode? mode)
+        where TElement : MewObject
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        element.SetBinding(property, source, sourceProperty, mode);
+        return element;
+    }
+
+    /// <summary>
     /// Binds a <see cref="MewProperty{TProp}"/> to a converted <see cref="ObservableValue{TSource}"/> and
     /// returns the element for chaining.
     /// </summary>
