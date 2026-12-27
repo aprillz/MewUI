@@ -20,7 +20,6 @@ using (var rs = typeof(Program).Assembly.GetManifestResourceStream("Aprillz.MewU
 
 Window window = null!;
 TextBlock backendText = null!;
-TextBlock themeText = null!;
 GalleryView gallery = null!;
 
 ObservableValue<ThemeVariant> themeMode = new(ThemeVariant.System);
@@ -93,7 +92,7 @@ Application
             {
                 window.Icon = icon;
                 Application.Current.ThemeModeChanged += () => themeMode.Value = Application.Current.ThemeMode;
-                gallery.SettingsContent = SettingsControls();   // creates themeText; must precede UpdateTopBar
+                gallery.SettingsContent = SettingsControls();
                 UpdateTopBar();
                 timer.Start();
                 Debug.WriteLine($"Loaded: {stopwatch.Elapsed.TotalSeconds:0.00}s");
@@ -214,7 +213,7 @@ FrameworkElement SettingsControls() => new StackPanel()
             new TextBlock().WithTheme((t, c) => c.Foreground(t.Palette.Accent)).Text("Theme").Bold(),
             new StackPanel().Horizontal().Spacing(12).CenterVertical().Children(
                 ThemeModePicker(),
-                new TextBlock().Ref(out themeText).CenterVertical())),
+                new TextBlock().WithTheme((theme, text) => text.Text($"Theme: {theme.Name}")).CenterVertical())),
 
         new StackPanel().Vertical().Spacing(8).Children(
             new TextBlock().WithTheme((t, c) => c.Foreground(t.Palette.Accent)).Text("Accent").Bold(),
@@ -305,7 +304,6 @@ Button AccentSwatch(Accent accent) => new Button()
 void UpdateTopBar()
 {
     backendText.Text($"Backend: {Application.Current.GraphicsFactory.Backend}");
-    themeText.WithTheme((t, c) => c.Text($"Theme: {t.Name}"));
 }
 
 void EnsureMaxFpsLoop()
