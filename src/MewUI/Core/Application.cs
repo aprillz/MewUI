@@ -69,6 +69,7 @@ public sealed class Application
         }
     }
     private readonly ThemeManager _themeManager;
+    private Queue<Action>? _themeUpdates;
     private readonly RenderLoopSettings _renderLoopSettings = new();
     private IGraphicsFactory? _graphicsFactory;
 
@@ -159,20 +160,7 @@ public sealed class Application
     /// <see cref="SetThemeMode"/>.
     /// </summary>
     public void SetTheme(ThemeVariant mode)
-    {
-        var lastMode = _themeManager.Mode;
-
-        var change = _themeManager.SetTheme(mode);
-        if (change.Changed)
-        {
-            ApplyThemeChange(change.OldTheme, change.NewTheme);
-        }
-
-        if (lastMode != mode)
-        {
-            ThemeModeChanged?.Invoke();
-        }
-    }
+        => RunThemeUpdate(() => ApplyThemeChange(_themeManager.SetTheme(mode)));
 
     /// <summary>
     /// Applies the given theme to all windows as is, dropping any accent or metrics set before; the mode becomes Light or
@@ -181,64 +169,28 @@ public sealed class Application
     /// </summary>
     public void SetTheme(Theme theme)
     {
-        var lastMode = _themeManager.Mode;
-
-        var change = _themeManager.SetCustomTheme(theme);
-        if (change.Changed)
-        {
-            ApplyThemeChange(change.OldTheme, change.NewTheme);
-        }
-
-        if (lastMode != _themeManager.Mode)
-        {
-            ThemeModeChanged?.Invoke();
-        }
+        ArgumentNullException.ThrowIfNull(theme);
+        RunThemeUpdate(() => ApplyThemeChange(_themeManager.SetCustomTheme(theme)));
     }
 
     /// <summary>
     /// Sets the theme mode and applies the resulting theme to all windows.
     /// </summary>
-    public void SetThemeMode(ThemeVariant mode)
-    {
-        var lastMode = _themeManager.Mode;
-
-        var change = _themeManager.SetTheme(mode);
-        if (change.Changed)
-        {
-            ApplyThemeChange(change.OldTheme, change.NewTheme);
-        }
-
-        if (lastMode != mode)
-        {
-            ThemeModeChanged?.Invoke();
-        }
-    }
+    public void SetThemeMode(ThemeVariant mode) => SetTheme(mode);
 
     /// <summary>
     /// Sets a built-in accent, with an optional accent text color, and applies the resulting theme to all
     /// windows.
     /// </summary>
     public void SetAccent(Accent accent, Color? accentText = null)
-    {
-        var change = _themeManager.SetAccent(accent, accentText);
-        if (change.Changed)
-        {
-            ApplyThemeChange(change.OldTheme, change.NewTheme);
-        }
-    }
+        => RunThemeUpdate(() => ApplyThemeChange(_themeManager.SetAccent(accent, accentText)));
 
     /// <summary>
     /// Sets a custom accent color, with an optional accent text color, and applies the resulting theme to
     /// all windows.
     /// </summary>
     public void SetAccent(Color accent, Color? accentText = null)
-    {
-        var change = _themeManager.SetAccent(accent, accentText);
-        if (change.Changed)
-        {
-            ApplyThemeChange(change.OldTheme, change.NewTheme);
-        }
-    }
+        => RunThemeUpdate(() => ApplyThemeChange(_themeManager.SetAccent(accent, accentText)));
 
     /// <summary>
     /// Sets the metrics the built-in themes use, kept across later mode and accent changes, and applies the resulting
@@ -246,11 +198,8 @@ public sealed class Application
     /// </summary>
     public void SetMetrics(ThemeMetrics metrics)
     {
-        var change = _themeManager.SetMetrics(metrics);
-        if (change.Changed)
-        {
-            ApplyThemeChange(change.OldTheme, change.NewTheme);
-        }
+        ArgumentNullException.ThrowIfNull(metrics);
+        RunThemeUpdate(() => ApplyThemeChange(_themeManager.SetMetrics(metrics)));
     }
 
     /// <summary>
@@ -727,14 +676,12 @@ public sealed class Application
         _themeManager = new ThemeManager(platformHost, ThemeManager.Default);
     }
 
+    /// <summary>
+    /// Compares the platform's light or dark setting with the one in effect and follows a change. A platform host
+    /// calls it whenever the setting may have changed, in any theme mode.
+    /// </summary>
     internal void NotifySystemThemeChanged()
-    {
-        var change = _themeManager.ApplySystemThemeChanged();
-        if (change.Changed)
-        {
-            ApplyThemeChange(change.OldTheme, change.NewTheme);
-        }
-    }
+        => RunThemeUpdate(() => ApplyThemeChange(_themeManager.ApplySystemThemeChanged()));
 
     internal void InvalidateStyleCachesForHotReload()
     {
@@ -768,11 +715,16 @@ public sealed class Application
             throw new InvalidOperationException("InvalidateStyles must be called on the UI thread.");
         }
 
+        RunThemeUpdate(InvalidateStylesCore);
+    }
+
+    private void InvalidateStylesCore()
+    {
         var theme = Theme;
         IsInvalidatingStyles = true;
         try
         {
-            ApplyThemeChange(theme, theme);
+            BroadcastThemeChange(theme, theme);
         }
         finally
         {
@@ -783,7 +735,54 @@ public sealed class Application
     // True while InvalidateStyles broadcasts an unchanged theme, so elements still re-resolve and repaint.
     internal bool IsInvalidatingStyles { get; private set; }
 
-    private void ApplyThemeChange(Theme oldTheme, Theme newTheme)
+    private void RunThemeUpdate(Action update)
+    {
+        // Keep the current request at the head so a callback cannot change Theme midway through delivery.
+        var updates = _themeUpdates ??= new();
+        updates.Enqueue(update);
+        if (updates.Count > 1)
+        {
+            return;
+        }
+
+        try
+        {
+            const int MAX_REENTRIES = 32;
+            int reentries = 0;
+            while (updates.TryPeek(out var next))
+            {
+                int countBefore = updates.Count;
+                var previousMode = ThemeMode;
+                next();
+                if (previousMode != ThemeMode)
+                {
+                    ThemeModeChanged?.Invoke();
+                }
+
+                // Count feedback, so many elements requesting the same value cannot crowd out a later change.
+                if (updates.Count > countBefore && ++reentries >= MAX_REENTRIES)
+                {
+                    System.Diagnostics.Debug.WriteLine("MewUI: theme callbacks keep requesting changes.");
+                    break;
+                }
+                updates.Dequeue();
+            }
+        }
+        finally
+        {
+            updates.Clear();
+        }
+    }
+
+    private void ApplyThemeChange(ThemeManager.ThemeChange change)
+    {
+        if (change.Changed)
+        {
+            BroadcastThemeChange(change.OldTheme, change.NewTheme);
+        }
+    }
+
+    private void BroadcastThemeChange(Theme oldTheme, Theme newTheme)
     {
         var windows = _runtime?.SnapshotAllWindows() ?? Array.Empty<Window>();
         foreach (var window in windows)

@@ -26,7 +26,6 @@ public sealed class X11PlatformHost : IPlatformHost
     private bool _running;
     private Application? _app;
     private uint _systemDpi = 96u;
-    private ThemeVariant _lastSystemTheme = ThemeVariant.Light;
     private long _lastThemePollTick;
     private int _systemThemeDirty;
     private LinuxGSettingsMonitor? _gsettingsThemeMonitor;
@@ -860,7 +859,6 @@ public sealed class X11PlatformHost : IPlatformHost
             ?? 96u;
         _lastDpiPollTick = Environment.TickCount64;
 
-        _lastSystemTheme = DetectSystemThemeVariant();
         _lastThemePollTick = Environment.TickCount64;
 
         SetupWakePipe();
@@ -1512,14 +1510,6 @@ public sealed class X11PlatformHost : IPlatformHost
         }
 
         _lastThemePollTick = now;
-
-        var current = DetectSystemThemeVariant();
-        if (current == _lastSystemTheme)
-        {
-            return;
-        }
-
-        _lastSystemTheme = current;
         app.NotifySystemThemeChanged();
     }
 
