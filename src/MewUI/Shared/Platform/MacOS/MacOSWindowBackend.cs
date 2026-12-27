@@ -65,6 +65,7 @@ internal sealed class MacOSWindowBackend : IWindowBackend, IWindowSystemBackdrop
     private readonly Dictionary<int, Key> _raisedKeyDowns = new();
     private bool _enabled = true;
     private bool _closedRaised;
+    private bool _isClosed;
     private bool _keyWhenClosed;
     private Window? _ownerWhenClosed;
     private readonly int[] _lastPressClickCounts = new int[5];
@@ -801,6 +802,9 @@ internal sealed class MacOSWindowBackend : IWindowBackend, IWindowSystemBackdrop
     /// <summary>Whether <see cref="Hide"/> ordered the window out; such a window is off screen but not closed.</summary>
     internal bool IsHidden => _hidden;
 
+    /// <summary>Whether the window closed and its Closed handlers returned, so that it can be released; being off screen is not a close.</summary>
+    internal bool IsClosed => _isClosed;
+
     /// <summary>Whether the window was key when it closed.</summary>
     internal bool WasKeyWhenClosed => _keyWhenClosed;
 
@@ -1320,8 +1324,6 @@ internal sealed class MacOSWindowBackend : IWindowBackend, IWindowSystemBackdrop
         }
 
         _closedRaised = true;
-        // A window closed while hidden is gone for good, so the host's cleanup must dispose it.
-        _hidden = false;
         // windowWillClose runs while the window is still key; AppKit picks no successor under this loop.
         _keyWhenClosed = _nsWindow != 0 && ObjC.MsgSend_bool(_nsWindow, ObjC.Sel("isKeyWindow"));
         _ownerWhenClosed = _window.Owner;
@@ -1333,6 +1335,11 @@ internal sealed class MacOSWindowBackend : IWindowBackend, IWindowSystemBackdrop
         {
             // Never let exceptions escape the native callback, but preserve dispatcher error semantics.
             Application.RouteLifecycleException(ex);
+        }
+        finally
+        {
+            // Not before the handlers: a dialog one of them shows runs the loop, which would release the window mid-close.
+            _isClosed = true;
         }
     }
 
@@ -2266,6 +2273,16 @@ internal sealed class MacOSWindowBackend : IWindowBackend, IWindowSystemBackdrop
 
     /// <summary>Whether something asked for a frame that can be seen; the request of any other window waits.</summary>
     internal bool HasFrameDue => NeedsRender && IsOnScreen;
+
+    /// <summary>Has the loop draw the frame that waited while the window was off screen.</summary>
+    internal void HandleOcclusionStateChanged()
+    {
+        // AppKit puts a window back without an event for the loop, for one when the application is unhidden.
+        if (HasFrameDue)
+        {
+            _host.RequestRender();
+        }
+    }
 
     internal void RenderIfNeeded()
     {
