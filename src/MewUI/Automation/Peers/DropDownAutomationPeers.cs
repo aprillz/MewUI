@@ -25,13 +25,13 @@ internal sealed class DropDownAutomationPeer : UIElementAutomationPeer, IExpandC
     public void Expand()
     {
         AutomationGuard.ThrowIfDisabled(this);
-        OwnerDropDown.IsDropDownOpen = true;
+        OwnerDropDown.CommitFromAutomation(PopupOwnerBase.IsDropDownOpenProperty, true);
     }
 
     public void Collapse()
     {
         AutomationGuard.ThrowIfDisabled(this);
-        OwnerDropDown.IsDropDownOpen = false;
+        OwnerDropDown.CommitFromAutomation(PopupOwnerBase.IsDropDownOpenProperty, false);
     }
 
     public string Value => Owner switch
@@ -97,7 +97,7 @@ internal sealed class MenuButtonAutomationPeer : UIElementAutomationPeer, IInvok
                 split.RaiseClick();
                 break;
             case DropDownButton dropDown:
-                dropDown.IsDropDownOpen = !dropDown.IsDropDownOpen;
+                dropDown.CommitFromAutomation(DropDownButton.IsDropDownOpenProperty, !dropDown.IsDropDownOpen);
                 break;
         }
     }
@@ -124,10 +124,10 @@ internal sealed class MenuButtonAutomationPeer : UIElementAutomationPeer, IInvok
         switch (Owner)
         {
             case SplitButton split:
-                split.IsDropDownOpen = open;
+                split.CommitFromAutomation(SplitButton.IsDropDownOpenProperty, open);
                 break;
             case DropDownButton dropDown:
-                dropDown.IsDropDownOpen = open;
+                dropDown.CommitFromAutomation(DropDownButton.IsDropDownOpenProperty, open);
                 break;
         }
     }

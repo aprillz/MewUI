@@ -412,7 +412,9 @@ public sealed class AutomationPeerTests
         var expander = new Expander().Header("More");
         expander.Content = new TextBlock { Text = "hidden" };
         expander.SetBinding(Expander.IsExpandedProperty, source);
+        var comboOpen = new ObservableValue<bool>(false);
         var combo = new ComboBox().Items("One", "Two");
+        combo.SetBinding(PopupOwnerBase.IsDropDownOpenProperty, comboOpen, BindingMode.TwoWay);
         Host(new StackPanel().Children(expander, combo));
 
         var expand = PeerOf(expander).GetProvider<IExpandCollapseProvider>()!;
@@ -424,8 +426,10 @@ public sealed class AutomationPeerTests
         var comboExpand = PeerOf(combo).GetProvider<IExpandCollapseProvider>()!;
         comboExpand.Expand();
         Assert.IsTrue(combo.IsDropDownOpen);
+        Assert.IsTrue(comboOpen.Value);
         comboExpand.Collapse();
         Assert.IsFalse(combo.IsDropDownOpen);
+        Assert.IsFalse(comboOpen.Value);
     }
 
     [TestMethod]

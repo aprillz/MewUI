@@ -356,7 +356,7 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
     /// <summary>Occurs when the selection changes.</summary>
     public event Action<object?>? SelectionChanged;
 
-    private void OnToggle() => IsPaneOpen = !IsPaneOpen;
+    private void OnToggle() => CommitTargetValue(IsPaneOpenProperty, !IsPaneOpen);
 
     private void OnIsPaneOpenChanged()
     {
@@ -419,7 +419,7 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
 
         if (_effectiveMode == PaneDisplayMode.Overlay && IsPaneOpen)
         {
-            IsPaneOpen = false;   // dismiss the overlay after a pick
+            CommitTargetValue(IsPaneOpenProperty, false);   // dismiss the overlay after a pick
         }
         UpdateContent();
         SelectionChanged?.Invoke(item);
@@ -567,7 +567,7 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
                 _inlineOpenPreference = IsPaneOpen;
                 if (IsPaneOpen)
                 {
-                    IsPaneOpen = false;
+                    SetCurrentValue(IsPaneOpenProperty, false);
                 }
 
                 // The slide fraction parked by an earlier stay in this placement would otherwise
@@ -579,7 +579,7 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
             {
                 if (IsPaneOpen != _inlineOpenPreference)
                 {
-                    IsPaneOpen = _inlineOpenPreference;
+                    SetCurrentValue(IsPaneOpenProperty, _inlineOpenPreference);
                 }
 
                 // The overlay slide only means anything while overlaid; leaving that placement snaps
@@ -883,7 +883,7 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         // Click outside the open overlay dismisses it.
         if (!e.Handled && _effectiveMode == PaneDisplayMode.Overlay && IsPaneOpen && !_paneRect.Contains(e.GetPosition(this)))
         {
-            IsPaneOpen = false;
+            CommitTargetValue(IsPaneOpenProperty, false);
             e.Handled = true;
         }
     }

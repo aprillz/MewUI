@@ -196,6 +196,23 @@ public class Popup : FrameworkElement, ILogicalTreeHost
     {
         if (IsOpen)
         {
+            WriteClosed();
+        }
+    }
+
+    /// <summary>
+    /// Whether the control this popup is a part of commits the close itself when <see cref="Closed"/> is raised.
+    /// </summary>
+    internal bool OwnerCommitsClose { get; set; }
+
+    private void WriteClosed()
+    {
+        if (OwnerCommitsClose)
+        {
+            SetCurrentValue(IsOpenProperty, false);
+        }
+        else
+        {
             CommitTargetValue(IsOpenProperty, false);
         }
     }
@@ -362,7 +379,7 @@ public class Popup : FrameworkElement, ILogicalTreeHost
 
         if (IsOpen)
         {
-            CommitTargetValue(IsOpenProperty, false);
+            WriteClosed();
         }
 
         UpdateAwaitedTarget();

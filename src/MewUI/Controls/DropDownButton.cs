@@ -135,7 +135,7 @@ public sealed partial class DropDownButton : ContentControl
         }
     }
 
-    private void ToggleDropDown() => IsDropDownOpen = !IsDropDownOpen;
+    private void ToggleDropDown() => CommitTargetValue(IsDropDownOpenProperty, !IsDropDownOpen);
 
     internal override void OnAccessKey()
     {

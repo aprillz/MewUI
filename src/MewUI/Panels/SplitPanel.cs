@@ -569,8 +569,8 @@ public sealed partial class SplitPanel : Panel
         newFirst = Math.Clamp(newFirst, minFirst, maxFirst);
         newSecond = panesMain - newFirst;
 
-        FirstLength = GridLength.Pixels(newFirst);
-        SecondLength = GridLength.Star;
+        CommitTargetValue(FirstLengthProperty, GridLength.Pixels(newFirst));
+        CommitTargetValue(SecondLengthProperty, GridLength.Star);
         InvalidateMeasure();
         InvalidateVisual();
     }

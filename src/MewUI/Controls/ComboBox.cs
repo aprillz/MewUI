@@ -513,7 +513,7 @@ public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
         {
             if (!IsDropDownOpen)
             {
-                IsDropDownOpen = true;
+                CommitTargetValue(IsDropDownOpenProperty, true);
             }
 
             int count = ItemsSource.Count;

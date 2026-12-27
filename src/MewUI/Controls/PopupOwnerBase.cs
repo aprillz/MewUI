@@ -80,7 +80,7 @@ public abstract class PopupOwnerBase : Control
     private protected virtual void OnDropDownOpening(UIElement popup)
     { }
 
-    internal override void OnAccessKey() { Focus(); IsDropDownOpen = true; }
+    internal override void OnAccessKey() { Focus(); CommitTargetValue(IsDropDownOpenProperty, true); }
 
     protected override VisualState ComputeVisualState()
     {
@@ -221,7 +221,7 @@ public abstract class PopupOwnerBase : Control
             return;
         }
 
-        IsDropDownOpen = false;
+        CommitTargetValue(IsDropDownOpenProperty, false);
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
@@ -242,7 +242,7 @@ public abstract class PopupOwnerBase : Control
 
         if (IsToggleHit(headerRect, TransformFromRoot(e.Position)))
         {
-            IsDropDownOpen = !IsDropDownOpen;
+            CommitTargetValue(IsDropDownOpenProperty, !IsDropDownOpen);
             e.Handled = true;
         }
     }
@@ -258,19 +258,19 @@ public abstract class PopupOwnerBase : Control
 
         if (e.Key == Key.Space || e.Key == Key.Enter)
         {
-            IsDropDownOpen = !IsDropDownOpen;
+            CommitTargetValue(IsDropDownOpenProperty, !IsDropDownOpen);
             e.Handled = true;
             return;
         }
 
         if (e.Key == Key.Escape && IsDropDownOpen)
         {
-            IsDropDownOpen = false;
+            CommitTargetValue(IsDropDownOpenProperty, false);
             e.Handled = true;
         }
         else if (e.Key == Key.Down && !IsDropDownOpen)
         {
-            IsDropDownOpen = true;
+            CommitTargetValue(IsDropDownOpenProperty, true);
             e.Handled = true;
         }
     }
@@ -312,6 +312,7 @@ public abstract class PopupOwnerBase : Control
         popup.PlacementTarget = this;
         popup.SizesToContent = PopupSizesToContent;
         popup.CustomPlacement = PlacePopup;
+        popup.OwnerCommitsClose = true;
         popup.Opening += OnPopupHostOpening;
         popup.Opened += OnPopupHostOpened;
         popup.Closed += OnPopupHostClosed;
@@ -347,6 +348,7 @@ public abstract class PopupOwnerBase : Control
             _popupHost.Opened -= OnPopupHostOpened;
             _popupHost.Closed -= OnPopupHostClosed;
             _popupHost.CustomPlacement = null;
+            _popupHost.OwnerCommitsClose = false;
             if (ReferenceEquals(_popupHost.Content, _popup))
             {
                 _popupHost.Content = null;
@@ -389,7 +391,7 @@ public abstract class PopupOwnerBase : Control
 
     private void OnPopupHostClosed(object? sender, PopupClosedEventArgs e)
     {
-        // The template binding has already written false back as a current value; committing it reaches an app binding's source.
+        // However the popup was closed, this is the one write that reaches an app binding's source.
         CommitTargetValue(IsDropDownOpenProperty, false);
 
         InvalidateVisual();

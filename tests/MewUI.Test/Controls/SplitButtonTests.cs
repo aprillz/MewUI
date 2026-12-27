@@ -71,6 +71,8 @@ public sealed class SplitButtonTests
         if (SkipOnNonWindows()) return;
 
         var (window, button) = Host();
+        var open = new ObservableValue<bool>(false);
+        button.SetBinding(SplitButton.IsDropDownOpenProperty, open, BindingMode.TwoWay);
         int clicks = 0;
         button.Click += () => clicks++;
 
@@ -78,6 +80,7 @@ public sealed class SplitButtonTests
         window.SendClick(dropDownCenter);
 
         Assert.IsTrue(button.IsDropDownOpen, "the drop-down face opens the menu");
+        Assert.IsTrue(open.Value, "the bound source did not learn that the menu is open");
         Assert.AreEqual(0, clicks, "the drop-down face does not run the primary action");
     }
 

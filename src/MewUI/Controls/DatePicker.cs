@@ -179,7 +179,7 @@ public sealed partial class DatePicker : DropDownBase
     {
         // Commit action (mouse click or Enter key) - close popup.
         CommitTargetValue(SelectedDateProperty, date);
-        IsDropDownOpen = false;
+        CommitTargetValue(IsDropDownOpenProperty, false);
     }
 
     internal override double MeasureHeaderContentWidth()
