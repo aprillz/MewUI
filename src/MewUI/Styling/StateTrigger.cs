@@ -40,7 +40,7 @@ public sealed class StateTrigger
     /// </summary>
     /// <remarks>
     /// A condition compares the styled element's effective value, so a change from any source re-evaluates the
-    /// trigger. A setter in the same style chain cannot target a condition property.
+    /// trigger. The setters of a style may set a condition property; a trigger in the same style chain cannot.
     /// </remarks>
     public IReadOnlyList<PropertyCondition> Conditions
     {

@@ -1,5 +1,6 @@
 using Aprillz.MewUI;
 using Aprillz.MewUI.Controls;
+using MewUI.Test.Infrastructure;
 
 namespace MewUI.Test.Styling;
 
@@ -117,7 +118,7 @@ public sealed class PropertyConditionTriggerTests
     }
 
     [TestMethod]
-    public void Freeze_RejectsASetterOnAConditionProperty()
+    public void ASetterOfTheStyle_MaySetAConditionProperty()
     {
         var style = new Style(typeof(ConditionControl))
         {
@@ -126,8 +127,46 @@ public sealed class PropertyConditionTriggerTests
             [
                 new StateTrigger
                 {
-                    Conditions = [PropertyCondition.When(ModeProperty, 2)],
+                    Conditions = [PropertyCondition.When(ModeProperty, 1)],
                     Setters = [Setter.Create(ValueProperty, 20.0)],
+                },
+            ],
+        };
+
+        var control = new ConditionControl();
+        control.SetStyle(style);
+        control.ReconcileStyle();
+
+        Assert.AreEqual(1, control.Mode);
+        Assert.AreEqual(20.0, control.Value);
+    }
+
+    [TestMethod]
+    public void ASeparatorStyleBasedOnTheDefault_MaySetTheOrientation()
+    {
+        var separator = new Separator();
+        var window = HeadlessWindow.Create();
+        window.StyleSheet = new StyleSheet().With<Separator>(Style.DeriveFromDefault<Separator>(
+            setters: [Setter.Create(Separator.OrientationProperty, Orientation.Vertical)]));
+        window.Content = separator;
+        window.PerformLayout();
+
+        Assert.AreEqual(Orientation.Vertical, separator.Orientation);
+        Assert.IsTrue(double.IsNaN(separator.Width));
+        Assert.IsFalse(double.IsNaN(separator.Height));
+    }
+
+    [TestMethod]
+    public void Freeze_RejectsATriggerThatSetsAConditionProperty()
+    {
+        var style = new Style(typeof(ConditionControl))
+        {
+            Triggers =
+            [
+                new StateTrigger
+                {
+                    Conditions = [PropertyCondition.When(ModeProperty, 0)],
+                    Setters = [Setter.Create(ModeProperty, 1)],
                 },
             ],
         };

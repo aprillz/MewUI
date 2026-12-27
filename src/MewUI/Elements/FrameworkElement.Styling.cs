@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace Aprillz.MewUI.Controls;
 
 public abstract partial class FrameworkElement
@@ -44,6 +46,13 @@ public abstract partial class FrameworkElement
         public Dictionary<TargetStyleKey, ResolvedStyleValue>? AppliedTargetValues { get; set; }
 
         public Dictionary<TargetStyleKey, ResolvedStyleValue>? NextTargetValues { get; set; }
+        // A change handler of a value being written can ask for the style values again.
+        public bool IsApplying { get; set; }
+
+        public bool ReapplyPending { get; set; }
+
+        public bool ReapplySnaps { get; set; }
+
     }
 
     private readonly record struct TargetStyleKey(string Name, int PropertyId)
@@ -232,7 +241,7 @@ public abstract partial class FrameworkElement
         ObserveConditionProperties(state, defaultStyle?.ConditionPropertyIds ?? [], style?.ConditionPropertyIds ?? []);
         state.ConditionsChanged = false;
 
-        if (style == null && defaultStyle == null && !StylesByDefault &&
+        if (style == null && defaultStyle == null && !StylesByDefault && !state.IsApplying &&
             (state.AppliedValues == null || state.AppliedValues.Count == 0))
         {
             // Nothing styles this element and nothing was applied before: only the resolved context is recorded.
@@ -470,6 +479,45 @@ public abstract partial class FrameworkElement
     /// property-system source.
     /// </summary>
     private void ApplyStyleValues(StyleState state, bool snap)
+        state.ReapplyPending = true;
+        state.ReapplySnaps = snap;
+        if (!state.IsApplying)
+        {
+            ApplyPendingStyleValues(state);
+        }
+    }
+
+    /// <summary>Applies the style values that were asked for.</summary>
+    private void ApplyPendingStyleValues(StyleState state)
+    {
+        // A change handler of a value written here can ask again. The maps are being walked then, so it only leaves a mark.
+        state.IsApplying = true;
+        try
+        {
+            const int MAX_MERGED_PASSES = 4;
+            int pass = 0;
+            do
+            {
+                state.ReapplyPending = false;
+                ApplyStyleValuesCore(state, state.ReapplySnaps);
+            }
+            while (state.ReapplyPending && ++pass < MAX_MERGED_PASSES);
+
+            if (state.ReapplyPending)
+            {
+                Debug.WriteLine(
+                    $"MewUI: the style of {GetType().Name} did not settle after {MAX_MERGED_PASSES} passes; a change handler keeps restyling the element.");
+            }
+        }
+        finally
+        {
+            state.IsApplying = false;
+            state.ReapplyPending = false;
+        }
+    }
+
+    private void ApplyStyleValuesCore(StyleState state, bool snap)
+    {
     {
         var next = state.NextValues ??= new();
         next.Clear();
@@ -550,9 +598,26 @@ public abstract partial class FrameworkElement
             return;
         }
 
-        foreach (var pair in applied)
+        bool wasApplying = state.IsApplying;
+        state.IsApplying = true;
+        try
         {
-            WriteTargetStyleValue(pair.Key.Name, pair.Value.Property, pair.Value.Value, hasValue: true, snap: true);
+            foreach (var pair in applied)
+            {
+                if (!ReferenceEquals(pair.Value.Value, SetterSources.Unresolved))
+                {
+                    WriteTargetStyleValue(pair.Key.Name, pair.Value.Property, pair.Value.Value, hasValue: true, snap: true);
+                }
+            }
+        }
+        finally
+        {
+            state.IsApplying = wasApplying;
+        }
+
+        if (!wasApplying && HasPendingStyleValues(state))
+        {
+            ApplyPendingStyleValues(state);
         }
     }
 

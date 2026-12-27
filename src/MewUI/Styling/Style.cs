@@ -310,7 +310,7 @@ public sealed class Style
             ValidateTransitions(transitions, "Style.Transitions");
 
             var conditionPropertyIds = CollectConditionPropertyIds(triggers, _basedOn);
-            ValidateConditionTargets(conditionPropertyIds, setters, triggers);
+            ValidateConditionTargets(conditionPropertyIds, triggers);
 
             _setters = setters;
             _triggers = triggers;
@@ -362,19 +362,19 @@ public sealed class Style
         return ids.Count == 0 ? [] : ids.ToArray();
     }
 
-    // A setter that writes a property some trigger compares would make the trigger depend on its own result.
-    private void ValidateConditionTargets(int[] conditionPropertyIds, SetterBase[] setters, StateTrigger[] triggers)
+    /// <summary>Throws when a trigger sets a property that a trigger of this style or its <see cref="BasedOn"/> chain compares.</summary>
+    private void ValidateConditionTargets(int[] conditionPropertyIds, StateTrigger[] triggers)
     {
         if (conditionPropertyIds.Length == 0)
         {
             return;
         }
 
+        // A setter of the style itself always gives the same value; only one that comes and goes with a trigger can
+        // turn the condition that brought it.
         for (var style = this; style != null; style = style._basedOn)
         {
-            var styleSetters = ReferenceEquals(style, this) ? setters : (IReadOnlyList<SetterBase>)style._setters;
             var styleTriggers = ReferenceEquals(style, this) ? triggers : (IReadOnlyList<StateTrigger>)style._triggers;
-            ThrowIfSetsCondition(conditionPropertyIds, styleSetters, style);
             for (int i = 0; i < styleTriggers.Count; i++)
             {
                 ThrowIfSetsCondition(conditionPropertyIds, styleTriggers[i].Setters, style);
@@ -390,7 +390,7 @@ public sealed class Style
                 Array.IndexOf(conditionPropertyIds, setters[i].Property.Id) >= 0)
             {
                 throw new InvalidOperationException(
-                    $"The style targeting '{style.TargetType.FullName}' sets " +
+                    $"A trigger of the style targeting '{style.TargetType.FullName}' sets " +
                     $"'{setters[i].Property.OwnerType.FullName}.{setters[i].Property.Name}', which a trigger in its " +
                     "chain compares as a condition.");
             }
