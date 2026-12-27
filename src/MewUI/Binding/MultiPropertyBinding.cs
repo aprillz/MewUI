@@ -9,7 +9,6 @@ internal sealed class MultiPropertyBinding<TProp> : IPropertyBinding
     private readonly MultiBindingSource<TProp> _source;
     private readonly IBindingValueObserver[] _observers;
     private readonly TProp _fallbackValue;
-    private bool _updating;
     private bool _disposed;
 
     internal MultiPropertyBinding(
@@ -37,61 +36,55 @@ internal sealed class MultiPropertyBinding<TProp> : IPropertyBinding
 
     private void OnSourceChanged()
     {
-        if (_updating || _disposed)
+        if (_disposed)
         {
             return;
         }
 
-        _updating = true;
-        try
+        bool available = true;
+        foreach (var observer in _observers)
         {
-            bool available = true;
-            foreach (var observer in _observers)
+            if (observer.Error != null)
             {
-                if (observer.Error != null)
-                {
-                    _target.ReportBindingError(
-                        _targetProperty,
-                        null,
-                        BindingStatus.BindingError,
-                        BindingErrorStage.SourceReadBack,
-                        observer.Error);
-                    return;
-                }
-
-                available &= observer.IsAvailable;
+                _target.ReportBindingError(
+                    _targetProperty,
+                    null,
+                    BindingStatus.BindingError,
+                    BindingErrorStage.SourceReadBack,
+                    observer.Error);
+                return;
             }
 
-            TProp value;
-            if (available)
-            {
-                try
-                {
-                    value = _source.Combine(_observers);
-                }
-                catch (Exception ex)
-                {
-                    _target.ReportBindingError(
-                        _targetProperty,
-                        null,
-                        BindingStatus.BindingError,
-                        BindingErrorStage.Convert,
-                        ex);
-                    return;
-                }
-            }
-            else
-            {
-                value = _fallbackValue;
-            }
-
-            _target.ApplyBindingTargetValue(_targetProperty, value);
+            available &= observer.IsAvailable;
         }
-        finally
+
+        TProp value;
+        if (available)
         {
-            _updating = false;
+            try
+            {
+                value = _source.Combine(_observers);
+            }
+            catch (Exception ex)
+            {
+                _target.ReportBindingError(
+                    _targetProperty,
+                    null,
+                    BindingStatus.BindingError,
+                    BindingErrorStage.Convert,
+                    ex);
+                return;
+            }
         }
+        else
+        {
+            value = _fallbackValue;
+        }
+
+        _target.ApplyBindingTargetValue(_targetProperty, value);
     }
+
+    public void UpdateTargetFromSource() => OnSourceChanged();
 
     public void UpdateTargetValue(object? value)
     {

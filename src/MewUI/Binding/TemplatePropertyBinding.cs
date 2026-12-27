@@ -104,6 +104,8 @@ internal sealed class TemplatePropertyBinding<TTarget, TSource> : IPropertyBindi
         }
     }
 
+    public void UpdateTargetFromSource() => OnSourceChanged();
+
     public void UpdateTargetValue(object? value)
         => _target.UpdateBindingTarget(_targetProperty, (TTarget)value!);
 

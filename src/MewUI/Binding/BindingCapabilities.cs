@@ -24,9 +24,14 @@ internal interface IPropertyBinding : IDisposable
 {
     BindingCapabilities Capabilities { get; }
 
+    /// <summary>False while a path has changed and this binding has not followed it yet.</summary>
+    bool LeadsToCurrentSource => true;
+
     void Initialize();
 
     void UpdateTargetValue(object? value);
+
+    void UpdateTargetFromSource();
 
     BindingCommitResult CommitTargetValue(object? value);
 }

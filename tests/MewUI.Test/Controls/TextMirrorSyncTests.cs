@@ -104,10 +104,8 @@ public sealed class TextMirrorSyncTests
         Assert.IsFalse(control.CanUndo, "a real assignment still drops the history");
     }
 
-    // A direct write to a bound property replaces the binding (MewObject.SetValue); the setter keeps
-    // that contract. Only document edits commit through the binding.
     [TestMethod]
-    public void SetterReplacesTheBindingLikeAnyDirectWrite()
+    public void SetterWritesTheSourceLikeADocumentEdit()
     {
         var source = new ObservableValue<string>("a");
         var textBox = new TextBox();
@@ -120,8 +118,20 @@ public sealed class TextMirrorSyncTests
 
         textBox.Text = "";
         Assert.AreEqual("", textBox.Text, "the assignment lands in the document");
-        Assert.IsFalse(textBox.HasPropertyBinding(TextBox.TextProperty.Id), "a direct write replaces the binding");
-        Assert.AreEqual("ab", source.Value, "the replaced binding no longer forwards to the source");
+        Assert.AreEqual("", source.Value, "the assignment commits through the binding");
+        Assert.IsTrue(textBox.HasPropertyBinding(TextBox.TextProperty.Id));
+    }
+
+    [TestMethod]
+    public void SetterShowsTheTextTheSourceKept()
+    {
+        var source = new ObservableValue<string>("", static text => text.ToUpperInvariant());
+        var textBox = new TextBox();
+        textBox.SetBinding(TextBox.TextProperty, source);
+        Attach(textBox);
+
+        textBox.Text = "abc";
+        Assert.AreEqual(("ABC", "ABC"), (source.Value, textBox.Text));
     }
 
     [TestMethod]

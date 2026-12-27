@@ -70,7 +70,7 @@ public class HeaderedContentControl : ContentControl
 
         if (ReferenceEquals(Header, child))
         {
-            Header = null;
+            SetCurrentValue(HeaderProperty, null);
         }
     }
 

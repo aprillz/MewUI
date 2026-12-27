@@ -89,6 +89,13 @@ public partial class RadioButton : ToggleBase
 
     private void RegisterToGroup()
     {
+        if (ProtectsSources())
+        {
+            // Until the view has all of the next item, a mark left from the previous one would clear another button.
+            InvalidateMeasure();
+            return;
+        }
+
         var root = FindVisualRoot();
         if (root is not Window window)
         {

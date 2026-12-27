@@ -12,10 +12,17 @@ internal sealed class MewPropertyPathBinding<TProp, TRoot, TSource> : IPropertyB
     private readonly Func<TProp, TSource>? _convertBack;
     private readonly TProp _fallbackValue;
     private readonly BindingCapabilities _capabilities;
-    private bool _updating;
+    private bool _committing;
+
+    // What the target commits while the source takes an earlier value: a change handler can set another.
+    private bool _hasLaterValue;
+    private TProp _laterValue = default!;
+
     private bool _disposed;
 
     public BindingCapabilities Capabilities => _capabilities;
+
+    public bool LeadsToCurrentSource => _observer.IsCurrent();
 
     internal MewPropertyPathBinding(
         MewObject target,
@@ -60,50 +67,45 @@ internal sealed class MewPropertyPathBinding<TProp, TRoot, TSource> : IPropertyB
 
     private void OnSourceChanged()
     {
-        if (_updating || _disposed)
+        // What is being written is read back afterwards.
+        if (_committing || _disposed)
         {
             return;
         }
 
-        _updating = true;
+        if (_observer.Error is { } observerError)
+        {
+            _target.ReportBindingError(
+                _targetProperty,
+                null,
+                BindingStatus.BindingError,
+                BindingErrorStage.SourceReadBack,
+                observerError);
+            return;
+        }
+
+        TProp value;
         try
         {
-            if (_observer.Error is { } observerError)
-            {
-                _target.ReportBindingError(
-                    _targetProperty,
-                    null,
-                    BindingStatus.BindingError,
-                    BindingErrorStage.SourceReadBack,
-                    observerError);
-                return;
-            }
-
-            TProp value;
-            try
-            {
-                value = _observer.IsAvailable
-                    ? _convert(_observer.CurrentValue)
-                    : _fallbackValue;
-            }
-            catch (Exception ex)
-            {
-                _target.ReportBindingError(
-                    _targetProperty,
-                    _observer.IsAvailable ? _observer.CurrentValue : default,
-                    BindingStatus.BindingError,
-                    BindingErrorStage.Convert,
-                    ex);
-                return;
-            }
-
-            _target.ApplyBindingTargetValue(_targetProperty, value);
+            value = _observer.IsAvailable
+                ? _convert(_observer.CurrentValue)
+                : _fallbackValue;
         }
-        finally
+        catch (Exception ex)
         {
-            _updating = false;
+            _target.ReportBindingError(
+                _targetProperty,
+                _observer.IsAvailable ? _observer.CurrentValue : default,
+                BindingStatus.BindingError,
+                BindingErrorStage.Convert,
+                ex);
+            return;
         }
+
+        _target.ApplyBindingTargetValue(_targetProperty, value);
     }
+
+    public void UpdateTargetFromSource() => OnSourceChanged();
 
     public void UpdateTargetValue(object? value)
     {
@@ -138,61 +140,79 @@ internal sealed class MewPropertyPathBinding<TProp, TRoot, TSource> : IPropertyB
             return BindingCommitResult.Success(value);
         }
 
-        _updating = true;
+        // Two objects bound to each other would hand a commit back and forth, so a later one waits for its turn.
+        if (_committing)
+        {
+            _hasLaterValue = true;
+            _laterValue = (TProp)value!;
+            return BindingCommitResult.Success(value);
+        }
+
+        _committing = true;
+        _hasLaterValue = false;
         try
         {
-            TSource sourceCandidate;
-            try
-            {
-                sourceCandidate = _convertBack((TProp)value!);
-            }
-            catch (Exception ex)
-            {
-                return BindingCommitResult.Failure(
-                    BindingStatus.ValidationError,
-                    BindingErrorStage.ConvertBack,
-                    ex);
-            }
-
-            try
-            {
-                _observer.ValidateWrite(sourceCandidate);
-            }
-            catch (Exception ex)
-            {
-                return BindingCommitResult.Failure(
-                    BindingStatus.ValidationError,
-                    BindingErrorStage.SourceValidation,
-                    ex);
-            }
-
-            try
-            {
-                _observer.Write(sourceCandidate);
-            }
-            catch (Exception ex)
-            {
-                return BindingCommitResult.Failure(
-                    BindingStatus.BindingError,
-                    BindingErrorStage.SourceWrite,
-                    ex);
-            }
-
-            try
-            {
-                return BindingCommitResult.Success(_convert(_observer.CurrentValue));
-            }
-            catch (Exception ex)
-            {
-                return BindingCommitResult.Failure(
-                    BindingStatus.BindingError,
-                    BindingErrorStage.Consistency,
-                    ex);
-            }
+            var result = WriteToSource((TProp)value!, _convertBack);
+            return result.Succeeded && _hasLaterValue && !Equals(_laterValue, result.Value)
+                ? WriteToSource(_laterValue, _convertBack)
+                : result;
         }
         finally
         {
-            _updating = false;
+            _committing = false;
+            _laterValue = default!;
+        }
+    }
+
+    private BindingCommitResult WriteToSource(TProp candidate, Func<TProp, TSource> convertBack)
+    {
+        TSource sourceCandidate;
+        try
+        {
+            sourceCandidate = convertBack(candidate);
+        }
+        catch (Exception ex)
+        {
+            return BindingCommitResult.Failure(
+                BindingStatus.ValidationError,
+                BindingErrorStage.ConvertBack,
+                ex);
+        }
+
+        try
+        {
+            _observer.ValidateWrite(sourceCandidate);
+        }
+        catch (Exception ex)
+        {
+            return BindingCommitResult.Failure(
+                BindingStatus.ValidationError,
+                BindingErrorStage.SourceValidation,
+                ex);
+        }
+
+        try
+        {
+            _observer.Write(sourceCandidate);
+        }
+        catch (Exception ex)
+        {
+            return BindingCommitResult.Failure(
+                BindingStatus.BindingError,
+                BindingErrorStage.SourceWrite,
+                ex);
+        }
+
+        try
+        {
+            return BindingCommitResult.Success(_convert(_observer.CurrentValue));
+        }
+        catch (Exception ex)
+        {
+            return BindingCommitResult.Failure(
+                BindingStatus.BindingError,
+                BindingErrorStage.Consistency,
+                ex);
         }
     }
 

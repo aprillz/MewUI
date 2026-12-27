@@ -259,6 +259,7 @@ public sealed partial class TemplateContext : IDisposable
     {
         UnbindTemplate(view);
 
+        view.BeginProtectingSources();
         try
         {
             template.Bind(view, item, index, this);
@@ -270,6 +271,10 @@ public sealed partial class TemplateContext : IDisposable
         {
             Reset();
             throw;
+        }
+        finally
+        {
+            MewObject.EndProtectingSources();
         }
     }
 
@@ -287,12 +292,14 @@ public sealed partial class TemplateContext : IDisposable
         _boundItem = null;
         _boundIndex = -1;
 
+        view.BeginProtectingSources();
         try
         {
             template?.Unbind(view, item, index, this);
         }
         finally
         {
+            MewObject.EndProtectingSources();
             Reset();
         }
     }

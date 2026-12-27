@@ -158,7 +158,7 @@ public class ContentControl : Control
         // does not keep pointing at a child that lives elsewhere now.
         if (ReferenceEquals(Content, child))
         {
-            Content = null;
+            SetCurrentValue(ContentProperty, null);
         }
     }
 

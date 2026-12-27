@@ -105,6 +105,8 @@ internal sealed class MewObjectPropertyBinding<TProp, TSource> : IPropertyBindin
         finally { _updating = false; }
     }
 
+    public void UpdateTargetFromSource() => OnSourceChanged();
+
     public void UpdateTargetValue(object? value)
     {
         _target.UpdateBindingTarget(_targetProperty, (TProp)value!);

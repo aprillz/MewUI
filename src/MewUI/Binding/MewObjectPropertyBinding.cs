@@ -66,6 +66,8 @@ internal sealed class MewObjectPropertyBinding<T> : IPropertyBinding
         _source.RemovePropertyForward(_sourceProperty.Id, _forwardEntry);
     }
 
+    public void UpdateTargetFromSource() => Initialize();
+
     public void UpdateTargetValue(object? value)
     {
         _target.UpdateBindingTarget(_targetProperty, (T)value!);

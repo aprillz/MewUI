@@ -106,6 +106,40 @@ internal sealed class BindingPathObserver<TRoot, TValue>
         }
     }
 
+    /// <summary>
+    /// Whether the path still leads to the object it was followed to. It does not while the observers of a changed
+    /// segment are notified and this one is not yet.
+    /// </summary>
+    internal bool IsCurrent()
+    {
+        for (var index = 0; index < _segments.Count - 1; index++)
+        {
+            var endpoint = _endpoints[index];
+            if (endpoint == null || _subscriptions[index] == null)
+            {
+                continue;
+            }
+
+            object? current;
+            try
+            {
+                current = _segments[index].Read(endpoint);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+
+            var followed = _values[index];
+            if (!ReferenceEquals(current, followed) && !(current is ValueType && current.Equals(followed)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     internal override void OnSegmentChanged(int segmentIndex)
     {
         if (_disposed)

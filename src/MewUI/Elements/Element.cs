@@ -947,6 +947,25 @@ public abstract partial class Element : MewObject
         return root;
     }
 
+    private protected override bool IsKnownOutside(MewObject root)
+    {
+        if (FindVisualRoot() == null)
+        {
+            return false;
+        }
+
+        // What a popup or an overlay shows for an element belongs to that element.
+        for (Element? current = this; current != null; current = current.ContextParent)
+        {
+            if (ReferenceEquals(current, root))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>
     /// The popup window hosting this element as a portal subtree, when this element is that subtree's
     /// boundary (the popup chrome overrides this); otherwise <see langword="null"/>. Descendants use it

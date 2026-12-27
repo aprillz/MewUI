@@ -306,6 +306,14 @@ internal sealed class PropertyValueStore
         SetValueCore(property, value, ValueSource.Local, validateCandidate: false);
     }
 
+    internal void SetBindingPrevalidated(MewProperty property, object? value)
+    {
+        if (value != null && AnimateSetCallback?.Invoke(property, value, ValueSource.Binding) == true)
+            return;
+
+        SetValueCore(property, value, ValueSource.Binding, validateCandidate: false);
+    }
+
     /// <summary>
     /// Caches an inherited property value. Does not fire change notifications
     /// because the effective value hasn't actually changed - it was already
