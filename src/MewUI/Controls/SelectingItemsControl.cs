@@ -34,12 +34,15 @@ public partial class SelectingItemsControl : ItemsControl, ISelector, IIndexedSe
 
     public SelectingItemsControl()
     {
-        _selection = new SelectionSync(() => ItemsSource,
-            value => SetCurrentValue(SelectedIndexProperty, value),
-            value => SetCurrentValue(SelectedItemProperty, value),
+        _selection = new SelectionSync(this, SelectedIndexProperty, SelectedItemProperty,
+            () => ItemsSource,
             value => SetValue(SelectedItemsPropertyKey, value),
-            value => CommitTargetValue(SelectedIndexProperty, value),
-            value => CommitTargetValue(SelectedItemProperty, value));
+            CommitSelectedIndex,
+            value => CommitTargetValue(SelectedItemProperty, value),
+            item => SelectionChanged?.Invoke(item),
+            CanSelect,
+            IsSelectionBound,
+            ShowBoundSelection);
         Subscribe(ItemsSource);
     }
 
@@ -62,6 +65,18 @@ public partial class SelectingItemsControl : ItemsControl, ISelector, IIndexedSe
     protected virtual bool CanSelect(int index) => true;
 
     internal bool IsSelectable(int index) => CanSelect(index);
+
+    /// <inheritdoc cref="SelectionSync.IsTakingCurrentValue"/>
+    internal bool IsTakingCurrentValue => _selection.IsTakingCurrentValue;
+
+    /// <summary>Takes the index that input or the items source selected, and tells the source of it.</summary>
+    internal virtual void CommitSelectedIndex(int index) => CommitTargetValue(SelectedIndexProperty, index);
+
+    /// <summary>Whether a binding supplies the selection.</summary>
+    private protected virtual bool IsSelectionBound() => _selection.IsBound();
+
+    /// <summary>Selects what the bindings supply, in a list whose items source was given another selection.</summary>
+    private protected virtual void ShowBoundSelection() => _selection.ShowBound();
 
     private void OnSelectedIndexPropertyChanged(int newIndex)
     {
@@ -89,7 +104,8 @@ public partial class SelectingItemsControl : ItemsControl, ISelector, IIndexedSe
         }
     }
 
-    private int IndexOfItem(object item)
+    /// <summary>The index of the first item equal to the given one, or -1.</summary>
+    internal int IndexOfItem(object item)
     {
         var view = ItemsSource;
         int count = view.Count;
@@ -141,7 +157,7 @@ public partial class SelectingItemsControl : ItemsControl, ISelector, IIndexedSe
 
         if (_selection.HasPending && view.SelectedIndex < 0)
         {
-            _selection.TryApplyPending(isFinal: true, CanSelect);
+            _selection.TryApplyPending(isFinal: true);
         }
         else if (_preservesSelection ?? KeepsSelectedIndex)
         {
@@ -339,11 +355,11 @@ public partial class SelectingItemsControl : ItemsControl, ISelector, IIndexedSe
         }
         else if (isSelected)
         {
-            CommitTargetValue(SelectedIndexProperty, index);
+            CommitSelectedIndex(index);
         }
         else if (SelectedIndex == index)
         {
-            CommitTargetValue(SelectedIndexProperty, -1);
+            CommitSelectedIndex(-1);
         }
     }
 
@@ -438,7 +454,7 @@ public partial class SelectingItemsControl : ItemsControl, ISelector, IIndexedSe
         }
         else
         {
-            CommitTargetValue(SelectedIndexProperty, index);
+            CommitSelectedIndex(index);
         }
 
         OnItemActivated(index);
@@ -505,7 +521,7 @@ public partial class SelectingItemsControl : ItemsControl, ISelector, IIndexedSe
             }
             else
             {
-                CommitTargetValue(SelectedIndexProperty, target);
+                CommitSelectedIndex(target);
             }
 
             ScrollIntoView(target);
@@ -588,7 +604,7 @@ public partial class SelectingItemsControl : ItemsControl, ISelector, IIndexedSe
 
         _hoverIndex = -1;
         base.OnItemsChanged(change);
-        _selection.TryApplyPending(isFinal: false, CanSelect);
+        _selection.TryApplyPending(isFinal: false);
         InvalidateMeasure();
         InvalidateVisual();
     }
@@ -600,9 +616,11 @@ public partial class SelectingItemsControl : ItemsControl, ISelector, IIndexedSe
             return;
         }
 
-        _selection.SyncFromModel();
-        SelectionChanged?.Invoke(ItemsSource.SelectedItem);
-        ScrollIntoView(index);
+        if (_selection.SyncAndReport())
+        {
+            ScrollIntoView(index);
+        }
+
         RefreshContainerSelection();
         InvalidateVisual();
     }
