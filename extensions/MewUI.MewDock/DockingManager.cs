@@ -41,7 +41,24 @@ public sealed class DockingManager : Panel
     private DockModel? _model;
     private FlexLayoutView? _view;
     private DockPane? _activePane;
-    private UIElement? _centerContent;
+
+    // Published once every handle follows the layout; the CLR getters read the live layout.
+    private static readonly MewPropertyKey<DockPane?> ActivePanePropertyKey =
+        MewProperty<DockPane?>.RegisterReadOnly<DockingManager>(nameof(ActivePane), null);
+
+    /// <summary>The active pane (the selected pane of the focused group), or null when there is none.</summary>
+    public static readonly MewProperty<DockPane?> ActivePaneProperty = ActivePanePropertyKey.Property;
+
+    private static readonly MewPropertyKey<DockGroup?> ActiveGroupPropertyKey =
+        MewProperty<DockGroup?>.RegisterReadOnly<DockingManager>(nameof(ActiveGroup), null);
+
+    /// <summary>The focused group, or null when nothing is focused.</summary>
+    public static readonly MewProperty<DockGroup?> ActiveGroupProperty = ActiveGroupPropertyKey.Property;
+
+    /// <summary>The element shown in place of the document host; null shows the document host.</summary>
+    public static readonly MewProperty<UIElement?> CenterContentProperty =
+        MewProperty<UIElement?>.Register<DockingManager>(nameof(CenterContent), null, MewPropertyOptions.None,
+            static (self, _, newValue) => self.OnCenterContentChanged(newValue));
 
     /// <summary>Gets or sets the callback that builds the content of a pane restored by <see cref="LoadLayout"/>, called
     /// once per pane; panes added with explicit content bypass it.</summary>
@@ -83,14 +100,15 @@ public sealed class DockingManager : Panel
     /// the document host.</summary>
     public UIElement? CenterContent
     {
-        get => _centerContent;
-        set
+        get => GetValue(CenterContentProperty);
+        set => SetValue(CenterContentProperty, value);
+    }
+
+    private void OnCenterContentChanged(UIElement? content)
+    {
+        if (_view is not null)
         {
-            _centerContent = value;
-            if (_view is not null)
-            {
-                _view.Content = value;
-            }
+            _view.Content = content;
         }
     }
 
@@ -138,7 +156,7 @@ public sealed class DockingManager : Panel
         PruneHosts();
         _view = ExtendedDock.CreateView(model, ResolveHost, ResolveHeader, ConfigureTabMenuForNode, ConfigureGroupMenuForNode, RequestClose, GetOrCreatePane, GetOrCreateGroup);
 
-        _view.Content = _centerContent;
+        _view.Content = CenterContent;
         _model.ChangesCompleted += OnModelChanged;
         Clear();
         Add(_view);
@@ -261,6 +279,8 @@ public sealed class DockingManager : Panel
         _activePane = active;
         // Sync before raising ActivePaneChanged so a handler reads the new state through the handles.
         SyncHandles();
+        SetValue(ActivePanePropertyKey, active);
+        SetValue(ActiveGroupPropertyKey, ActiveGroup);
         if (!ReferenceEquals(active, previous))
         {
             ActivePaneChanged?.Invoke(this, active);
