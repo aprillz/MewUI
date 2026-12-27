@@ -1237,6 +1237,9 @@ public abstract partial class UIElement : Element
     {
         base.OnVisualRootChanged(oldRoot, newRoot);
 
+        // The flag stands for an entry in one window's queue, and a window skips the entries of elements that left it.
+        _visualStateDirty = false;
+
         if (newRoot == null)
         {
             // Stop property animations when detached from the visual tree.

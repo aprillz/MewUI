@@ -263,6 +263,8 @@ public partial class Window : ContentControl, ILayoutRoundingHost
     private readonly List<UIElement> _mouseOverOldPath = new(capacity: 16);
     private readonly List<UIElement> _mouseOverNewPath = new(capacity: 16);
     private readonly List<UIElement> _visualStateDirtyList = new();
+    private Dictionary<UIElement, int>? _visualStateRequeues;
+    private List<UIElement>? _visualStateLastLooks;
     private UIElement? _mouseOverElement;
     private UIElement? _capturedElement;
     private Point _lastMousePositionDip;
@@ -2274,18 +2276,43 @@ public partial class Window : ContentControl, ILayoutRoundingHost
             return;
         }
 
+        const int MAX_REQUEUES = 8;
         var viewport = new Rect(ClientSize);
+        int queued = _visualStateDirtyList.Count;
+        _visualStateRequeues?.Clear();
 
-        for (int i = 0; i < _visualStateDirtyList.Count; i++)
+        for (int i = 0; i < _visualStateDirtyList.Count || TakeLastLooks(); i++)
         {
             var element = _visualStateDirtyList[i];
-            element.ClearVisualStateDirty();
 
-            // Skip elements that got detached before the update (visual root no longer this window).
+            // Skip elements that left before the update; the flag of one that entered another window is that window's.
             if (element.FindVisualRoot() != this)
             {
                 continue;
             }
+
+            // Added while the update runs. Triggers that keep changing each other's conditions add an element without
+            // end, so it stays in the state it has by then until something else changes it.
+            if (i >= queued)
+            {
+                _visualStateRequeues ??= new(ReferenceEqualityComparer.Instance);
+                _visualStateRequeues.TryGetValue(element, out int requeues);
+                _visualStateRequeues[element] = requeues + 1;
+                if (requeues == MAX_REQUEUES)
+                {
+                    // Still marked, so nothing adds it until the others are through and it is looked at once more.
+                    (_visualStateLastLooks ??= new()).Add(element);
+                    continue;
+                }
+                else if (requeues > MAX_REQUEUES + 1)
+                {
+                    element.ClearVisualStateDirty();
+                    LogUnsettledVisualState(element, requeues);
+                    continue;
+                }
+            }
+
+            element.ClearVisualStateDirty();
 
             // Offscreen: snap to avoid wasting animations on invisible pixels. The scene's surface box says where
             // an element under a transform is drawn; its layout box stands in until the scene has placed it.
@@ -2294,7 +2321,26 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         }
 
         _visualStateDirtyList.Clear();
+        _visualStateRequeues?.Clear();
     }
+
+    /// <summary>Queues the elements that reached the limit again; returns whether there were any.</summary>
+    private bool TakeLastLooks()
+    {
+        if (_visualStateLastLooks == null || _visualStateLastLooks.Count == 0)
+        {
+            return false;
+        }
+
+        _visualStateDirtyList.AddRange(_visualStateLastLooks);
+        _visualStateLastLooks.Clear();
+        return true;
+    }
+
+    [Conditional("DEBUG")]
+    private static void LogUnsettledVisualState(UIElement element, int requeues)
+        => Debug.WriteLine(
+            $"[MewUI] the visual state of {element.GetType().Name} did not settle after {requeues} more rounds of one update; its triggers keep changing a property they compare.");
 
     /// <summary>
     /// Runs the update pass for the window content: reconciles queued visual-state
