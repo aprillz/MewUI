@@ -75,6 +75,21 @@ public sealed class ToolBarStyleTests
     }
 
     [TestMethod]
+    public void AControlOfADerivedType_KeepsTheDefaultStyleOfItsType_UnderTheToolBarStyle()
+    {
+        var split = new SplitButton();
+        var plain = new Button();
+        var window = HeadlessWindow.Create(600, 120);
+        window.Content = new ToolBar().Band(new ToolBarGroup().Items(plain, split));
+        window.PerformLayout();
+
+        Assert.AreEqual(ENTRY_PADDING, split.Padding);
+        Assert.AreEqual(plain.Background, split.Background);
+        Assert.IsNotNull(split.Template, "the parts of a split button come from the default style of its type");
+        window.Close();
+    }
+
+    [TestMethod]
     public void AControlAddedThroughItems_WearsTheToolBarStyle_AndTakesItsOwnBackWhenItLeaves()
     {
         var button = new Button().Content("New");

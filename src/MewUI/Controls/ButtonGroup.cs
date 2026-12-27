@@ -102,8 +102,8 @@ public sealed partial class ButtonGroup : ItemsControl
         Style? basedOn = layers switch
         {
             DefaultStyleLayers.Full => isToggle
-                ? DefaultStyles.OwnerDefaultStyle(ref _toggleButtonDefaultStyle, DefaultStyles.CreateButtonGroupToggleButtonStyle)
-                : DefaultStyles.OwnerDefaultStyle(ref _buttonDefaultStyle, DefaultStyles.CreateButtonGroupButtonStyle),
+                ? DefaultStyles.OwnerDefaultStyle(ref _toggleButtonDefaultStyle, DefaultStyles.CreateButtonGroupToggleButtonStyle, element.GetType())
+                : DefaultStyles.OwnerDefaultStyle(ref _buttonDefaultStyle, DefaultStyles.CreateButtonGroupButtonStyle, element.GetType()),
             DefaultStyleLayers.WithoutOwnerStyle => DefaultStyles.GetStyleForTypeChain(element.GetType()),
             _ => null,
         };
