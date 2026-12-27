@@ -11,8 +11,8 @@ public abstract partial class UIElement
     // never observed, so validation and observer wiring happen in exactly one place (the setter).
     private Transition[]? _elementTransitions;
     private ElementTrigger[]? _elementTriggers;
-    // Condition property ids the evaluation callback is registered on, for symmetric removal.
-    private List<int>? _observedTriggerConditionIds;
+    // Ids of the properties the conditions and the setters read; the evaluation callback is registered on them, for symmetric removal.
+    private List<int>? _observedTriggerPropertyIds;
     private Dictionary<int, ResolvedElementTriggerValue>? _appliedTriggerValues;
     private Dictionary<int, ResolvedElementTriggerValue>? _nextTriggerValues;
     private Action? _evaluateTriggersCallback;
@@ -83,6 +83,7 @@ public abstract partial class UIElement
             return;
         }
 
+        List<SetterBase>? readers = null;
         for (int i = 0; i < triggers.Length; i++)
         {
             var trigger = triggers[i];
@@ -114,7 +115,11 @@ public abstract partial class UIElement
                         $"Element trigger setters cannot target read-only property '{setter.Property.Name}'.");
                 }
 
-                if (setter.ThemeResolver == null && !IsAssignableToProperty(setter.Property, setter.Value))
+                if (setter.SourceProperty != null)
+                {
+                    (readers ??= new()).Add(setter);
+                }
+                else if (setter.ThemeResolver == null && !IsAssignableToProperty(setter.Property, setter.Value))
                 {
                     throw new ArgumentException(
                         $"Element trigger setter value for '{setter.Property.Name}' is not compatible with {setter.Property.ValueType.Name}.");
@@ -141,6 +146,13 @@ public abstract partial class UIElement
                 }
             }
         }
+
+        var circular = readers == null ? null : SetterSources.FindCircle(readers);
+        if (circular != null)
+        {
+            throw new ArgumentException(
+                $"The setters of the element triggers read each other in a circle through '{circular.Name}'.");
+        }
     }
 
     private static bool IsAssignableToProperty(MewProperty property, object? value)
@@ -163,30 +175,42 @@ public abstract partial class UIElement
         }
 
         _evaluateTriggersCallback ??= EvaluateElementTriggers;
-        _observedTriggerConditionIds ??= new List<int>(capacity: 2);
+        _observedTriggerPropertyIds ??= new List<int>(capacity: 2);
         for (int i = 0; i < triggers.Length; i++)
         {
-            int conditionId = triggers[i].Property.Id;
-            if (!_observedTriggerConditionIds.Contains(conditionId))
+            ObserveTriggerProperty(triggers[i].Property.Id, _observedTriggerPropertyIds, _evaluateTriggersCallback);
+            var setters = triggers[i].Setters;
+            for (int j = 0; j < setters.Count; j++)
             {
-                _observedTriggerConditionIds.Add(conditionId);
-                AddPropertyBindingCallback(conditionId, _evaluateTriggersCallback);
+                if (setters[j].SourceProperty is MewProperty source)
+                {
+                    ObserveTriggerProperty(source.Id, _observedTriggerPropertyIds, _evaluateTriggersCallback);
+                }
             }
+        }
+    }
+
+    private void ObserveTriggerProperty(int propertyId, List<int> observed, Action callback)
+    {
+        if (!observed.Contains(propertyId))
+        {
+            observed.Add(propertyId);
+            AddPropertyBindingCallback(propertyId, callback);
         }
     }
 
     private void DetachTriggerObservers()
     {
-        if (_observedTriggerConditionIds == null || _evaluateTriggersCallback == null)
+        if (_observedTriggerPropertyIds == null || _evaluateTriggersCallback == null)
         {
             return;
         }
 
-        for (int i = 0; i < _observedTriggerConditionIds.Count; i++)
+        for (int i = 0; i < _observedTriggerPropertyIds.Count; i++)
         {
-            RemovePropertyBindingCallback(_observedTriggerConditionIds[i], _evaluateTriggersCallback);
+            RemovePropertyBindingCallback(_observedTriggerPropertyIds[i], _evaluateTriggersCallback);
         }
-        _observedTriggerConditionIds.Clear();
+        _observedTriggerPropertyIds.Clear();
     }
 
     /// <summary>
@@ -240,6 +264,7 @@ public abstract partial class UIElement
         _nextTriggerValues ??= new Dictionary<int, ResolvedElementTriggerValue>(capacity: 2);
         _nextTriggerValues.Clear();
         var theme = (this as FrameworkElement)?.ThemeInternal;
+        List<Setter>? readers = null;
 
         // Later matching triggers overwrite earlier ones per property: declaration order, no specificity.
         if (triggers != null)
@@ -260,8 +285,15 @@ public abstract partial class UIElement
                         continue;
                     }
 
-                    _nextTriggerValues[setter.Property.Id] =
-                        new ResolvedElementTriggerValue(setter.Property, setter.ResolveValue(theme!));
+                    if (setter is Setter declared && (readers != null || setter.SourceProperty != null))
+                    {
+                        SetterSources.Declare(readers ??= new(), declared);
+                    }
+
+                    object value = setter.SourceProperty == null
+                        ? setter.ResolveValue(theme!, this)
+                        : SetterSources.Unresolved;
+                    _nextTriggerValues[setter.Property.Id] = new ResolvedElementTriggerValue(setter.Property, value);
                 }
             }
         }
@@ -279,16 +311,23 @@ public abstract partial class UIElement
 
         foreach (var pair in _nextTriggerValues)
         {
-            if (_appliedTriggerValues != null &&
-                _appliedTriggerValues.TryGetValue(pair.Key, out var oldValue) &&
-                Equals(oldValue.Value, pair.Value.Value))
+            if (!ReferenceEquals(pair.Value.Value, SetterSources.Unresolved))
             {
-                continue;
+                ApplyTriggerValue(pair.Value);
             }
+        }
 
-            if (!TryAnimateExternalSet(pair.Value.Property, pair.Value.Value, ValueSource.ElementTrigger))
+        if (readers != null)
+        {
+            SetterSources.Order(readers);
+            for (int i = 0; i < readers.Count; i++)
             {
-                PropertyStore.SetElementTrigger(pair.Value.Property, pair.Value.Value);
+                var property = readers[i].Property;
+                bool animates = FindElementTransition(property.Id) != null;
+                var resolved = new ResolvedElementTriggerValue(
+                    property, readers[i].ResolveValue(theme!, this, settled: animates));
+                _nextTriggerValues[property.Id] = resolved;
+                ApplyTriggerValue(resolved);
             }
         }
 
@@ -299,6 +338,21 @@ public abstract partial class UIElement
     private readonly record struct ResolvedElementTriggerValue(MewProperty Property, object Value)
     {
         public override string ToString() => nameof(ResolvedElementTriggerValue);
+    }
+
+    private void ApplyTriggerValue(ResolvedElementTriggerValue next)
+    {
+        if (_appliedTriggerValues != null &&
+            _appliedTriggerValues.TryGetValue(next.Property.Id, out var applied) &&
+            Equals(applied.Value, next.Value))
+        {
+            return;
+        }
+
+        if (!TryAnimateExternalSet(next.Property, next.Value, ValueSource.ElementTrigger))
+        {
+            PropertyStore.SetElementTrigger(next.Property, next.Value);
+        }
     }
 
     private protected override void ClearSourceWithTransition(int propertyId, ValueSource source)

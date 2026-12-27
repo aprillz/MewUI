@@ -19,6 +19,7 @@ public sealed class Style
     private IReadOnlyList<StateTrigger> _triggers = [];
     private IReadOnlyList<Transition> _transitions = [];
     private int[] _conditionPropertyIds = [];
+    private int[] _sourcePropertyIds = [];
     private bool _isFrozen;
 
     /// <summary>The default styles owners built from this style as the look of an element, newest first.</summary>
@@ -310,12 +311,23 @@ public sealed class Style
             ValidateTransitions(transitions, "Style.Transitions");
 
             var conditionPropertyIds = CollectConditionPropertyIds(triggers, _basedOn);
-            ValidateConditionTargets(conditionPropertyIds, triggers);
+            var sourcePropertyIds = CollectSourcePropertyIds(setters, triggers, _basedOn);
+            if (sourcePropertyIds.Length == 0)
+            {
+                ValidateConditionTargets(conditionPropertyIds, triggers);
+            }
+            else
+            {
+                var boundSetters = CollectBoundSetters(setters, _basedOn);
+                ValidateConditionTargets(AddSourcesOfConditions(conditionPropertyIds, boundSetters), triggers);
+                ValidateSourceCircles(boundSetters, triggers);
+            }
 
             _setters = setters;
             _triggers = triggers;
             _transitions = transitions;
             _conditionPropertyIds = conditionPropertyIds;
+            _sourcePropertyIds = sourcePropertyIds;
             _isFrozen = true;
         }
         finally
@@ -326,6 +338,9 @@ public sealed class Style
 
     /// <summary>The ids of the properties the triggers of this style and its <see cref="BasedOn"/> chain compare.</summary>
     internal int[] ConditionPropertyIds => _conditionPropertyIds;
+
+    /// <summary>The ids of the properties the setters of this style and its <see cref="BasedOn"/> chain read.</summary>
+    internal int[] SourcePropertyIds => _sourcePropertyIds;
 
     private void ValidateConditions(PropertyCondition[] conditions, string location)
     {
@@ -360,6 +375,115 @@ public sealed class Style
         }
 
         return ids.Count == 0 ? [] : ids.ToArray();
+    }
+
+    private static int[] CollectSourcePropertyIds(SetterBase[] setters, StateTrigger[] triggers, Style? basedOn)
+    {
+        List<int>? ids = null;
+        AddSourcePropertyIds(setters, ref ids);
+        for (int i = 0; i < triggers.Length; i++)
+        {
+            AddSourcePropertyIds(triggers[i].Setters, ref ids);
+        }
+
+        int[] inherited = basedOn?._sourcePropertyIds ?? [];
+        if (ids == null)
+        {
+            return inherited;
+        }
+
+        for (int i = 0; i < inherited.Length; i++)
+        {
+            if (!ids.Contains(inherited[i]))
+            {
+                ids.Add(inherited[i]);
+            }
+        }
+
+        return ids.ToArray();
+    }
+
+    private static void AddSourcePropertyIds(IReadOnlyList<SetterBase> setters, ref List<int>? ids)
+    {
+        for (int i = 0; i < setters.Count; i++)
+        {
+            var source = setters[i].SourceProperty;
+            if (source != null && ids?.Contains(source.Id) != true)
+            {
+                (ids ??= new()).Add(source.Id);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The setters outside triggers that read a property for the styled element itself, without those a derived style
+    /// replaces or unsets.
+    /// </summary>
+    private static List<SetterBase> CollectBoundSetters(SetterBase[] setters, Style? basedOn)
+    {
+        var bound = new List<SetterBase>();
+        var decided = new HashSet<int>();
+        IReadOnlyList<SetterBase>? current = setters;
+        for (var next = basedOn; current != null; current = next?._setters, next = next?._basedOn)
+        {
+            for (int i = current.Count - 1; i >= 0; i--)
+            {
+                if (current[i] is not Setter { TargetName: not null } && decided.Add(current[i].Property.Id) &&
+                    current[i].SourceProperty != null)
+                {
+                    bound.Add(current[i]);
+                }
+            }
+        }
+
+        return bound;
+    }
+
+    /// <summary>A condition on a property a setter keeps at the value of another one depends on that one as well.</summary>
+    private static int[] AddSourcesOfConditions(int[] conditionPropertyIds, List<SetterBase> boundSetters)
+    {
+        if (conditionPropertyIds.Length == 0 || boundSetters.Count == 0)
+        {
+            return conditionPropertyIds;
+        }
+
+        var ids = new List<int>(conditionPropertyIds);
+        for (int i = 0; i < ids.Count; i++)
+        {
+            for (int j = 0; j < boundSetters.Count; j++)
+            {
+                if (boundSetters[j].Property.Id == ids[i] && !ids.Contains(boundSetters[j].SourceProperty!.Id))
+                {
+                    ids.Add(boundSetters[j].SourceProperty!.Id);
+                }
+            }
+        }
+
+        return ids.ToArray();
+    }
+
+    /// <summary>
+    /// Throws when setters of the chain read each other in a circle. Any trigger may match together with any other.
+    /// </summary>
+    private void ValidateSourceCircles(List<SetterBase> boundSetters, StateTrigger[] triggers)
+    {
+        var bound = new List<SetterBase>(boundSetters);
+        for (var style = this; style != null; style = style._basedOn)
+        {
+            var styleTriggers = ReferenceEquals(style, this) ? triggers : (IReadOnlyList<StateTrigger>)style._triggers;
+            for (int i = 0; i < styleTriggers.Count; i++)
+            {
+                SetterSources.AddReaders(styleTriggers[i].Setters, bound);
+            }
+        }
+
+        var circular = SetterSources.FindCircle(bound);
+        if (circular != null)
+        {
+            throw new InvalidOperationException(
+                $"The setters of the style targeting '{TargetType.FullName}' read each other in a circle through " +
+                $"'{circular.OwnerType.FullName}.{circular.Name}'.");
+        }
     }
 
     /// <summary>Throws when a trigger sets a property that a trigger of this style or its <see cref="BasedOn"/> chain compares.</summary>
@@ -432,7 +556,11 @@ public sealed class Style
                     $"'{setter.Property.OwnerType.FullName}.{setter.Property.Name}'.");
             }
 
-            if (setter is Setter && setter.ThemeResolver == null &&
+            if (setter.SourceProperty != null)
+            {
+                ValidatePropertyOwner(setter.SourceProperty, $"{location}[{i}]");
+            }
+            else if (setter is Setter && setter.ThemeResolver == null &&
                 !IsCompatibleValue(setter.Property.ValueType, setter.Value))
             {
                 throw new InvalidOperationException(
