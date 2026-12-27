@@ -383,7 +383,7 @@ public sealed partial class TerminalView
         // Ctrl+wheel changes the font size a point per notch, as Windows Terminal does.
         if (vertical && e.ControlKey && !e.ShiftKey)
         {
-            FontSize = Math.Clamp(FontSize + (e.Delta.Y > 0 ? 1 : -1), MIN_FONT_SIZE, MAX_FONT_SIZE);
+            CommitTargetValue(FontSizeProperty, Math.Clamp(FontSize + (e.Delta.Y > 0 ? 1 : -1), MIN_FONT_SIZE, MAX_FONT_SIZE));
             e.Handled = true;
             return;
         }
