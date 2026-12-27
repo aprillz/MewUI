@@ -77,6 +77,9 @@ public class TextEditor : Control, ITextEditorComponent
             CornerRadius = 0
         };
         _surface.WithTheme((theme, surface) => surface.Padding = GetTextPadding(theme));
+        _surface.ObserveProperty(TextBase.CaretPositionProperty, OnSurfaceCaretMoved);
+        _surface.ObserveProperty(TextBase.CanUndoProperty, canUndo => SetValue(CanUndoPropertyKey, canUndo));
+        _surface.ObserveProperty(TextBase.CanRedoProperty, canRedo => SetValue(CanRedoPropertyKey, canRedo));
         _surface.KeyDown += OnSurfaceKeyDown;
         _surface.KeyUp += OnSurfaceKeyUp;
         _surface.GotFocus += () => TextArea!.Caret.Show();
@@ -349,6 +352,7 @@ public class TextEditor : Control, ITextEditorComponent
         {
             oldValue.TextChanged -= OnDocumentTextChanged;
             oldValue.LineCountChanged -= OnDocumentLineCountChanged;
+            oldValue.UndoStack.IsOriginalFileChanged -= OnOriginalFileChanged;
             oldValue.Surface = null;
         }
         if (newValue is null)
@@ -358,8 +362,13 @@ public class TextEditor : Control, ITextEditorComponent
 
         newValue.TextChanged += OnDocumentTextChanged;
         newValue.LineCountChanged += OnDocumentLineCountChanged;
+        newValue.UndoStack.IsOriginalFileChanged += OnOriginalFileChanged;
         newValue.Surface = _surface;
         _surface.Document = newValue.CoreDocument;
+
+        // An offset bound before its document was there is reached now.
+        CoerceValue(CaretOffsetProperty);
+        OnOriginalFileChanged(newValue, EventArgs.Empty);
         OnDocumentLineCountChanged(newValue, EventArgs.Empty);
         DocumentChanged?.Invoke(this, EventArgs.Empty);
         TextChanged?.Invoke(this, EventArgs.Empty);
@@ -521,11 +530,52 @@ public class TextEditor : Control, ITextEditorComponent
         _lineNumberMargin.Foreground = value ?? Theme.Palette.PlaceholderText;
     }
 
+    /// <summary>The caret position as a character index into the document; a value past the text is its end.</summary>
+    public static readonly MewProperty<int> CaretOffsetProperty =
+        MewProperty<int>.Register<TextEditor>(nameof(CaretOffset), 0, MewPropertyOptions.None,
+            static (self, _, newValue) => self.OnCaretOffsetChanged(newValue),
+            static (self, value) => Math.Clamp(value, 0, self._surface.Document.TextLength));
+
+    private static readonly MewPropertyKey<bool> CanUndoPropertyKey =
+        MewProperty<bool>.RegisterReadOnly<TextEditor>(nameof(CanUndo), false);
+
+    /// <summary>Whether an edit can be undone.</summary>
+    public static readonly MewProperty<bool> CanUndoProperty = CanUndoPropertyKey.Property;
+
+    private static readonly MewPropertyKey<bool> CanRedoPropertyKey =
+        MewProperty<bool>.RegisterReadOnly<TextEditor>(nameof(CanRedo), false);
+
+    /// <summary>Whether an undone edit can be redone.</summary>
+    public static readonly MewProperty<bool> CanRedoProperty = CanRedoPropertyKey.Property;
+
     /// <summary>Gets or sets the caret position as a character index into the document.</summary>
     public int CaretOffset
     {
         get => _surface.CaretPosition;
-        set => _surface.CaretPosition = value;
+        set
+        {
+            SetValue(CaretOffsetProperty, Math.Clamp(value, 0, _surface.Document.TextLength));
+
+            // Also the offset the caret already has clears the selection and scrolls to the caret.
+            _surface.MoveCaret(GetValue(CaretOffsetProperty), extendSelection: false);
+        }
+    }
+
+    private void OnCaretOffsetChanged(int offset)
+    {
+        // An observer of the property can have moved the caret again before this change got here.
+        if (_surface.CaretPosition != offset && GetValue(CaretOffsetProperty) == offset)
+        {
+            _surface.MoveCaret(offset, extendSelection: false);
+        }
+    }
+
+    private void OnSurfaceCaretMoved(int position)
+    {
+        if (GetValue(CaretOffsetProperty) != position)
+        {
+            CommitTargetValue(CaretOffsetProperty, position);
+        }
     }
 
     /// <summary>Gets the selection start as a character index.</summary>
@@ -879,6 +929,11 @@ public class TextEditor : Control, ITextEditorComponent
         return Document.UndoStack.Redo();
     }
 
+    /// <summary>Whether the document has changed since it was last marked unmodified.</summary>
+    public static readonly MewProperty<bool> IsModifiedProperty =
+        MewProperty<bool>.Register<TextEditor>(nameof(IsModified), false, MewPropertyOptions.None,
+            static (self, _, newValue) => self.OnIsModifiedPropertyChanged(newValue));
+
     /// <summary>Gets or sets whether the document has changed since it was last marked unmodified.</summary>
     /// <remarks>
     /// Undoing back to that state clears it again. Assigning false marks the current state as
@@ -890,14 +945,41 @@ public class TextEditor : Control, ITextEditorComponent
         get => !Document.UndoStack.IsOriginalFile;
         set
         {
-            if (value)
+            SetValue(IsModifiedProperty, value);
+
+            // A document already modified still drops its marker when true is assigned; a source that kept another value stands.
+            if (GetValue(IsModifiedProperty) == value)
             {
-                Document.UndoStack.DiscardOriginalFileMarker();
+                MarkModified(value);
             }
-            else
-            {
-                Document.UndoStack.MarkAsOriginalFile();
-            }
+        }
+    }
+
+    private void OnIsModifiedPropertyChanged(bool isModified)
+    {
+        if (IsModified != isModified)
+        {
+            MarkModified(isModified);
+        }
+    }
+
+    private void OnOriginalFileChanged(object? sender, EventArgs e)
+    {
+        if (GetValue(IsModifiedProperty) != IsModified)
+        {
+            CommitTargetValue(IsModifiedProperty, IsModified);
+        }
+    }
+
+    private void MarkModified(bool isModified)
+    {
+        if (isModified)
+        {
+            Document.UndoStack.DiscardOriginalFileMarker();
+        }
+        else
+        {
+            Document.UndoStack.MarkAsOriginalFile();
         }
     }
 
@@ -917,6 +999,7 @@ public class TextEditor : Control, ITextEditorComponent
     {
         Options.OptionChanged -= OnOptionsChanged;
         Document.TextChanged -= OnDocumentTextChanged;
+        Document.UndoStack.IsOriginalFileChanged -= OnOriginalFileChanged;
         base.OnDispose();
     }
 
