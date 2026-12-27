@@ -233,6 +233,25 @@ public abstract partial class MewObject : IPropertyOwner
         return ResolveInheritedValueBoxed(property);
     }
 
+    /// <summary>
+    /// Boxed effective-value read that sees through running animations, of this object or of the ancestor an inherited
+    /// value comes from, to the value they end at.
+    /// </summary>
+    internal object? GetSettledValue(MewProperty property)
+    {
+        // Read for its side effect: a later change of an inherited value is told apart by the value cached here.
+        _ = GetBindingValue(property);
+        for (MewObject? supplier = this; supplier != null; supplier = property.Inherits ? (supplier as Element)?.ContextParent : null)
+        {
+            if (supplier.HasPropertyStore && supplier.PropertyStore.TryGetSettledValue(property.Id, out object? settled))
+            {
+                return settled;
+            }
+        }
+
+        return property.GetBoxedDefaultForType(PropertyStore.OwnerType);
+    }
+
     // Whether cached inherited values still match the current ancestor chain.
     // Elements override this with a context-version check so a reparent invalidates lazily.
     private protected virtual bool IsInheritedCacheCurrent() => true;

@@ -519,6 +519,23 @@ internal sealed class PropertyValueStore
         return entry.Value;
     }
 
+    /// <summary>
+    /// Gets the value a source above the inherited one supplies, seeing through a running animation to the value it ends
+    /// at; false when no such source is set.
+    /// </summary>
+    internal bool TryGetSettledValue(int propertyId, out object? value)
+    {
+        var entry = GetEntry(propertyId);
+        if (BaseSource(entry) <= ValueSource.Inherited)
+        {
+            value = null;
+            return false;
+        }
+
+        value = entry.Value is AnimatedEntry animated ? animated.BaseValue : entry.Value;
+        return true;
+    }
+
     internal PropertyValueTrace GetValueTrace(MewProperty property, BindingStateSnapshot? bindingState)
     {
         var entry = GetEntry(property.Id);
