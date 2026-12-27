@@ -92,7 +92,7 @@ public sealed partial class Calendar : Control, IVisualTreeHost
     private static readonly double DowFontSize = Math.Round(CELL_FONT_SIZE * 0.85);
     public static readonly MewProperty<DateTime?> SelectedDateProperty =
         MewProperty<DateTime?>.Register<Calendar>(nameof(SelectedDate), null,
-            MewPropertyOptions.AffectsRender,
+            MewPropertyOptions.AffectsRender | MewPropertyOptions.BindsTwoWayByDefault,
             static (self, oldValue, newValue) => self.OnSelectedDateChanged(oldValue, newValue));
 
     public static readonly MewProperty<DateTime> DisplayDateProperty =
@@ -225,7 +225,14 @@ public sealed partial class Calendar : Control, IVisualTreeHost
     {
         if (newValue.HasValue)
         {
-            DisplayDate = newValue.Value;
+            if (IsWritten(SelectedDateProperty))
+            {
+                CommitTargetValue(DisplayDateProperty, newValue.Value);
+            }
+            else
+            {
+                SetCurrentValue(DisplayDateProperty, newValue.Value);
+            }
         }
 
         InvalidateArrange();
