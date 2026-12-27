@@ -1,5 +1,6 @@
 using Aprillz.MewUI;
 using Aprillz.MewUI.Controls;
+using MewUI.Test.Infrastructure;
 
 namespace MewUI.Test.Styling;
 
@@ -15,6 +16,16 @@ public sealed class ElementTriggerTransitionTests
     {
         var parent = new StackPanel();
         parent.Add(child);
+        return parent;
+    }
+
+    // Transitions run in a window, once an update pass has completed with the element in it.
+    private static StackPanel ShownParent(Element child)
+    {
+        var parent = Parent(child);
+        var window = HeadlessWindow.Create();
+        window.Content = parent;
+        window.PerformLayout();
         return parent;
     }
 
@@ -245,11 +256,124 @@ public sealed class ElementTriggerTransitionTests
     public void Transition_AnimatesALocalSet_WhenAttached()
     {
         var image = new Image { Transitions = [Transition.Create(UIElement.OpacityProperty, 150)] };
-        var root = Parent(image);
+        var root = ShownParent(image);
 
         image.Opacity = 0.1;
 
         Assert.AreEqual(1.0, image.Opacity, "the visible default is the from-value; no snap on first set");
+    }
+
+    [TestMethod]
+    public void Transition_AnimatesFromTheLocalValueABindingReplaces()
+    {
+        var image = new Image { Opacity = 0.2, Transitions = [Transition.Create(UIElement.OpacityProperty, 150)] };
+        var root = ShownParent(image);
+
+        image.SetBinding(UIElement.OpacityProperty, new ObservableValue<double>(0.8));
+
+        Assert.AreEqual(0.2, image.Opacity, "it starts at the value that was shown");
+        Assert.IsTrue(image.GetPropertyValueTrace(UIElement.OpacityProperty).IsAnimated);
+    }
+
+    [TestMethod]
+    public void Transition_WaitsUntilTheElementWasLaidOutInItsWindow()
+    {
+        var panel = new StackPanel();
+        var window = HeadlessWindow.Create();
+        window.Content = panel;
+        window.PerformLayout();
+        var image = new Image { Transitions = [Transition.Create(UIElement.OpacityProperty)] };
+
+        panel.Add(image);
+        image.Opacity = 0.5;
+        Assert.IsFalse(image.GetPropertyValueTrace(UIElement.OpacityProperty).IsAnimated, "it has not been shown with another value");
+
+        window.PerformLayout();
+        image.Opacity = 1;
+        Assert.IsTrue(image.GetPropertyValueTrace(UIElement.OpacityProperty).IsAnimated);
+    }
+
+    [TestMethod]
+    public void AnElementAddedToADisabledPanelOnScreen_TakesItsTriggerValueAtOnce()
+    {
+        var panel = ShownParent(new Label());
+        panel.IsEnabled = false;
+        var image = new Image
+        {
+            Transitions = [Transition.Create(UIElement.OpacityProperty)],
+            Triggers = [DimTrigger()],
+        };
+
+        panel.Add(image);
+
+        Assert.AreEqual(0.5, image.Opacity);
+    }
+
+    [TestMethod]
+    public void AnElementUnderAParentStyledOnEntry_TakesTheValuePushedToItAtOnce()
+    {
+        var sheet = new StyleSheet();
+        sheet.Define<Border>(new Style(typeof(Border)) { Setters = [Setter.Create(Control.BackgroundProperty, Color.Red)] });
+        var panel = new StackPanel { StyleSheet = sheet };
+        ShownParent(panel);
+        var inner = new Label { Transitions = [Transition.Create(Control.BackgroundProperty)] };
+        var outer = new Border { Child = inner };
+        inner.SetBinding(Control.BackgroundProperty, outer, Control.BackgroundProperty);
+
+        panel.Add(outer);
+
+        Assert.AreEqual(Color.Red, inner.Background);
+    }
+
+    [TestMethod]
+    public void Transitions_StillRunInAWindowWhoseUpdatesNeverSettle()
+    {
+        var root = ShownParent(new Label());
+        var window = (Window)root.FindVisualRoot()!;
+        var restless = new Restless();
+        window.OverlayLayer.Add(restless);
+        window.PerformLayout();
+        var image = new Image { Transitions = [Transition.Create(UIElement.OpacityProperty)] };
+        root.Add(image);
+        restless.InvalidateMeasure();
+        window.PerformLayout();
+        Assert.IsTrue(restless.IsVisualStateDirty, "the pass ended with a state left to compute");
+
+        image.Opacity = 0.5;
+
+        Assert.IsTrue(image.GetPropertyValueTrace(UIElement.OpacityProperty).IsAnimated);
+    }
+
+    [TestMethod]
+    public void RemovingAnElementWhileItAnimates_ToleratesAValueThatStartsAnotherTransition()
+    {
+        var border = new Border
+        {
+            Transitions = [Transition.Create(UIElement.OpacityProperty), Transition.Create(FrameworkElement.MinWidthProperty)],
+            Triggers = [ElementTrigger.When(UIElement.OpacityProperty, 0.0, Setter.Create(FrameworkElement.MinWidthProperty, 50.0))],
+        };
+        var panel = Parent(border);
+        var root = ShownParent(panel);
+        border.Opacity = 0;
+        Assert.AreEqual(0.0, border.MinWidth, "still fading");
+
+        root.Remove(panel);
+
+        Assert.AreEqual(0.0, border.Opacity);
+        Assert.AreEqual(50.0, border.MinWidth);
+    }
+
+    [TestMethod]
+    public void Transition_OfAWindowWithoutContent_StartsAfterItsFirstUpdate()
+    {
+        var window = HeadlessWindow.Create();
+        window.Transitions = [Transition.Create(Control.BackgroundProperty)];
+        window.Background = Color.White;
+        Assert.IsFalse(window.GetPropertyValueTrace(Control.BackgroundProperty).IsAnimated);
+
+        window.PerformLayout();
+        window.Background = Color.Black;
+        Assert.IsTrue(window.GetPropertyValueTrace(Control.BackgroundProperty).IsAnimated);
     }
 
     [TestMethod]
@@ -258,7 +382,7 @@ public sealed class ElementTriggerTransitionTests
         var image = new Image { Transitions = [Transition.Create(UIElement.OpacityProperty, 150)] };
         image.Bind(UIElement.OpacityProperty, image, UIElement.IsEffectivelyEnabledProperty,
             (bool enabled) => enabled ? 1.0 : 0.5);
-        var root = Parent(image);
+        var root = ShownParent(image);
         Assert.AreEqual(1.0, image.Opacity);
 
         root.IsEnabled = false;   // binding pushes 0.5; the transition animates it
@@ -274,7 +398,7 @@ public sealed class ElementTriggerTransitionTests
             Transitions = [Transition.Create(UIElement.OpacityProperty, 150)],
             Triggers = [DimTrigger()],
         };
-        var root = Parent(image);
+        var root = ShownParent(image);
 
         root.IsEnabled = false;
 
@@ -289,7 +413,7 @@ public sealed class ElementTriggerTransitionTests
             Transitions = [Transition.Create(UIElement.OpacityProperty, 150)],
             Triggers = [DimTrigger()],
         };
-        var root = Parent(image);
+        var root = ShownParent(image);
         root.IsEnabled = false;
 
         root.Remove(image);   // no longer under a disabled ancestor: the condition stops holding
@@ -301,7 +425,7 @@ public sealed class ElementTriggerTransitionTests
     public void Transition_AnimatesTheReveal_WhenATriggerLeaves()
     {
         var image = new Image { Triggers = [DimTrigger()] };
-        var root = Parent(image);
+        var root = ShownParent(image);
         root.IsEnabled = false;                        // no transition yet: settles at 0.5
         Assert.AreEqual(0.5, image.Opacity);
 
@@ -332,6 +456,15 @@ public sealed class ElementTriggerTransitionTests
         root.IsEnabled = false;
 
         Assert.AreEqual(0.5, text.Opacity);
+    }
+
+    private sealed class Restless : Control
+    {
+        protected override Size MeasureContent(Size availableSize)
+        {
+            InvalidateVisualState();
+            return Size.Empty;
+        }
     }
 
     private sealed class TrackingElement : FrameworkElement

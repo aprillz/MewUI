@@ -18,6 +18,8 @@ public abstract partial class UIElement
     private Action? _evaluateTriggersCallback;
     private bool _evaluatingElementTriggers;
     private bool _elementTriggerReevalPending;
+    // The window's completed pass count when this element entered the window or was given another item to show.
+    private uint _transitionsHeldAt;
 
     /// <summary>
     /// Gets or sets the transitions owned by this element; the list is snapshotted on assignment,
@@ -25,8 +27,8 @@ public abstract partial class UIElement
     /// </summary>
     /// <remarks>
     /// A registered property animates on every external value change (a direct set, a binding push,
-    /// or an element trigger), unlike a style transition, which only animates style-resolved
-    /// changes. Later entries win for the same property.
+    /// or an element trigger) made after the element was first laid out in its window, unlike a style
+    /// transition, which only animates style-resolved changes. Later entries win for the same property.
     /// </remarks>
     [FluentExcluded("Configured through the Transition builder")]
     public IReadOnlyList<Transition>? Transitions
@@ -270,7 +272,7 @@ public abstract partial class UIElement
             {
                 if (!_nextTriggerValues.ContainsKey(pair.Key))
                 {
-                    ClearTriggerValueAnimated(pair.Key);
+                    ClearSourceWithTransition(pair.Key, ValueSource.ElementTrigger);
                 }
             }
         }
@@ -299,21 +301,21 @@ public abstract partial class UIElement
         public override string ToString() => nameof(ResolvedElementTriggerValue);
     }
 
-    private void ClearTriggerValueAnimated(int propertyId)
+    private protected override void ClearSourceWithTransition(int propertyId, ValueSource source)
     {
         var property = MewPropertyRegistry.GetProperty(propertyId);
         var transition = FindElementTransition(propertyId);
-        if (property == null || transition == null || Parent == null)
+        if (property == null || transition == null)
         {
-            PropertyStore.ClearSource(propertyId, ValueSource.ElementTrigger);
+            base.ClearSourceWithTransition(propertyId, source);
             return;
         }
 
         object? from = PropertyStore.GetCurrentVisualValue(propertyId) ?? GetBindingValue(property);
-        var mutation = PropertyStore.ClearSource(propertyId, ValueSource.ElementTrigger);
+        var mutation = PropertyStore.ClearSource(propertyId, source);
         if (mutation.IsEffectiveChange && from != null && mutation.NewValue != null)
         {
-            Animator.AnimateFromTo(property, from, mutation.NewValue, transition);
+            StartTransition(property, from, mutation.NewValue, transition);
         }
     }
 
@@ -321,12 +323,6 @@ public abstract partial class UIElement
     {
         var transition = FindElementTransition(property.Id);
         if (transition == null)
-        {
-            return false;
-        }
-
-        // Detached writes snap: object-initializer assignments and teardown are not visible changes.
-        if (Parent == null)
         {
             return false;
         }
@@ -340,9 +336,52 @@ public abstract partial class UIElement
 
         if (from != null && mutation.NewValue != null)
         {
-            Animator.AnimateFromTo(property, from, mutation.NewValue, transition);
+            StartTransition(property, from, mutation.NewValue, transition);
         }
         return true;
+    }
+
+    /// <summary>
+    /// Shows a value that already took effect moving from the old one. Until the window completes an update pass
+    /// with the element in it, or with the item it was given last, there is no shown look to move from and the
+    /// value appears at once.
+    /// </summary>
+    private protected void StartTransition(MewProperty property, object from, object to, Transition transition)
+    {
+        if (FindVisualRoot() is Window window && window.CompletedPassCount != _transitionsHeldAt)
+        {
+            Animator.AnimateFromTo(property, from, to, transition);
+        }
+    }
+
+    /// <summary>
+    /// Ends the transitions under <paramref name="root"/> and starts none there until its window completes the next
+    /// update pass; called when the tree enters the window or is about to show another item.
+    /// </summary>
+    internal static void HoldTransitionsUnder(Element root)
+    {
+        if (root.FindVisualRoot() is Window)
+        {
+            // Rows are given other items on every scroll step, so nothing is captured here.
+            VisualTree.Visit(root, static element => (element as UIElement)?.HoldTransitions());
+        }
+    }
+
+    /// <summary>
+    /// Whether this element, and with it everything under it, has been held since the window completed that many passes.
+    /// </summary>
+    internal bool HoldsTransitionsSince(Window window, uint completedPassCount)
+        => _transitionsHeldAt == completedPassCount && FindVisualRoot() == window;
+
+    private void HoldTransitions()
+    {
+        // Held first: ending an animation tells the observers of the value, which would start the next one.
+        if (FindVisualRoot() is Window window)
+        {
+            _transitionsHeldAt = window.CompletedPassCount;
+        }
+
+        StopAllPropertyAnimations();
     }
 
     private Transition? FindElementTransition(int propertyId)

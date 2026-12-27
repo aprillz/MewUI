@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Aprillz.MewUI;
 using Aprillz.MewUI.Animation;
 using Aprillz.MewUI.Controls;
+using MewUI.Test.Infrastructure;
 
 namespace MewUI.Test.Core;
 
@@ -63,6 +64,9 @@ public sealed class AnimationInterpolationTests
         };
         var root = new StackPanel();
         root.Add(image);
+        var window = HeadlessWindow.Create();
+        window.Content = root;
+        window.PerformLayout();
         image.Opacity = 0.5;
 
         long start = Stopwatch.GetTimestamp();
@@ -77,5 +81,40 @@ public sealed class AnimationInterpolationTests
 
         Assert.AreEqual(0, AnimationManager.Instance.ActiveCount);
         Assert.AreEqual(0.5, image.Opacity);
+    }
+
+    [TestMethod]
+    public void Transition_StartedWhenThePreviousOneEnds_RunsToItsEnd()
+    {
+        AnimationManager.Reset();
+        var border = new Border { Transitions = [Transition.Create(FrameworkElement.MinWidthProperty, 200)] };
+        var window = HeadlessWindow.Create();
+        window.Content = border;
+        window.PerformLayout();
+        border.MinWidth = 100;
+        bool returned = false;
+        border.AddPropertyBindingCallback(FrameworkElement.MinWidthProperty.Id, () =>
+        {
+            if (!returned && border.MinWidth == 100)
+            {
+                returned = true;
+                border.MinWidth = 0;
+            }
+        });
+
+        long start = Stopwatch.GetTimestamp();
+        long millisecond = Stopwatch.Frequency / 1000;
+        AnimationManager.Instance.UpdateAt(start);
+        AnimationManager.Instance.UpdateAt(start + (250 * millisecond));
+        Assert.IsTrue(returned);
+        Assert.IsTrue(border.GetPropertyValueTrace(FrameworkElement.MinWidthProperty).IsAnimated);
+
+        AnimationManager.Instance.UpdateAt(start + (300 * millisecond));
+        AnimationManager.Instance.UpdateAt(start + (400 * millisecond));
+        Assert.IsTrue(border.MinWidth is > 0 and < 100, $"half way back, at {border.MinWidth}");
+
+        AnimationManager.Instance.UpdateAt(start + (600 * millisecond));
+        Assert.AreEqual(0.0, border.MinWidth);
+        Assert.AreEqual(0, AnimationManager.Instance.ActiveCount);
     }
 }

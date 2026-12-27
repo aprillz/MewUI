@@ -208,9 +208,6 @@ internal sealed class PanelItemsPresenter : FrameworkElement, IItemsPresenter, I
             if (!_bound.TryGetValue(container, out var bound) || bound != (index, ItemBindingGeneration))
             {
                 BindContainer(container, index);
-
-                // It showed another item until now, and must not animate from that item's look.
-                ForceStyleSnapSubtree(container);
             }
         }
     }
@@ -227,20 +224,10 @@ internal sealed class PanelItemsPresenter : FrameworkElement, IItemsPresenter, I
 
     private void BindContainer(FrameworkElement container, int index)
     {
-        _contexts.Bind(container, _itemTemplate, _itemsSource.GetItem(index), index);
-        _resetHeld.NoteBound(container, ResetHeldContainers.KeyAt(_itemsSource, index));
+        object? key = ResetHeldContainers.KeyAt(_itemsSource, index);
+        _contexts.Bind(container, _itemTemplate, _itemsSource.GetItem(index), index, key);
+        _resetHeld.NoteBound(container, key);
         _bound[container] = (index, ItemBindingGeneration);
-    }
-
-    private static void ForceStyleSnapSubtree(FrameworkElement container)
-    {
-        VisualTree.Visit(container, static element =>
-        {
-            if (element is FrameworkElement frameworkElement)
-            {
-                frameworkElement.ForceStyleSnap();
-            }
-        });
     }
 
     private void RemoveContainer(int index)

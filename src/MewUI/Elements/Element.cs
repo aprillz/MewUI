@@ -131,6 +131,12 @@ public abstract partial class Element : MewObject
                 var previousParent = field;
                 field = value;
                 BumpContextVersionDeep();
+                if (value != null)
+                {
+                    // The callbacks below change values anywhere in the subtree, so all of it is held first.
+                    UIElement.HoldTransitionsUnder(this);
+                }
+
                 OnParentChanged();
 
                 if (Automation.AutomationGate.IsSupported)

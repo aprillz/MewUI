@@ -928,7 +928,7 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
     private FrameworkElement CreateItemContainer() => _contexts.Build(ItemTemplate);
 
     private void BindItemContainer(FrameworkElement element, int index)
-        => _contexts.Bind(element, ItemTemplate, ItemsSource.GetItem(index), index);
+        => _contexts.Bind(element, ItemTemplate, ItemsSource.GetItem(index), index, ResetHeldContainers.KeyAt(ItemsSource, index));
 
     private void UnbindItemContainer(FrameworkElement element) => _contexts.Unbind(element);
 
