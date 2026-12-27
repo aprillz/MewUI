@@ -256,18 +256,14 @@ public sealed partial class ScrollViewer : ContentControl
 
         if (_canScrollV)
         {
-            if (rectInViewer.Y < vp.Y)
-                newOffsetY = VerticalOffset - (vp.Y - rectInViewer.Y);
-            else if (rectInViewer.Bottom > vp.Bottom)
-                newOffsetY = VerticalOffset + (rectInViewer.Bottom - vp.Bottom);
+            newOffsetY += ItemsViewportMath.ComputeOffsetToBringIntoView(
+                rectInViewer.Y - vp.Y, rectInViewer.Height, vp.Height, currentOffset: 0);
         }
 
         if (_canScrollH)
         {
-            if (rectInViewer.X < vp.X)
-                newOffsetX = HorizontalOffset - (vp.X - rectInViewer.X);
-            else if (rectInViewer.Right > vp.Right)
-                newOffsetX = HorizontalOffset + (rectInViewer.Right - vp.Right);
+            newOffsetX += ItemsViewportMath.ComputeOffsetToBringIntoView(
+                rectInViewer.X - vp.X, rectInViewer.Width, vp.Width, currentOffset: 0);
         }
 
         // Clamp via ScrollController (DPI-aware pixel-accurate max) rather than raw extent arithmetic.

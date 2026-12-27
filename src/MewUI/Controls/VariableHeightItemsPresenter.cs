@@ -359,7 +359,8 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
         if (_pendingScrollIntoViewIndex is var requested && requested >= 0)
         {
             bool above = GetTop(requested) < offsetY;
-            if (above || GetTop(requested + 1) > offsetY + viewport.Height)
+            bool below = GetTop(requested + 1) > offsetY + viewport.Height;
+            if (NeedsScroll(above, below))
             {
                 anchor = AnchorAtRequest(viewport, above);
                 targetAnchored = true;
@@ -453,9 +454,15 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
         int index = _pendingScrollIntoViewIndex;
         MeasureRow(index, viewport);
 
-        // Following the end shows the end of the last row even when the row is taller than the viewport.
-        return new RowAnchor(index, above && !_followEndRequest ? 0 : viewport.Height - _heights.GetHeight(index));
+        // Following the end shows the end of the last row even when the row is taller than the viewport. Any other
+        // request moves the least, which for a taller row is the edge on the far side.
+        double height = _heights.GetHeight(index);
+        bool showsTop = !_followEndRequest && above == (height <= viewport.Height);
+        return new RowAnchor(index, showsTop ? 0 : viewport.Height - height);
     }
+
+    /// <summary>Whether a requested row past the given edges of the viewport has to move; one past both fills it already.</summary>
+    private bool NeedsScroll(bool above, bool below) => _followEndRequest ? above || below : above != below;
 
     private void MeasureRow(int index, RowViewport viewport)
     {
@@ -481,7 +488,7 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
         }
 
         above = top <= -onePx * 0.99;
-        return above || top + _heights.GetHeight(index) >= viewport.Height + onePx * 0.99;
+        return NeedsScroll(above, top + _heights.GetHeight(index) >= viewport.Height + onePx * 0.99);
     }
 
     /// <summary>

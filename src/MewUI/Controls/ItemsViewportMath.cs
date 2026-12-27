@@ -17,46 +17,40 @@ internal static class ItemsViewportMath
             return currentOffset;
         }
 
-        return ComputeScrollOffsetToBringItemRangeIntoView(
-            itemTop: index * itemHeight,
-            itemHeight: itemHeight,
-            viewportHeight: viewportHeight,
+        return ComputeOffsetToBringIntoView(
+            start: index * itemHeight,
+            length: itemHeight,
+            viewportLength: viewportHeight,
             currentOffset: currentOffset);
     }
 
     /// <summary>
-    /// Computes the scroll offset that brings an item with the given top/height into view.
-    /// Used by variable-height hosts that know the item's real Y range (e.g. via the
-    /// presenter's prefix sum) rather than assuming a uniform item height.
+    /// Returns the scroll offset that shows a range with the least movement, on either axis. A range longer than the
+    /// viewport moves only until it fills the viewport, and stays where it is when it already does.
     /// </summary>
-    public static double ComputeScrollOffsetToBringItemRangeIntoView(
-        double itemTop,
-        double itemHeight,
-        double viewportHeight,
+    public static double ComputeOffsetToBringIntoView(
+        double start,
+        double length,
+        double viewportLength,
         double currentOffset)
     {
-        if (itemHeight <= 0 || viewportHeight <= 0 ||
-            double.IsNaN(itemTop) || double.IsInfinity(itemTop) ||
-            double.IsNaN(itemHeight) || double.IsInfinity(itemHeight) ||
-            double.IsNaN(viewportHeight) || double.IsInfinity(viewportHeight) ||
-            double.IsNaN(currentOffset) || double.IsInfinity(currentOffset))
+        if (length <= 0 || viewportLength <= 0 ||
+            !double.IsFinite(start) || !double.IsFinite(length) ||
+            !double.IsFinite(viewportLength) || !double.IsFinite(currentOffset))
         {
             return currentOffset;
         }
 
-        double itemBottom = itemTop + itemHeight;
-
-        double newOffset = currentOffset;
-        if (itemTop < newOffset)
+        double end = start + length;
+        bool startsBefore = start < currentOffset;
+        bool endsAfter = end > currentOffset + viewportLength;
+        if (startsBefore == endsAfter)
         {
-            newOffset = itemTop;
-        }
-        else if (itemBottom > newOffset + viewportHeight)
-        {
-            newOffset = itemBottom - viewportHeight;
+            return currentOffset;
         }
 
-        return newOffset;
+        bool fits = length <= viewportLength;
+        return startsBefore == fits ? start : end - viewportLength;
     }
 
     public static void ComputeVisibleRange(

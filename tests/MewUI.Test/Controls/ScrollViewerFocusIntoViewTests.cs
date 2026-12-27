@@ -6,8 +6,8 @@ using MewUI.Test.Infrastructure;
 namespace MewUI.Test.Controls;
 
 /// <summary>
-/// Focus scroll must ignore a target that has no arranged box. An unarranged element reports
-/// Bounds of (0,0,0,0), which reads as the tree origin and drags every ancestor viewer to the top.
+/// Where a viewer scrolls when something inside it takes the focus. A target that has no arranged box is
+/// ignored: it reports Bounds of (0,0,0,0), which reads as the tree origin and drags every viewer to the top.
 /// </summary>
 [TestClass]
 [DoNotParallelize]
@@ -48,5 +48,33 @@ public sealed class ScrollViewerFocusIntoViewTests
 
         Assert.AreEqual(before, viewer.VerticalOffset, 0.01,
             $"An unarranged target moved the viewport from {before} to {viewer.VerticalOffset}.");
+    }
+
+    [TestMethod]
+    [DataRow(700, 700, DisplayName = "It reaches past both edges and stays")]
+    [DataRow(100, 200, DisplayName = "Its start is in view and moves to the top edge")]
+    [DataRow(1300, 1200, DisplayName = "Its end is in view and moves to the bottom edge")]
+    public void TargetLargerThanTheViewportMovesOnlyUntilItFillsIt(double offset, double expected)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("GDI backend is Windows-only.");
+            return;
+        }
+
+        var target = new Button { Width = 1200, Height = 1200, Margin = new Thickness(200) };
+        var viewer = new ScrollViewer { BorderThickness = 0, Padding = Thickness.Zero }
+            .VerticalScroll(ScrollMode.Visible).HorizontalScroll(ScrollMode.Visible).Content(new Border { Child = target });
+        using var window = HeadlessWindow.Create(200, 200);
+        window.Padding = Thickness.Zero;
+        window.Content = viewer;
+        window.PerformLayout();
+        viewer.SetScrollOffsets(offset, offset);
+        window.PerformLayout();
+
+        ((IFocusIntoViewHost)viewer).OnDescendantFocused(target);
+
+        Assert.AreEqual(expected, viewer.VerticalOffset, 0.5);
+        Assert.AreEqual(expected, viewer.HorizontalOffset, 0.5);
     }
 }

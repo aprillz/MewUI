@@ -148,16 +148,7 @@ internal sealed class PanelItemsPresenter : FrameworkElement, IItemsPresenter, I
             return;
         }
 
-        double target = _offset.Y;
-        if (top < target)
-        {
-            target = top;
-        }
-        else if (bottom > target + _viewport.Height)
-        {
-            target = bottom - _viewport.Height;
-        }
-
+        double target = ItemsViewportMath.ComputeOffsetToBringIntoView(top, bottom - top, _viewport.Height, _offset.Y);
         if (target != _offset.Y)
         {
             OffsetCorrectionRequested?.Invoke(new Point(_offset.X, target));
