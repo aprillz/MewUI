@@ -40,6 +40,10 @@ webView.SetVirtualHostNameToFolderMapping(
     Path.Combine(AppContext.BaseDirectory, "assets"),
     CoreWebView2HostResourceAccessKind.Allow);
 
+// Binding: Source and ZoomFactor also report what the user does in the browser
+webView.Bind(WebView2.SourceProperty, address, BindingMode.TwoWay);
+backButton.Bind(UIElement.IsEnabledProperty, webView, WebView2.CanGoBackProperty);
+
 // JavaScript execution
 string result = await webView.ExecuteScriptAsync("document.title");
 

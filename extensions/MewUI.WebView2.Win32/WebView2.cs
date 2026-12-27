@@ -37,6 +37,7 @@ public sealed partial class WebView2 : FrameworkElement
     private EventRegistrationToken _sourceChanged;
     private EventRegistrationToken _contentLoading;
     private EventRegistrationToken _zoomFactorChanged;
+    private EventRegistrationToken _historyChanged;
 
     private nint _hostHandle;
     private nint _hostWndProcPrev;
@@ -44,7 +45,8 @@ public sealed partial class WebView2 : FrameworkElement
     private string? _browserExecutableFolder;
     private string? _userDataFolder;
     private Rect _lastArrangedBounds;
-    private Color? _defaultBackgroundColor;
+    // Set while an assigned address waits for a window to start the browser in.
+    private bool _sourcePending;
     private readonly Dictionary<string, (string FolderPath, CoreWebView2HostResourceAccessKind AccessKind)> _virtualHostNameToFolderMappings = new(StringComparer.OrdinalIgnoreCase);
 
     private WebViewEnvironmentOptions? _options;
@@ -54,6 +56,41 @@ public sealed partial class WebView2 : FrameworkElement
     private static readonly nint _hostWndProcPtr = Marshal.GetFunctionPointerForDelegate(_hostWndProc);
 
     private delegate nint WndProcDelegate(nint hWnd, uint msg, nint wParam, nint lParam);
+
+    /// <summary>The URI of the top-level document; the browser keeps it at the page it shows.</summary>
+    public static readonly MewProperty<Uri?> SourceProperty =
+        MewProperty<Uri?>.Register<WebView2>(nameof(Source), null, MewPropertyOptions.None,
+            static (self, _, newValue) => self.OnSourceChanged(newValue));
+
+    /// <summary>The zoom factor; the browser keeps it at the zoom the user chose.</summary>
+    public static readonly MewProperty<double> ZoomFactorProperty =
+        MewProperty<double>.Register<WebView2>(nameof(ZoomFactor), 1.0, MewPropertyOptions.None,
+            static (self, _, _) => self.ApplyZoomFactor());
+
+    /// <summary>The background color behind a page that sets none; null keeps the WebView2 default.</summary>
+    public static readonly MewProperty<Color?> DefaultBackgroundColorProperty =
+        MewProperty<Color?>.Register<WebView2>(nameof(DefaultBackgroundColor), null, MewPropertyOptions.None,
+            static (self, _, _) => self.UpdateWebViewBackground(),
+            validate: static (_, value) => ThrowIfTranslucent(value));
+
+    // Published when the browser reports a change; the CLR getters read the live browser.
+    private static readonly MewPropertyKey<string?> DocumentTitlePropertyKey =
+        MewProperty<string?>.RegisterReadOnly<WebView2>(nameof(DocumentTitle), null);
+
+    /// <summary>The title of the current document.</summary>
+    public static readonly MewProperty<string?> DocumentTitleProperty = DocumentTitlePropertyKey.Property;
+
+    private static readonly MewPropertyKey<bool> CanGoBackPropertyKey =
+        MewProperty<bool>.RegisterReadOnly<WebView2>(nameof(CanGoBack), false);
+
+    /// <summary>Whether the browser can navigate backward.</summary>
+    public static readonly MewProperty<bool> CanGoBackProperty = CanGoBackPropertyKey.Property;
+
+    private static readonly MewPropertyKey<bool> CanGoForwardPropertyKey =
+        MewProperty<bool>.RegisterReadOnly<WebView2>(nameof(CanGoForward), false);
+
+    /// <summary>Whether the browser can navigate forward.</summary>
+    public static readonly MewProperty<bool> CanGoForwardProperty = CanGoForwardPropertyKey.Property;
 
     static WebView2()
     {
@@ -117,18 +154,37 @@ public sealed partial class WebView2 : FrameworkElement
     /// <summary>
     /// Gets or sets the URI of the top-level document.
     /// </summary>
+    /// <remarks>An address set before the browser is initialized is navigated to once it is.</remarks>
     public Uri? Source
     {
-        get => CoreWebView2?.Source;
+        get => IsInitialized ? CoreWebView2?.Source : GetValue(SourceProperty);
         set
         {
-            if (Source == value)
-            {
-                return;
-            }
+            var previous = GetValue(SourceProperty);
+            SetValue(SourceProperty, value);
 
-            _ = NavigateAsync(value);
+            // A canceled navigation leaves the address set while the browser stays where it was.
+            if (previous == value && GetValue(SourceProperty) == value && Source != value)
+            {
+                _ = NavigateToSourceAsync(value);
+            }
         }
+    }
+
+    private void OnSourceChanged(Uri? source)
+    {
+        // The browser reporting its own address asks for no navigation.
+        if (!IsInitialized || CoreWebView2?.Source != source)
+        {
+            _ = NavigateToSourceAsync(source);
+        }
+    }
+
+    private async Task NavigateToSourceAsync(Uri? source)
+    {
+        _sourcePending = false;
+        bool navigated = await NavigateWhenLoadedAsync(source);
+        _sourcePending = !navigated && !_disposed;
     }
 
     /// <summary>
@@ -149,6 +205,7 @@ public sealed partial class WebView2 : FrameworkElement
     /// <summary>
     /// Gets or sets the zoom factor for the WebView.
     /// </summary>
+    /// <remarks>A factor set before the browser is initialized is used once it is.</remarks>
     public double ZoomFactor
     {
         get
@@ -156,25 +213,35 @@ public sealed partial class WebView2 : FrameworkElement
             var controller = _controller;
             if (controller == null || controller.IsDisposed)
             {
-                return 1.0;
+                return GetValue(ZoomFactorProperty);
             }
 
             double zoomFactor = 1.0;
             controller.Object.get_ZoomFactor(ref zoomFactor);
             return zoomFactor;
         }
-        set
-        {
-            var controller = _controller;
-            if (controller == null || controller.IsDisposed)
-            {
-                return;
-            }
-
-            controller.Object.put_ZoomFactor(value);
-        }
+        set => SetValue(ZoomFactorProperty, value);
     }
 
+    private void ApplyZoomFactor()
+    {
+        double zoomFactor = GetValue(ZoomFactorProperty);
+        var controller = _controller;
+        if (controller == null || controller.IsDisposed || ZoomFactor == zoomFactor)
+        {
+            return;
+        }
+
+        controller.Object.put_ZoomFactor(zoomFactor);
+    }
+
+    private void PublishDocumentTitle() => SetValue(DocumentTitlePropertyKey, DocumentTitle);
+
+    private void PublishHistory()
+    {
+        SetValue(CanGoBackPropertyKey, CanGoBack);
+        SetValue(CanGoForwardPropertyKey, CanGoForward);
+    }
 
     protected override void OnThemeChanged(Theme oldTheme, Theme newTheme)
     {
@@ -328,18 +395,17 @@ public sealed partial class WebView2 : FrameworkElement
     /// <remarks>Setting null after a color was applied does not restore the WebView2 default.</remarks>
     public Color? DefaultBackgroundColor
     {
-        get => _defaultBackgroundColor;
-        set
-        {
-            if (value is not null && value.Value.A > 0 && value.Value.A < 255)
-            {
-                throw new ArgumentException(
-                    "DefaultBackgroundColor does not support translucent colors. Use null, a fully opaque color, or a fully transparent color.",
-                    nameof(value));
-            }
+        get => GetValue(DefaultBackgroundColorProperty);
+        set => SetValue(DefaultBackgroundColorProperty, value);
+    }
 
-            _defaultBackgroundColor = value;
-            UpdateWebViewBackground();
+    private static void ThrowIfTranslucent(Color? value)
+    {
+        if (value is not null && value.Value.A > 0 && value.Value.A < 255)
+        {
+            throw new ArgumentException(
+                "DefaultBackgroundColor does not support translucent colors. Use null, a fully opaque color, or a fully transparent color.",
+                nameof(value));
         }
     }
 
@@ -425,15 +491,12 @@ public sealed partial class WebView2 : FrameworkElement
             return;
         }
 
-        Source = null;
-
+        // The content replaces the address, which the browser then reports as its blank page.
+        coreWebView2.Navigate("about:blank");
         if (!string.IsNullOrEmpty(htmlContent))
         {
             coreWebView2.NavigateToString(htmlContent);
-            return;
         }
-
-        coreWebView2.Navigate("about:blank");
     }
 
     /// <summary>
@@ -468,27 +531,38 @@ public sealed partial class WebView2 : FrameworkElement
         => CoreWebView2?.PostWebMessageAsString(webMessageAsString);
 
     /// <summary>Navigates to <paramref name="source"/> once the browser is initialized, or to about:blank when it is null.</summary>
-    public async Task NavigateAsync(Uri? source)
+    public Task NavigateAsync(Uri? source) => NavigateWhenLoadedAsync(source);
+
+    /// <summary>Returns false when there is no browser to navigate, since the control is in no window yet or is disposed.</summary>
+    private async Task<bool> NavigateWhenLoadedAsync(Uri? source)
     {
         if (_disposed)
         {
-            return;
+            return false;
         }
 
         await EnsureWebView2LoadedAsync();
+        return TryNavigate(source);
+    }
+
+    private bool TryNavigate(Uri? source)
+    {
         var coreWebView2 = CoreWebView2;
         if (coreWebView2 == null || coreWebView2.IsDisposed)
         {
-            return;
+            return false;
         }
 
         if (source != null)
         {
             coreWebView2.Navigate(source);
-            return;
+        }
+        else
+        {
+            coreWebView2.Navigate("about:blank");
         }
 
-        coreWebView2.Navigate("about:blank");
+        return true;
     }
 
     protected override Size MeasureContent(Size availableSize) => new(320, 240);
@@ -627,6 +701,12 @@ public sealed partial class WebView2 : FrameworkElement
                 _controller?.Object.remove_ZoomFactorChanged(_zoomFactorChanged);
                 _zoomFactorChanged.value = 0;
             }
+
+            if (_historyChanged.value != 0)
+            {
+                _webView2?.Object.remove_HistoryChanged(_historyChanged);
+                _historyChanged.value = 0;
+            }
         }
         catch
         {
@@ -648,6 +728,8 @@ public sealed partial class WebView2 : FrameworkElement
         CoreWebView2 = null;
         _webView2?.Dispose();
         _webView2 = null;
+        PublishDocumentTitle();
+        PublishHistory();
 
         if (_hostHandle != 0)
         {
@@ -785,6 +867,7 @@ public sealed partial class WebView2 : FrameworkElement
                     _webView2 = new ComObject<ICoreWebView2>(webView);
                     CoreWebView2 = new CoreWebView2(_webView2);
                     ApplyPendingVirtualHostNameToFolderMappings();
+                    ApplyZoomFactor();
 
                     // Configure defaults.
                     _webView2.Object.get_Settings(out var settingsObj).ThrowOnError();
@@ -821,6 +904,7 @@ public sealed partial class WebView2 : FrameworkElement
                     _webView2.Object.add_DocumentTitleChanged(
                         new CoreWebView2DocumentTitleChangedEventHandler((sender, _) =>
                         {
+                            PublishDocumentTitle();
                             sender.get_DocumentTitle(out var title);
                             try
                             {
@@ -850,8 +934,15 @@ public sealed partial class WebView2 : FrameworkElement
 
                     _webView2.Object.add_SourceChanged(
                         new CoreWebView2SourceChangedEventHandler((_, args) =>
-                            SourceChanged?.Invoke(new WebViewSourceChangedEventArgs(args))),
+                        {
+                            CommitTargetValue(SourceProperty, CoreWebView2?.Source);
+                            SourceChanged?.Invoke(new WebViewSourceChangedEventArgs(args));
+                        }),
                         ref _sourceChanged);
+
+                    _webView2.Object.add_HistoryChanged(
+                        new CoreWebView2HistoryChangedEventHandler((_, _) => PublishHistory()),
+                        ref _historyChanged);
 
                     _webView2.Object.add_ContentLoading(
                         new CoreWebView2ContentLoadingEventHandler((_, args) =>
@@ -860,13 +951,22 @@ public sealed partial class WebView2 : FrameworkElement
 
                     _controller.Object.add_ZoomFactorChanged(
                         new CoreWebView2ZoomFactorChangedEventHandler((_, _) =>
-                            ZoomFactorChanged?.Invoke()),
+                        {
+                            CommitTargetValue(ZoomFactorProperty, ZoomFactor);
+                            ZoomFactorChanged?.Invoke();
+                        }),
                         ref _zoomFactorChanged);
 
                     CoreWebView2InitializationCompleted?.Invoke(new WebViewInitializationCompletedEventArgs(true, null));
 
                     UpdateWebViewBounds();
                     UpdateWebViewVisibility();
+                    if (_sourcePending)
+                    {
+                        _sourcePending = false;
+                        TryNavigate(GetValue(SourceProperty));
+                    }
+
                     tcs.TrySetResult(_webView2);
                 }
                 catch (Exception ex)
@@ -965,7 +1065,7 @@ public sealed partial class WebView2 : FrameworkElement
 
     private void UpdateWebViewBackground()
     {
-        if (_disposed || _defaultBackgroundColor is null)
+        if (_disposed || DefaultBackgroundColor is not Color color)
         {
             return;
         }
@@ -982,7 +1082,6 @@ public sealed partial class WebView2 : FrameworkElement
                 "DefaultBackgroundColor is not supported by this WebView2 controller.");
         }
 
-        var color = _defaultBackgroundColor.Value;
         var webView2Color = new COREWEBVIEW2_COLOR()
         {
             A = color.A,
