@@ -152,11 +152,8 @@ public class SkiaCanvasView : FrameworkElement, IPixelBufferSource
         EnsureCpuSurface(width, height);
         if (_cpuSurface is null) return;
 
-        var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
-        var canvas = _cpuSurface.Canvas;
-        canvas.Clear(SKColors.Transparent);
-        PaintSurface?.Invoke(canvas, info);
-        canvas.Flush();
+        InvokePainter(_cpuSurface, width, height);
+        _cpuSurface.Canvas.Flush();
 
         _cpuVersion++;
         _cpuImage ??= GetGraphicsFactory().CreateImageView((IPixelBufferSource)this);
