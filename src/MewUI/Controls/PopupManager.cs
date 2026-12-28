@@ -18,8 +18,8 @@ internal sealed class PopupManager
 
     private readonly Window _window;
     private readonly List<PopupEntry> _popups = new();
-    private readonly InSurfacePopupHost _inSurfaceHost;
-    private readonly NativePopupHost _nativeHost;
+    private InSurfacePopupHost? _inSurfaceHost;
+    private NativePopupHost? _nativeHost;
 
     private ToolTip? _toolTip;
     private Popup? _toolTipPopup;
@@ -36,11 +36,17 @@ internal sealed class PopupManager
     public PopupManager(Window window)
     {
         _window = window;
-        _inSurfaceHost = new InSurfacePopupHost(window, _popups);
-        _nativeHost = new NativePopupHost(window, _popups);
     }
 
-    private IPopupHost ResolveHost() => PreferNativePopups ? _nativeHost : _inSurfaceHost;
+    private IPopupHost ResolveHost()
+    {
+        if (PreferNativePopups)
+        {
+            return _nativeHost ??= new NativePopupHost(_window, _popups);
+        }
+
+        return _inSurfaceHost ??= new InSurfacePopupHost(_window, _popups);
+    }
 
     internal int Count => _popups.Count;
 
@@ -48,14 +54,14 @@ internal sealed class PopupManager
 
     internal bool HasAny => _popups.Count > 0;
 
-    internal bool HasLayoutDirty() => _inSurfaceHost.HasLayoutDirty() || _nativeHost.HasLayoutDirty();
+    internal bool HasLayoutDirty() => _inSurfaceHost?.HasLayoutDirty() == true || _nativeHost?.HasLayoutDirty() == true;
 
     internal void LayoutDirtyPopups()
     {
         OpenPendingPopups();
         var moved = RefreshPopupPlacements();
-        _inSurfaceHost.LayoutDirty();
-        _nativeHost.LayoutDirty();
+        _inSurfaceHost?.LayoutDirty();
+        _nativeHost?.LayoutDirty();
 
         // Raised once the walk is over, so a handler may open and close popups.
         if (moved != null)
@@ -230,11 +236,16 @@ internal sealed class PopupManager
     }
 
     // Native popups draw into their own windows, so only the in-surface host paints/hit-tests the owner surface.
-    internal void Render(IGraphicsContext context) => _inSurfaceHost.Render(context);
+    internal void Render(IGraphicsContext context) => _inSurfaceHost?.Render(context);
 
     /// <summary>Adds what each popup shown inside the owner surface draws, in the order they are drawn.</summary>
     internal void CollectInSurfaceRoots(List<UIElement> roots)
     {
+        if (_inSurfaceHost == null)
+        {
+            return;
+        }
+
         for (int index = 0; index < _popups.Count; index++)
         {
             var entry = _popups[index];
@@ -245,7 +256,7 @@ internal sealed class PopupManager
         }
     }
 
-    internal UIElement? HitTest(Point point) => _inSurfaceHost.HitTest(point);
+    internal UIElement? HitTest(Point point) => _inSurfaceHost?.HitTest(point);
 
     /// <summary>Follows a theme change the popups' own elements have already been told of.</summary>
     internal void OnThemeChanged(Theme oldTheme, Theme newTheme)
@@ -259,8 +270,8 @@ internal sealed class PopupManager
     /// <summary>Follows a DPI change the popups' own elements have already been told of.</summary>
     internal void OnDpiChanged()
     {
-        _inSurfaceHost.OnDpiChanged();
-        _nativeHost.OnDpiChanged();
+        _inSurfaceHost?.OnDpiChanged();
+        _nativeHost?.OnDpiChanged();
     }
 
     internal void CollectRoots(List<Element> roots)
@@ -460,7 +471,7 @@ internal sealed class PopupManager
     private Point? ResolvePinnedClientOrigin(UIElement owner, IPopupHost? host, bool pinToScreen)
     {
         // A popup drawn inside the owner surface moves with the owner whatever is remembered.
-        if (!ReferenceEquals(host, _nativeHost) || _window.Handle == 0)
+        if (_nativeHost == null || !ReferenceEquals(host, _nativeHost) || _window.Handle == 0)
         {
             return null;
         }

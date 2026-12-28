@@ -83,6 +83,35 @@ public sealed class PopupNestingTests
     }
 
     [TestMethod]
+    public void PopupHosts_AreCreatedOnlyForTheModeInUse()
+    {
+        if (SkipOnNonWindows()) return;
+
+        const BindingFlags FIELDS = BindingFlags.NonPublic | BindingFlags.Instance;
+        var (window, anchor, _) = HostAnchor();
+        var manager = (PopupManager)Manager(window);
+        var inSurface = typeof(PopupManager).GetField("_inSurfaceHost", FIELDS)!;
+        var native = typeof(PopupManager).GetField("_nativeHost", FIELDS)!;
+        var roots = new List<UIElement>();
+        manager.OnDpiChanged();
+        manager.CollectInSurfaceRoots(roots);
+        Assert.IsFalse(manager.HasLayoutDirty());
+        Assert.IsNull(manager.HitTest(new Point(10, 10)));
+        Assert.IsNull(inSurface.GetValue(manager));
+        Assert.IsNull(native.GetValue(manager));
+
+        var inner = OpenPanel(window, anchor, new Rect(200, 200, 100, 60));
+        var host = inSurface.GetValue(manager);
+        Assert.IsNotNull(host);
+        OpenPanel(window, inner, new Rect(320, 200, 60, 60));
+        manager.CollectInSurfaceRoots(roots);
+        Assert.HasCount(2, roots);
+        Assert.AreSame(host, inSurface.GetValue(manager));
+        Assert.IsNull(native.GetValue(manager));
+        window.Close();
+    }
+
+    [TestMethod]
     public void ClosingTheParent_ClosesTheChild()
     {
         if (SkipOnNonWindows()) return;
