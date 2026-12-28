@@ -428,7 +428,7 @@ public sealed class TextEditorSession
     private int[] GetTextElementStarts(int position, bool backward)
     {
         int probe = backward && position > 0 ? position - 1 : position;
-        var line = Document.GetLineByOffset(Math.Clamp(probe, 0, Document.TextLength));
+        var line = Document.GetLogicalLineByOffset(Math.Clamp(probe, 0, Document.TextLength));
         if (_textElementVersion == Document.Version &&
             _textElementLineOffset == line.Offset &&
             _textElementLineTotalLength == line.TotalLength)

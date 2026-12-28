@@ -5,12 +5,6 @@ internal readonly record struct EditableLineRecord(int Length, int DelimiterLeng
     public int TotalLength => Length + DelimiterLength;
 }
 
-internal readonly record struct EditableLinePosition(
-    int LineNumber,
-    int Offset,
-    int Length,
-    int DelimiterLength);
-
 /// <summary>
 /// Implicit treap of logical-line lengths. Prefix character counts and line lookup remain
 /// logarithmic while edits add or remove lines without shifting every following offset.
@@ -32,7 +26,23 @@ internal sealed class EditableLineIndex
         }
     }
 
-    public EditableLinePosition GetByNumber(int lineNumber)
+    public LogicalTextLine GetByNumber(int lineNumber) => GetByNumber(lineNumber, out _);
+
+    public LogicalTextLine GetByOffset(int offset, int textLength) => GetByOffset(offset, textLength, out _);
+
+    public IReadOnlyDocumentLine GetSnapshotByNumber(int lineNumber, ITextSource text)
+    {
+        var line = GetByNumber(lineNumber, out var node);
+        return node.GetSnapshot(line, text);
+    }
+
+    public IReadOnlyDocumentLine GetSnapshotByOffset(int offset, ITextSource text)
+    {
+        var line = GetByOffset(offset, text.TextLength, out var node);
+        return node.GetSnapshot(line, text);
+    }
+
+    private LogicalTextLine GetByNumber(int lineNumber, out Node node)
     {
         if ((uint)lineNumber >= (uint)Count)
         {
@@ -54,11 +64,12 @@ internal sealed class EditableLineIndex
             offset += GetTotalLength(current.Left);
             if (remaining == leftCount)
             {
-                return new EditableLinePosition(
+                node = current;
+                return new LogicalTextLine(
                     lineNumber,
                     offset,
                     current.Record.Length,
-                    current.Record.DelimiterLength);
+                    current.Record.TotalLength);
             }
 
             offset += current.Record.TotalLength;
@@ -69,7 +80,7 @@ internal sealed class EditableLineIndex
         throw new InvalidOperationException("The line index is inconsistent.");
     }
 
-    public EditableLinePosition GetByOffset(int offset, int textLength)
+    private LogicalTextLine GetByOffset(int offset, int textLength, out Node node)
     {
         if (offset < 0 || offset > textLength)
         {
@@ -77,7 +88,7 @@ internal sealed class EditableLineIndex
         }
         if (offset == textLength)
         {
-            return GetByNumber(Count - 1);
+            return GetByNumber(Count - 1, out node);
         }
 
         int lineNumber = 0;
@@ -99,11 +110,12 @@ internal sealed class EditableLineIndex
             lineNumber += leftCount;
             if (remaining < current.Record.TotalLength)
             {
-                return new EditableLinePosition(
+                node = current;
+                return new LogicalTextLine(
                     lineNumber,
                     lineOffset,
                     current.Record.Length,
-                    current.Record.DelimiterLength);
+                    current.Record.TotalLength);
             }
 
             remaining -= current.Record.TotalLength;
@@ -112,7 +124,7 @@ internal sealed class EditableLineIndex
             current = current.Right;
         }
 
-        return GetByNumber(Count - 1);
+        return GetByNumber(Count - 1, out node);
     }
 
     public void SetLineLength(int lineNumber, int length)
@@ -230,6 +242,23 @@ internal sealed class EditableLineIndex
 
     private sealed class Node(EditableLineRecord record, uint priority)
     {
+        private DocumentLineSnapshot? _snapshot;
+
+        public IReadOnlyDocumentLine GetSnapshot(LogicalTextLine line, ITextSource text)
+        {
+            // Edits above this node can shift its number and offset while a caller retains the old snapshot.
+            string delimiter = Record.DelimiterLength switch
+            {
+                0 => string.Empty,
+                2 => "\r\n",
+                _ => text.GetCharAt(line.Offset + line.Length) == '\r' ? "\r" : "\n",
+            };
+            if (_snapshot == null || _snapshot.Line != line || _snapshot.Delimiter != delimiter)
+                _snapshot = new DocumentLineSnapshot(line, delimiter);
+
+            return _snapshot;
+        }
+
         public EditableLineRecord Record { get; set; } = record;
         public uint Priority { get; } = priority;
         public Node? Left { get; set; }

@@ -158,8 +158,8 @@ public sealed class TextViewLayout : ITextViewLayout
             return;
         }
 
-        int firstLine = _document.GetLineByOffset(Math.Clamp(change.Offset, 0, _document.TextLength)).LineNumber;
-        int lastLine = _document.GetLineByOffset(
+        int firstLine = _document.GetLogicalLineByOffset(Math.Clamp(change.Offset, 0, _document.TextLength)).LineNumber;
+        int lastLine = _document.GetLogicalLineByOffset(
             Math.Clamp(change.Offset + change.InsertedLength, 0, _document.TextLength)).LineNumber;
         lastLine = Math.Max(lastLine, SpliceStates(firstLine, lastLine));
         DirtyLines(ExpandToCoveringLine(firstLine), lastLine);
@@ -195,9 +195,9 @@ public sealed class TextViewLayout : ITextViewLayout
         int start = Math.Clamp(offset, 0, _document.TextLength);
         int end = Math.Clamp(offset + length, start, _document.TextLength);
         int firstLine = Math.Clamp(
-            _document.GetLineByOffset(start).LineNumber, 0, Math.Max(0, _states.Count - 1));
+            _document.GetLogicalLineByOffset(start).LineNumber, 0, Math.Max(0, _states.Count - 1));
         int lastLine = Math.Clamp(
-            _document.GetLineByOffset(end).LineNumber, firstLine, Math.Max(0, _states.Count - 1));
+            _document.GetLogicalLineByOffset(end).LineNumber, firstLine, Math.Max(0, _states.Count - 1));
 
         DirtyLines(ExpandToCoveringLine(firstLine), lastLine);
         MaterializeViewport();
@@ -258,7 +258,7 @@ public sealed class TextViewLayout : ITextViewLayout
                 offset += element.DocumentLength;
                 if (offset > lineEnd)
                 {
-                    var reached = _document.GetLineByOffset(Math.Min(offset, _document.TextLength));
+                    var reached = _document.GetLogicalLineByOffset(Math.Min(offset, _document.TextLength));
                     lineEnd = Math.Max(lineEnd, reached.Offset + reached.Length);
                 }
                 break;
@@ -282,7 +282,7 @@ public sealed class TextViewLayout : ITextViewLayout
         }
 
         int lastLine = Math.Min(
-            _document.GetLineByOffset(Math.Clamp(spanEnd, 0, _document.TextLength)).LineNumber, _states.Count - 1);
+            _document.GetLogicalLineByOffset(Math.Clamp(spanEnd, 0, _document.TextLength)).LineNumber, _states.Count - 1);
         state.CoveredLines = Math.Max(0, lastLine - lineNumber);
         for (int candidate = lineNumber + 1; candidate <= lastLine; candidate++)
         {
@@ -370,11 +370,11 @@ public sealed class TextViewLayout : ITextViewLayout
         }
 
         documentOffset = Math.Clamp(documentOffset, 0, _document.TextLength);
-        var source = _document.GetLineByOffset(documentOffset);
+        var source = _document.GetLogicalLineByOffset(documentOffset);
         int visibleLineNumber = FindVisibleCaretLine(source.LineNumber);
         if (visibleLineNumber != source.LineNumber)
         {
-            source = _document.GetLineByNumber(visibleLineNumber);
+            source = _document.GetLogicalLineByNumber(visibleLineNumber);
             documentOffset = source.Offset + source.Length;
         }
         double lineY = GetLineY(source.LineNumber);
@@ -403,7 +403,7 @@ public sealed class TextViewLayout : ITextViewLayout
             return null;
         }
 
-        var source = _document.GetLineByOffset(Math.Clamp(documentOffset, 0, _document.TextLength));
+        var source = _document.GetLogicalLineByOffset(Math.Clamp(documentOffset, 0, _document.TextLength));
         var state = _states[source.LineNumber];
         if (state.VirtualNoWrap is { } estimate)
         {
@@ -423,11 +423,11 @@ public sealed class TextViewLayout : ITextViewLayout
         }
 
         documentOffset = Math.Clamp(documentOffset, 0, _document.TextLength);
-        var source = _document.GetLineByOffset(documentOffset);
+        var source = _document.GetLogicalLineByOffset(documentOffset);
         int visibleLineNumber = FindVisibleCaretLine(source.LineNumber);
         if (visibleLineNumber != source.LineNumber)
         {
-            source = _document.GetLineByNumber(visibleLineNumber);
+            source = _document.GetLogicalLineByNumber(visibleLineNumber);
             documentOffset = source.Offset + source.Length;
         }
         return GetOrCreateLine(
@@ -523,7 +523,7 @@ public sealed class TextViewLayout : ITextViewLayout
         int? sourceOffset = null)
     {
         var state = _states[lineNumber];
-        var source = _document.GetLineByNumber(lineNumber);
+        var source = _document.GetLogicalLineByNumber(lineNumber);
         if (sourceOffset.HasValue && state.VirtualNoWrap is not null &&
             state.Layout is not null && !state.Dirty &&
             state.SourceLine == lineNumber && state.SourceOffset == source.Offset && state.SourceLength == source.Length &&
@@ -746,19 +746,19 @@ public sealed class TextViewLayout : ITextViewLayout
         return layout;
     }
 
-    private bool ShouldVirtualizeWrap(IReadOnlyDocumentLine source)
+    private bool ShouldVirtualizeWrap(LogicalTextLine source)
         => _paragraph.Wrapping == TextWrapping.Wrap &&
            source.Length >= VIRTUAL_WRAP_LINE_THRESHOLD &&
            double.IsFinite(Viewport.Width) &&
            Viewport.Width > 0;
 
-    private bool ShouldVirtualizeNoWrap(IReadOnlyDocumentLine source)
+    private bool ShouldVirtualizeNoWrap(LogicalTextLine source)
         => _paragraph.Wrapping == TextWrapping.NoWrap &&
            source.Length >= VIRTUAL_NOWRAP_LINE_THRESHOLD &&
            double.IsFinite(Viewport.Width) &&
            Viewport.Width > 0;
 
-    private void InitializeVirtualWrapState(int lineNumber, LineState state, IReadOnlyDocumentLine source)
+    private void InitializeVirtualWrapState(int lineNumber, LineState state, LogicalTextLine source)
     {
         state.Virtual = null;
         state.VirtualNoWrap = null;
@@ -786,7 +786,7 @@ public sealed class TextViewLayout : ITextViewLayout
         state.Width = Viewport.Width;
     }
 
-    private void InitializeVirtualNoWrapState(int lineNumber, LineState state, IReadOnlyDocumentLine source)
+    private void InitializeVirtualNoWrapState(int lineNumber, LineState state, LogicalTextLine source)
     {
         state.Virtual = null;
         state.VirtualNoWrap = null;
@@ -851,7 +851,7 @@ public sealed class TextViewLayout : ITextViewLayout
             Transient = true
         }).MeasuredSize.Width;
 
-    private void NormalizeSliceBoundary(IReadOnlyDocumentLine source, ref int start, ref int length)
+    private void NormalizeSliceBoundary(LogicalTextLine source, ref int start, ref int length)
     {
         if (start > 0 && start < source.Length &&
             char.IsLowSurrogate(_document.GetCharAt(source.Offset + start)))
@@ -916,13 +916,21 @@ public sealed class TextViewLayout : ITextViewLayout
 
     private void ApplyLineCollapsing()
     {
-        if (_extensions.LineCollapsers.Count == 0) return;
+        var collapsers = _extensions.LineCollapsers;
+        if (collapsers.Count == 0) return;
         _materializedValid = false;
         for (int lineNumber = 0; lineNumber < _states.Count; lineNumber++)
         {
-            var source = _document.GetLineByNumber(lineNumber);
-            var logical = new LogicalTextLine(source.LineNumber, source.Offset, source.Length, source.TotalLength);
-            bool collapsed = _extensions.LineCollapsers.Any(collapser => collapser.IsCollapsed(logical));
+            var logical = _document.GetLogicalLineByNumber(lineNumber);
+            bool collapsed = false;
+            for (int index = 0; index < collapsers.Count; index++)
+            {
+                if (collapsers[index].IsCollapsed(logical))
+                {
+                    collapsed = true;
+                    break;
+                }
+            }
             var state = _states[lineNumber];
             state.Collapsed = collapsed;
             if (collapsed)
