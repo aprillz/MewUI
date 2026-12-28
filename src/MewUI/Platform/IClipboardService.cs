@@ -15,4 +15,20 @@ public interface IClipboardService
     /// query should; the default reads the text and throws it away.
     /// </remarks>
     bool HasText() => TryGetText(out _);
+
+    /// <summary>Reads the clipboard text without blocking the caller; the result is <see langword="null"/> when the clipboard holds no text.</summary>
+    /// <remarks>Call it on the UI thread. The default completes at once with <see cref="TryGetText"/>.</remarks>
+    ValueTask<string?> GetTextAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(TryGetText(out string text) ? text : null);
+    }
+
+    /// <summary>Places <paramref name="text"/> on the clipboard without blocking the caller; the result is <see langword="false"/> when the clipboard could not be written.</summary>
+    /// <remarks>Call it on the UI thread. The default completes at once with <see cref="TrySetText"/>.</remarks>
+    ValueTask<bool> SetTextAsync(string text, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(TrySetText(text));
+    }
 }
