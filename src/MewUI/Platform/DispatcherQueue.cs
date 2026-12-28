@@ -7,7 +7,9 @@ internal sealed class DispatcherQueue
 {
     internal readonly struct WorkItem
     {
-        public Action? Action { get; init; }
+        public Delegate? Callback { get; init; }
+        public object? State { get; init; }
+        public int Sequence { get; init; }
         public DispatcherMergeKey? MergeKey { get; init; }
         public ManualResetEventSlim? Signal { get; init; }
         public DispatcherOperation? Operation { get; init; }
@@ -17,7 +19,7 @@ internal sealed class DispatcherQueue
     internal static readonly TimeSpan BackgroundSlice = TimeSpan.FromMilliseconds(5);
 
     private readonly ConcurrentQueue<WorkItem>[] _queues;
-    private readonly ConcurrentDictionary<DispatcherMergeKey, byte> _mergeKeys = new();
+    private readonly HashSet<DispatcherMergeKey> _mergeKeys = new();
 
     public bool HasWork
     {
@@ -47,7 +49,13 @@ internal sealed class DispatcherQueue
     public void Enqueue(DispatcherPriority priority, Action action)
     {
         ArgumentNullException.ThrowIfNull(action);
-        EnqueueInternal(priority, new WorkItem { Action = action });
+        EnqueueInternal(priority, new WorkItem { Callback = action });
+    }
+
+    internal void Enqueue(DispatcherPriority priority, Action<int> callback, int sequence)
+    {
+        ArgumentNullException.ThrowIfNull(callback);
+        EnqueueInternal(priority, new WorkItem { Callback = callback, Sequence = sequence });
     }
 
     public DispatcherOperation EnqueueWithOperation(DispatcherPriority priority, Action action)
@@ -63,20 +71,23 @@ internal sealed class DispatcherQueue
         ArgumentNullException.ThrowIfNull(mergeKey);
         ArgumentNullException.ThrowIfNull(action);
 
-        if (!_mergeKeys.TryAdd(mergeKey, 0))
+        lock (_mergeKeys)
         {
-            return false;
+            if (!_mergeKeys.Add(mergeKey))
+            {
+                return false;
+            }
         }
 
-        EnqueueInternal(priority, new WorkItem { Action = action, MergeKey = mergeKey });
+        EnqueueInternal(priority, new WorkItem { Callback = action, MergeKey = mergeKey });
         return true;
     }
 
-    public void EnqueueWithSignal(DispatcherPriority priority, Action action, ManualResetEventSlim signal)
+    internal void EnqueueCallback(DispatcherPriority priority, SendOrPostCallback callback, object? state,
+        ManualResetEventSlim? signal = null)
     {
-        ArgumentNullException.ThrowIfNull(action);
-        ArgumentNullException.ThrowIfNull(signal);
-        EnqueueInternal(priority, new WorkItem { Action = action, Signal = signal });
+        ArgumentNullException.ThrowIfNull(callback);
+        EnqueueInternal(priority, new WorkItem { Callback = callback, State = state, Signal = signal });
     }
 
     /// <summary>
@@ -130,30 +141,42 @@ internal sealed class DispatcherQueue
                 // fresh item instead of being silently dropped by EnqueueMerged.
                 if (item.MergeKey != null)
                 {
-                    _mergeKeys.TryRemove(item.MergeKey, out _);
+                    lock (_mergeKeys)
+                    {
+                        _mergeKeys.Remove(item.MergeKey);
+                    }
                 }
 
                 bool faulted = false;
                 try
                 {
-                    Action action;
                     if (op != null)
                     {
                         if (!op.TryMarkExecuting())
-                        {
                             continue;
-                        }
 
-                        action = op.TakeActionForExecution();
+                        processedAny = true;
+                        var operationAction = op.TakeActionForExecution();
+                        operationAction();
                     }
                     else
                     {
-                        action = item.Action
-                            ?? throw new InvalidOperationException("Dispatcher work item has no action.");
+                        processedAny = true;
+                        switch (item.Callback)
+                        {
+                            case Action action:
+                                action();
+                                break;
+                            case Action<int> sequenced:
+                                sequenced(item.Sequence);
+                                break;
+                            case SendOrPostCallback callback:
+                                callback(item.State);
+                                break;
+                            default:
+                                throw new InvalidOperationException("Dispatcher work item has no callback.");
+                        }
                     }
-
-                    processedAny = true;
-                    action();
                 }
                 catch (Exception ex)
                 {

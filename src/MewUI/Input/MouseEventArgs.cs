@@ -133,7 +133,9 @@ public class MouseEventArgs
     /// <remarks>
     /// Equivalent to WPF's <c>MouseEventArgs.GetPosition</c> behavior.
     /// </remarks>
-    public Point GetPosition(UIElement relativeTo)
+    public Point GetPosition(UIElement relativeTo) => TranslatePosition(Position, relativeTo);
+
+    internal static Point TranslatePosition(Point position, UIElement relativeTo)
     {
         ArgumentNullException.ThrowIfNull(relativeTo);
 
@@ -143,7 +145,7 @@ public class MouseEventArgs
             throw new InvalidOperationException("The visual is not connected to a window.");
         }
 
-        return window.TranslatePoint(Position, relativeTo);
+        return window.TranslatePoint(position, relativeTo);
     }
 }
 
@@ -181,4 +183,87 @@ public class MouseWheelEventArgs : MouseEventArgs
     {
         Delta = delta;
     }
+}
+
+/// <summary>Pointer data for one synchronous route, shared by reference across the bubbling elements.</summary>
+internal ref struct PointerInput
+{
+    private readonly UIElement? _originalSource;
+    private readonly Point _screenPosition;
+    private readonly bool _rightButton;
+    private readonly bool _middleButton;
+    private readonly ModifierKeys _modifiers;
+    private MouseEventArgs? _args;
+    private bool _handled;
+
+    internal Point Position { get; }
+    internal bool LeftButton { get; }
+    internal PointerType PointerType { get; }
+    internal Vector Delta { get; }
+
+    internal PointerInput(UIElement source, Point position, Point screenPosition, bool leftButton,
+        bool rightButton, bool middleButton, ModifierKeys modifiers, PointerType pointerType, Vector delta = default)
+    {
+        _originalSource = source;
+        Position = position;
+        _screenPosition = screenPosition;
+        LeftButton = leftButton;
+        _rightButton = rightButton;
+        _middleButton = middleButton;
+        _modifiers = modifiers;
+        PointerType = pointerType;
+        Delta = delta;
+    }
+
+    internal PointerInput(MouseEventArgs args)
+    {
+        _args = args;
+        Position = args.Position;
+        LeftButton = args.LeftButton;
+        PointerType = args.PointerType;
+        if (args is MouseWheelEventArgs wheel)
+            Delta = wheel.Delta;
+    }
+
+    internal bool Handled
+    {
+        readonly get => _args?.Handled ?? _handled;
+        set
+        {
+            if (_args != null)
+                _args.Handled = value;
+            else
+                _handled = value;
+        }
+    }
+
+    internal readonly Point GetPosition(UIElement relativeTo)
+        => MouseEventArgs.TranslatePosition(Position, relativeTo);
+
+    internal readonly void SetSource(UIElement source)
+    {
+        // An earlier subscriber can still inspect its args at an ancestor with no subscribers.
+        if (_args != null)
+            _args.Source = source;
+    }
+
+    internal MouseEventArgs GetMouseArgs(UIElement source)
+        => _args ??= new MouseEventArgs(Position, _screenPosition, MouseButton.Left,
+            LeftButton, _rightButton, _middleButton, modifiers: _modifiers)
+        {
+            OriginalSource = _originalSource,
+            Source = source,
+            PointerType = PointerType,
+            Handled = _handled,
+        };
+
+    internal MouseWheelEventArgs GetWheelArgs(UIElement source)
+        => (MouseWheelEventArgs)(_args ??= new MouseWheelEventArgs(Position, _screenPosition, Delta,
+            LeftButton, _rightButton, _middleButton, _modifiers)
+        {
+            OriginalSource = _originalSource,
+            Source = source,
+            PointerType = PointerType,
+            Handled = _handled,
+        });
 }

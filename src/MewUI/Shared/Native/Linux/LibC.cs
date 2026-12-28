@@ -19,8 +19,14 @@ internal static partial class LibC
     public static unsafe partial nint Read(int fd, void* buf, nuint count);
 
     // write(2)
-    [LibraryImport(LibraryName, EntryPoint = "write")]
-    public static unsafe partial nint Write(int fd, void* buf, nuint count);
+    private static unsafe class WakePipe
+    {
+        // Resolve against the process C runtime without assuming a particular libc soname.
+        internal static readonly delegate* unmanaged<int, void*, nuint, nint> Write =
+            (delegate* unmanaged<int, void*, nuint, nint>)NativeLibrary.GetExport(NativeLibrary.GetMainProgramHandle(), "write");
+    }
+
+    public static unsafe nint Write(int fd, void* buf, nuint count) => WakePipe.Write(fd, buf, count);
 
     // close(2)
     [LibraryImport(LibraryName, EntryPoint = "close")]

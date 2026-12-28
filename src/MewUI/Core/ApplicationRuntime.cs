@@ -11,6 +11,7 @@ namespace Aprillz.MewUI;
 /// </summary>
 internal sealed class ApplicationRuntime : IDisposable
 {
+    private Window[]? _allWindows;
     private readonly List<Window> _windows = new();
     // Framework-internal windows: they hear run-wide broadcasts but are not the application's windows.
     private readonly List<Window> _internalWindows = new();
@@ -19,10 +20,12 @@ internal sealed class ApplicationRuntime : IDisposable
     private readonly object _maintenanceGate = new();
     private IDispatcherCore? _maintenanceDispatcher;
     private IDisposable? _scheduledMaintenance;
+    private readonly Action _idleMaintenance;
     private bool _disposed;
 
     internal ApplicationRuntime(Action<RenderCacheMaintenanceMode> maintainRenderCaches)
     {
+        _idleMaintenance = MaintainIdleRenderCaches;
         _maintainRenderCaches = maintainRenderCaches
             ?? throw new ArgumentNullException(nameof(maintainRenderCaches));
     }
@@ -48,7 +51,7 @@ internal sealed class ApplicationRuntime : IDisposable
             }
 
             _maintenanceDispatcher = core;
-            _scheduledMaintenance = core.Schedule(TimeSpan.FromSeconds(1), MaintainIdleRenderCaches);
+            _scheduledMaintenance = core.Schedule(TimeSpan.FromSeconds(1), _idleMaintenance);
         }
     }
 
@@ -58,12 +61,14 @@ internal sealed class ApplicationRuntime : IDisposable
         if (!registry.Contains(window))
         {
             registry.Add(window);
+            _allWindows = null;
         }
     }
 
     /// <summary>Removes the window and reports whether the shutdown mode ends the run with it.</summary>
     internal bool Unregister(Window window, ShutdownMode shutdownMode)
     {
+        _allWindows = null;
         if (_internalWindows.Remove(window))
         {
             return false;
@@ -81,15 +86,21 @@ internal sealed class ApplicationRuntime : IDisposable
     /// <summary>The application's windows followed by the framework-internal ones, for run-wide broadcasts.</summary>
     internal Window[] SnapshotAllWindows()
     {
+        // Callers can enumerate the previous membership even if a callback opens or closes a window.
+        if (_allWindows != null)
+        {
+            return _allWindows;
+        }
+
         if (_internalWindows.Count == 0)
         {
-            return _windows.ToArray();
+            return _allWindows = _windows.ToArray();
         }
 
         var all = new Window[_windows.Count + _internalWindows.Count];
         _windows.CopyTo(all, 0);
         _internalWindows.CopyTo(all, _windows.Count);
-        return all;
+        return _allWindows = all;
     }
 
     internal void RegisterTrayIcon(TrayIcon trayIcon)
@@ -133,6 +144,7 @@ internal sealed class ApplicationRuntime : IDisposable
             // Drag reset must precede the registry clear: drag target resolution reads the live window
             // registry, so the registry stays populated until the drag session is torn down.
             WindowDragDropRouter.ResetForRuntimeEnd();
+            _allWindows = null;
             _windows.Clear();
             _internalWindows.Clear();
             MainWindow = null;
@@ -168,7 +180,6 @@ internal sealed class ApplicationRuntime : IDisposable
     {
         lock (_maintenanceGate)
         {
-            _scheduledMaintenance = null;
             if (_disposed || _maintenanceDispatcher is null)
             {
                 return;
@@ -185,9 +196,15 @@ internal sealed class ApplicationRuntime : IDisposable
             {
                 if (!_disposed && _maintenanceDispatcher is { } dispatcher)
                 {
-                    _scheduledMaintenance = dispatcher.Schedule(
-                        TimeSpan.FromSeconds(1),
-                        MaintainIdleRenderCaches);
+                    var delay = TimeSpan.FromSeconds(1);
+                    if (_scheduledMaintenance is IRearmableTimer timer)
+                    {
+                        timer.Rearm(delay, _idleMaintenance);
+                    }
+                    else
+                    {
+                        _scheduledMaintenance = dispatcher.Schedule(delay, _idleMaintenance);
+                    }
                 }
             }
         }

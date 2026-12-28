@@ -175,7 +175,15 @@ public static class RealAppSession
         else
         {
             X11Platform.Register();
-            MewVGX11Backend.Register();
+            if (string.Equals(Environment.GetEnvironmentVariable("MEWUI_AUTOMATION_BACKEND"), "EGL",
+                StringComparison.OrdinalIgnoreCase))
+            {
+                MewVGX11Backend.RegisterEgl();
+            }
+            else
+            {
+                MewVGX11Backend.Register();
+            }
         }
     }
 

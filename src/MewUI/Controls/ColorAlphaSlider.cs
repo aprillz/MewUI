@@ -172,14 +172,14 @@ public sealed class ColorAlphaSlider : FrameworkElement
         e.Handled = true;
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    private protected override void OnMouseMoveCore(ref PointerInput input)
     {
-        base.OnMouseMove(e);
-        if (!_isDragging || !IsMouseCaptured || !e.LeftButton)
+        base.OnMouseMoveCore(ref input);
+        if (!_isDragging || !IsMouseCaptured || !input.LeftButton)
             return;
 
-        UpdateAlphaFromPosition(TransformFromRoot(e.Position));
-        e.Handled = true;
+        UpdateAlphaFromPosition(TransformFromRoot(input.Position));
+        input.Handled = true;
     }
 
     protected override void OnMouseUp(MouseEventArgs e)

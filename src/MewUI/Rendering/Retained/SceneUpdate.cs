@@ -250,7 +250,7 @@ internal sealed class SceneUpdate
     /// Checks that the staged result is drawable on its own: every child it names has a node, and no
     /// slot was staged twice.
     /// </summary>
-    internal bool TryValidate(out string? failure)
+    internal void Validate()
     {
         for (int compositionIndex = 0; compositionIndex < _compositions.Count; compositionIndex++)
         {
@@ -261,8 +261,7 @@ internal sealed class SceneUpdate
                 var entry = entries[entryIndex];
                 if (entry.Kind == CompositionEntryKind.Child && FindNode(entry.Child!) == null)
                 {
-                    failure = $"{composition.Node.Element.GetType().Name} names a child that has no scene node";
-                    return false;
+                    throw MissingChild(composition.Node);
                 }
             }
         }
@@ -273,15 +272,19 @@ internal sealed class SceneUpdate
             var slot = _slots[slotIndex];
             if (!_stagedSlotKeys.Add((slot.Node, slot.SlotIndex)))
             {
-                failure = $"{slot.Node.Element.GetType().Name} staged slot {slot.SlotIndex} twice";
-                return false;
+                _stagedSlotKeys.Clear();
+                throw DuplicateSlot(slot.Node, slot.SlotIndex);
             }
         }
 
         _stagedSlotKeys.Clear();
-        failure = null;
-        return true;
     }
+
+    private static InvalidOperationException MissingChild(VisualNode node)
+        => new($"The scene update was rejected: {node.Element.GetType().Name} names a child that has no scene node.");
+
+    private static InvalidOperationException DuplicateSlot(VisualNode node, int index)
+        => new($"The scene update was rejected: {node.Element.GetType().Name} staged slot {index} twice.");
 
     /// <summary>True when the last commit changed which visuals the scene holds or who composes them.</summary>
     internal bool StructureChanged { get; private set; }

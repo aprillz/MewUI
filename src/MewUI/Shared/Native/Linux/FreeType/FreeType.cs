@@ -30,8 +30,13 @@ internal static partial class FreeType
     [LibraryImport(LibraryName)]
     public static partial int FT_Load_Char(nint face, uint char_code, int load_flags);
 
-    [LibraryImport(LibraryName)]
-    public static partial int FT_Load_Glyph(nint face, uint glyph_index, int load_flags);
+    // Keep the glyph loader bound when a new render context rebuilds its text cache.
+    private static readonly unsafe delegate* unmanaged<nint, uint, int, int> _loadGlyph =
+        (delegate* unmanaged<nint, uint, int, int>)NativeLibrary.GetExport(
+            NativeLibrary.Load(LibraryName, typeof(FreeType).Assembly, null), nameof(FT_Load_Glyph));
+
+    public static unsafe int FT_Load_Glyph(nint face, uint glyphIndex, int loadFlags)
+        => _loadGlyph(face, glyphIndex, loadFlags);
 
     [LibraryImport(LibraryName)]
     public static unsafe partial int FT_Outline_Decompose(FT_Outline* outline, FT_Outline_Funcs* funcs, nint user);

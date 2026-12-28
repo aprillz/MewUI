@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Aprillz.MewUI.Rendering;
 using Aprillz.MewUI.Diagnostics;
 
@@ -233,16 +234,24 @@ public abstract partial class UIElement : Element
         }
         else if (property == IsMouseOverProperty)
         {
-            var args = CreateMouseOverArgs();
+            var input = CreateMouseOverInput();
             if (IsMouseOver)
             {
-                OnMouseEnter(args);
-                MouseEnter?.Invoke(args);
+                if (Overrides.Enter)
+                    OnMouseEnter(input.GetMouseArgs(this));
+                else
+                    OnMouseEnterCore(ref input);
+
+                MouseEnter?.Invoke(input.GetMouseArgs(this));
             }
             else
             {
-                OnMouseLeave(args);
-                MouseLeave?.Invoke(args);
+                if (Overrides.Leave)
+                    OnMouseLeave(input.GetMouseArgs(this));
+                else
+                    OnMouseLeaveCore(ref input);
+
+                MouseLeave?.Invoke(input.GetMouseArgs(this));
             }
         }
         else if (property == CursorProperty)
@@ -255,15 +264,31 @@ public abstract partial class UIElement : Element
         }
     }
 
+    private static readonly ConditionalWeakTable<MewProperty, InheritanceVisitor> _inheritanceVisitors = new();
+
     private void PropagateInheritedPropertyChange(MewProperty property)
     {
-        Func<Element, bool>? visitor = null;
-        visitor = child =>
+        var visitor = _inheritanceVisitors.GetValue(property, static key => new InheritanceVisitor(key));
+        VisitContextChildren(visitor.Visit);
+    }
+
+    private sealed class InheritanceVisitor
+    {
+        private readonly MewProperty _property;
+        internal readonly Func<Element, bool> Visit;
+
+        internal InheritanceVisitor(MewProperty property)
         {
-            PropagateToDescendant(child, property, visitor!);
+            // Observers may start another walk. Only the property is shared across traversals.
+            _property = property;
+            Visit = VisitChild;
+        }
+
+        private bool VisitChild(Element child)
+        {
+            PropagateToDescendant(child, _property, Visit);
             return true;
-        };
-        VisitContextChildren(visitor);
+        }
     }
 
     private static void PropagateToDescendant(Element child, MewProperty property, Func<Element, bool> visitor)
@@ -1113,35 +1138,30 @@ public abstract partial class UIElement : Element
     /// Called when the mouse enters the element.
     /// </summary>
     protected virtual void OnMouseEnter(MouseEventArgs e)
-    { }
+    {
+        var input = new PointerInput(e);
+        OnMouseEnterCore(ref input);
+    }
 
     /// <summary>
     /// Called when the mouse leaves the element.
     /// </summary>
     protected virtual void OnMouseLeave(MouseEventArgs e)
-    { }
+    {
+        var input = new PointerInput(e);
+        OnMouseLeaveCore(ref input);
+    }
 
     /// <summary>Describes the pointer at its last reported position, since mouse-over also changes without a move.</summary>
-    private MouseEventArgs CreateMouseOverArgs()
+    private PointerInput CreateMouseOverInput()
     {
         var window = ResolveInputHostWindow() ?? FindVisualRoot() as Window;
         if (window == null)
-        {
-            return new MouseEventArgs(default, default) { OriginalSource = this, Source = this };
-        }
+            return new PointerInput(this, default, default, false, false, false, ModifierKeys.None, PointerType.Mouse);
 
-        return new MouseEventArgs(
-            window.LastMousePositionDip,
-            window.LastMouseScreenPositionPx,
-            leftButton: window.IsLeftButtonDown,
-            rightButton: window.IsRightButtonDown,
-            middleButton: window.IsMiddleButtonDown,
-            modifiers: window.LastPointerModifiers)
-        {
-            OriginalSource = this,
-            Source = this,
-            PointerType = window.LastPointerType,
-        };
+        return new PointerInput(this, window.LastMousePositionDip, window.LastMouseScreenPositionPx,
+            window.IsLeftButtonDown, window.IsRightButtonDown, window.IsMiddleButtonDown,
+            window.LastPointerModifiers, window.LastPointerType);
     }
 
     internal void RaiseMouseDown(MouseEventArgs e) => OnMouseDown(e);
@@ -1150,9 +1170,69 @@ public abstract partial class UIElement : Element
 
     internal void RaiseMouseUp(MouseEventArgs e) => OnMouseUp(e);
 
-    internal void RaiseMouseMove(MouseEventArgs e) => OnMouseMove(e);
+    private static readonly ConditionalWeakTable<Type, InputOverrides> _inputOverrides = new();
 
-    internal void RaiseMouseWheel(MouseWheelEventArgs e) => OnMouseWheel(e);
+    private protected sealed class InputOverrides
+    {
+        internal readonly bool Enter;
+        internal readonly bool Leave;
+        internal readonly bool Move;
+        internal readonly bool Wheel;
+        internal readonly bool SizeChanged;
+
+        internal InputOverrides(UIElement element)
+        {
+            // Probe only the protected extension points. An override may deliberately omit its base call.
+            Enter = IsOverride<MouseEventArgs>(element.OnMouseEnter);
+            Leave = IsOverride<MouseEventArgs>(element.OnMouseLeave);
+            Move = IsOverride<MouseEventArgs>(element.OnMouseMove);
+            Wheel = IsOverride<MouseWheelEventArgs>(element.OnMouseWheel);
+            SizeChanged = element is FrameworkElement framework && framework.OverridesSizeChanged();
+        }
+
+        private static bool IsOverride<TArgs>(Action<TArgs> handler)
+            => handler.Method.DeclaringType != typeof(UIElement);
+    }
+
+    private protected InputOverrides Overrides
+    {
+        get
+        {
+            var type = GetType();
+            if (_inputOverrides.TryGetValue(type, out var handlers))
+                return handlers;
+
+            return _inputOverrides.GetValue(type, CreateInputOverrides);
+        }
+    }
+
+    private InputOverrides CreateInputOverrides(Type type) => new(this);
+
+    internal void RaiseMouseMove(ref PointerInput input)
+    {
+        if (Overrides.Move)
+            OnMouseMove(input.GetMouseArgs(this));
+        else
+            OnMouseMoveCore(ref input);
+    }
+
+    internal void RaiseMouseWheel(ref PointerInput input)
+    {
+        if (Overrides.Wheel)
+            OnMouseWheel(input.GetWheelArgs(this));
+        else
+            OnMouseWheelCore(ref input);
+    }
+
+    private protected virtual void OnMouseMoveCore(ref PointerInput input)
+        => MouseMove?.Invoke(input.GetMouseArgs(this));
+
+    private protected virtual void OnMouseWheelCore(ref PointerInput input)
+        => MouseWheel?.Invoke(input.GetWheelArgs(this));
+
+    private protected virtual void OnMouseEnterCore(ref PointerInput input) { }
+
+    private protected virtual void OnMouseLeaveCore(ref PointerInput input) { }
 
     internal void RaiseKeyDown(KeyEventArgs e) => OnKeyDown(e);
 
@@ -1181,13 +1261,21 @@ public abstract partial class UIElement : Element
     /// Called when the mouse moves.
     /// </summary>
     /// <param name="e">Mouse event arguments.</param>
-    protected virtual void OnMouseMove(MouseEventArgs e) => MouseMove?.Invoke(e);
+    protected virtual void OnMouseMove(MouseEventArgs e)
+    {
+        var input = new PointerInput(e);
+        OnMouseMoveCore(ref input);
+    }
 
     /// <summary>
     /// Called when the mouse wheel is scrolled.
     /// </summary>
     /// <param name="e">Mouse wheel event arguments.</param>
-    protected virtual void OnMouseWheel(MouseWheelEventArgs e) => MouseWheel?.Invoke(e);
+    protected virtual void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        var input = new PointerInput(e);
+        OnMouseWheelCore(ref input);
+    }
 
     /// <summary>
     /// Called when a key is pressed.

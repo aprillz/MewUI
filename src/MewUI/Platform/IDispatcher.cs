@@ -218,11 +218,21 @@ public interface IDispatcher
 
 }
 
+/// <summary>Rearms an elapsed one-shot timer whose owner serializes rearming and disposal.</summary>
+internal interface IRearmableTimer : IDisposable
+{
+    void Rearm(TimeSpan dueTime, Action action);
+}
+
 /// <summary>
 /// Internal dispatcher operations used by the framework infrastructure.
 /// </summary>
 internal interface IDispatcherCore
 {
+    /// <summary>Queues a callback with a sequence number when no operation handle is needed.</summary>
+    void Post(DispatcherPriority priority, Action<int> callback, int sequence)
+        => ((IDispatcher)this).BeginInvoke(priority, () => callback(sequence));
+
     /// <summary>
     /// Posts an action to the UI thread, merging duplicates by <paramref name="mergeKey"/>.
     /// If an item with the same key is already pending, the action is not enqueued.

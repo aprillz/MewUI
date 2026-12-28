@@ -102,6 +102,10 @@ internal sealed partial class MewVGWin32GraphicsContext
             _vg.BeginFrame((float)_viewportWidthDip, (float)_viewportHeightDip, (float)DpiScale);
             _vg.ResetTransform();
             _vg.ResetScissor();
+            if (_frameSession is WindowBackbufferFrameSession window && window.IsTopDown)
+            {
+                SetTargetOrientation(true);
+            }
         }
         catch
         {
@@ -149,7 +153,8 @@ internal sealed partial class MewVGWin32GraphicsContext
             return 1;
         }
 
-        return Application.Current.RenderLoopSettings.PresentWaitsForDisplay ? 1 : 0;
+        // The continuous loop and opt-in host pacing both wait outside SwapBuffers.
+        return Application.Current.RenderLoopSettings.PresentWaitsForDisplay && !MewVGWin32GraphicsFactory.UseHostFramePacing ? 1 : 0;
     }
 
     #region Text Rendering
@@ -679,13 +684,24 @@ internal sealed partial class MewVGWin32GraphicsContext
             _hdc = hdc;
         }
 
+        internal bool IsTopDown => _resources.SwapChain != null;
+
         public void BeginFrame()
         {
             _resources.MakeCurrent(_hdc);
+            _resources.SwapChain?.Acquire();
         }
 
         public void BindFrameTarget()
-            => OpenGLExt.BindFramebuffer(OpenGLExt.GL_FRAMEBUFFER, 0);
+        {
+            if (_resources.SwapChain is WglSwapChain chain)
+            {
+                chain.Bind();
+                return;
+            }
+
+            OpenGLExt.BindFramebuffer(OpenGLExt.GL_FRAMEBUFFER, 0);
+        }
 
         public void EndFrame()
         {
@@ -695,12 +711,19 @@ internal sealed partial class MewVGWin32GraphicsContext
             _offscreenProvider.ReleasePendingImagesForVg(_resources.Vg);
             TextCache.ReleasePendingDeletes();
             NvgStrokeHelper.ReleasePendingGradientLutDeletes(_resources.Vg);
-            _resources.SetSwapInterval(GetSwapInterval());
+            if (_resources.SwapChain is WglSwapChain chain)
+            {
+                chain.Present();
+                return;
+            }
+
+            _resources.SetSwapInterval(_resources.IsWindowWorker ? 0 : GetSwapInterval());
             _resources.SwapBuffers(_hdc, _hwnd);
         }
 
         public void AbortFrame()
         {
+            _resources.SwapChain?.Release();
             _resources.ReleaseCurrent();
         }
 

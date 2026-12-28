@@ -16,7 +16,7 @@ namespace MewUI.Test.Rendering;
 /// </summary>
 [TestClass]
 [DoNotParallelize]
-public sealed class RetainedSceneTests
+public sealed partial class RetainedSceneTests
 {
     private const int SURFACE_WIDTH = 320;
     private const int SURFACE_HEIGHT = 300;

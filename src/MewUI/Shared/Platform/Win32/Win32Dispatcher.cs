@@ -35,7 +35,7 @@ public sealed class Win32Dispatcher : SynchronizationContext, IDispatcher, IDisp
     public override void Post(SendOrPostCallback d, object? state)
     {
         ArgumentNullException.ThrowIfNull(d);
-        _queue.Enqueue(DispatcherPriority.Normal, () => d(state));
+        _queue.EnqueueCallback(DispatcherPriority.Normal, d, state);
         RequestInvoke();
     }
 
@@ -51,9 +51,16 @@ public sealed class Win32Dispatcher : SynchronizationContext, IDispatcher, IDisp
         }
 
         using var signal = new ManualResetEventSlim(false);
-        _queue.EnqueueWithSignal(DispatcherPriority.Normal, () => d(state), signal);
+        _queue.EnqueueCallback(DispatcherPriority.Normal, d, state, signal);
         RequestInvoke();
         signal.Wait();
+    }
+
+    /// <inheritdoc/>
+    void IDispatcherCore.Post(DispatcherPriority priority, Action<int> callback, int sequence)
+    {
+        _queue.Enqueue(priority, callback, sequence);
+        RequestInvoke();
     }
 
     /// <inheritdoc/>
@@ -88,7 +95,10 @@ public sealed class Win32Dispatcher : SynchronizationContext, IDispatcher, IDisp
     public void Invoke(Action action)
     {
         ArgumentNullException.ThrowIfNull(action);
-        Send(_ => action(), null);
+        if (IsOnUIThread)
+            action();
+        else
+            Send(static state => ((Action)state!)(), action);
     }
 
     /// <summary>Schedules <paramref name="action"/> on the UI thread after <paramref name="dueTime"/>; disposing the result cancels it.</summary>
@@ -100,15 +110,15 @@ public sealed class Win32Dispatcher : SynchronizationContext, IDispatcher, IDisp
             throw new ArgumentOutOfRangeException(nameof(dueTime), dueTime, "DueTime must be non-negative.");
         }
 
-        if (!IsOnUIThread)
-        {
-            nuint id = 0;
-            Invoke(() => id = ScheduleOnUiThread(dueTime, action));
-            return new TimerHandle(this, id);
-        }
-
-        nuint timerId = ScheduleOnUiThread(dueTime, action);
+        nuint timerId = IsOnUIThread ? ScheduleOnUiThread(dueTime, action) : ScheduleFromOtherThread(dueTime, action);
         return new TimerHandle(this, timerId);
+    }
+
+    private nuint ScheduleFromOtherThread(TimeSpan dueTime, Action action)
+    {
+        nuint timerId = 0;
+        Invoke(() => timerId = ScheduleOnUiThread(dueTime, action));
+        return timerId;
     }
 
     private nuint ScheduleOnUiThread(TimeSpan dueTime, Action action)
@@ -161,7 +171,7 @@ public sealed class Win32Dispatcher : SynchronizationContext, IDispatcher, IDisp
 
         if (!IsOnUIThread)
         {
-            BeginInvoke(() => CancelTimer(timerId));
+            CancelFromOtherThread(timerId);
             return;
         }
 
@@ -170,6 +180,9 @@ public sealed class Win32Dispatcher : SynchronizationContext, IDispatcher, IDisp
             User32.KillTimer(_hwnd, timerId);
         }
     }
+
+    private void CancelFromOtherThread(nuint timerId)
+        => BeginInvoke(() => CancelTimer(timerId));
 
     /// <summary>Processes a batch of queued work items on the UI thread.</summary>
     public void ProcessWorkItems()
@@ -220,7 +233,7 @@ public sealed class Win32Dispatcher : SynchronizationContext, IDispatcher, IDisp
         }
     }
 
-    private sealed class TimerHandle : IDisposable
+    private sealed class TimerHandle : IRearmableTimer
     {
         private Win32Dispatcher? _dispatcher;
         private nuint _timerId;
@@ -229,6 +242,14 @@ public sealed class Win32Dispatcher : SynchronizationContext, IDispatcher, IDisp
         {
             _dispatcher = dispatcher;
             _timerId = timerId;
+        }
+
+        public void Rearm(TimeSpan dueTime, Action action)
+        {
+            if (_dispatcher != null)
+            {
+                _timerId = _dispatcher.ScheduleOnUiThread(dueTime, action);
+            }
         }
 
         public void Dispose()

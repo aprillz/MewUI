@@ -31,6 +31,9 @@ internal sealed class RenderDirtyRegistry
     private readonly Dictionary<UIElement, RenderDirtyKind> _next = new(ReferenceEqualityComparer.Instance);
     private bool _passOpen;
 
+    /// <summary>Whether this pass served a request to repaint visual content.</summary>
+    internal bool ConsumedContent { get; private set; }
+
     internal void Add(UIElement element, RenderDirtyKind kind)
     {
         ArgumentNullException.ThrowIfNull(element);
@@ -53,6 +56,12 @@ internal sealed class RenderDirtyRegistry
         if (!_current.TryGetValue(element, out var existing))
         {
             return;
+        }
+
+        // A redraw can produce identical commands. Its presentation still belongs to this pass.
+        if ((existing & kind & (RenderDirtyKind.Content | RenderDirtyKind.Resource)) != 0)
+        {
+            ConsumedContent = true;
         }
 
         var remaining = existing & ~kind;
@@ -99,7 +108,11 @@ internal sealed class RenderDirtyRegistry
         }
     }
 
-    internal void BeginPass() => _passOpen = true;
+    internal void BeginPass()
+    {
+        ConsumedContent = false;
+        _passOpen = true;
+    }
 
     /// <summary>
     /// Closes the pass and moves the invalidations raised during it into the queue the next pass
@@ -128,6 +141,7 @@ internal sealed class RenderDirtyRegistry
     {
         _current.Clear();
         _next.Clear();
+        ConsumedContent = false;
         _passOpen = false;
     }
 }

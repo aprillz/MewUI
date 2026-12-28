@@ -6,11 +6,17 @@ using Aprillz.MewUI.Text;
 
 namespace Aprillz.MewUI.Rendering.Retained;
 
+internal interface IFrameSlot
+{
+    bool CanClip { get; }
+    void Replay(IGraphicsContext context, Point origin, IGraphicsFactory factory);
+}
+
 /// <summary>
 /// Completed drawing data of one visual's content slot. Immutable once built; owns the resource
 /// leases its commands hold and releases them on <see cref="Dispose"/>.
 /// </summary>
-internal sealed class RenderData : IDisposable
+internal sealed class RenderData : IDisposable, IFrameSlot
 {
     // A recording whose command table reaches this many bytes takes its tables from the shared pools and gives
     // them back when it is disposed. A visual redrawn with many calls every frame would otherwise leave tables
@@ -31,7 +37,9 @@ internal sealed class RenderData : IDisposable
     private readonly int _resourceCount;
     private readonly int _leaseCount;
     private readonly bool _pooled;
+    private RecordingCache? _cache;
     private bool _disposed;
+    private FrozenSlot? _frozen;
 
     // 0 until asked, then 1 for yes and 2 for no.
     private byte _drawsOneShapeAtMost;
@@ -77,7 +85,7 @@ internal sealed class RenderData : IDisposable
     }
 
     /// <summary>Union of the recorded command bounds in the owning visual's local space.</summary>
-    internal Rect LocalBounds { get; }
+    internal Rect LocalBounds { get; private set; }
 
     /// <summary>
     /// Where the owning visual stood when this was recorded. The commands carry that position, so a
@@ -309,6 +317,20 @@ internal sealed class RenderData : IDisposable
         return first is PathGeometry firstPath && second is PathGeometry secondPath && HoldSamePath(firstPath, secondPath);
     }
 
+    // The previous recording already owns a boxed, immutable copy. A new string or
+    // layout does not change the paint. Never substitute an equal but different owner.
+    internal object? FindTextOptions(int index, in TextDrawOptions options)
+    {
+        if ((uint)index >= (uint)_commandCount)
+        {
+            return null;
+        }
+
+        var paint = ResourceAt(_commands[index].PaintIndex);
+        return paint is TextDrawOptions prior && ReferenceEquals(prior.Owner, options.Owner) &&
+            HoldSameTextOptions(in prior, in options) ? paint : null;
+    }
+
     private static bool HoldSameTextOptions(in TextDrawOptions first, in TextDrawOptions second)
         => first.Foreground == second.Foreground &&
             first.Transient == second.Transient &&
@@ -341,16 +363,307 @@ internal sealed class RenderData : IDisposable
         return true;
     }
 
+    /// <summary>Returns a recording that survives the source slot being replaced or disposed.</summary>
+    internal FrozenSlot? FreezeSlot(FrozenSlot? previous, bool worker = false)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_frozen != null)
+        {
+            return _frozen;
+        }
+
+        if (worker && previous != null && previous.TryRefresh(this))
+        {
+            return previous;
+        }
+
+        var resources = _resourceCount == 0 ? Array.Empty<object?>() : new object?[_resourceCount];
+        bool needsDevice = false;
+        for (int index = 0; index < resources.Length; index++)
+        {
+            var frozen = DetachedResources.Freeze(_resources[index]);
+            if (frozen == null)
+            {
+                return null;
+            }
+
+            resources[index] = frozen;
+            needsDevice |= DetachedResources.NeedsDevice(frozen);
+        }
+
+        var slot = new FrozenSlot(this, resources, needsDevice, previous, worker);
+        // A retained surface can be updated in place between two captures.
+        if (_leaseCount == 0 && !slot.IsWorkerOwned)
+        {
+            _frozen = slot;
+        }
+
+        return slot;
+    }
+
+    /// <summary>A device-independent command block shared by successive snapshots.</summary>
+    internal sealed class FrozenSlot : IFrameSlot
+    {
+        private readonly RenderCommand[] _commands;
+        private readonly double[] _values;
+        private readonly object?[] _resources;
+        private Point _origin;
+
+        private readonly bool _needsDevice;
+
+        public bool CanClip { get; }
+
+        private readonly Color[]? _colors;
+
+        // Only a worker buffer with no readers may update private command storage or its palette.
+        internal bool IsWorkerOwned { get; }
+
+        internal bool TryRefresh(RenderData source)
+        {
+            if (!IsWorkerOwned || source._resourceCount != _resources.Length || source._leaseCount != 0 ||
+                _commands.Length != source._commandCount || _values.Length != source._valueCount ||
+                CanClip != !source.EscapesAmbientClip)
+            {
+                return false;
+            }
+
+            if (_colors != null)
+            {
+                if (!MatchesRectangles(source))
+                {
+                    return false;
+                }
+
+                CopyColors(source);
+            }
+            else
+            {
+                if (_resources.Length != 0 && !TryRefreshResources(source))
+                {
+                    return false;
+                }
+
+                source._commands.AsSpan(0, _commands.Length).CopyTo(_commands);
+                source._values.AsSpan(0, _values.Length).CopyTo(_values);
+            }
+
+            _origin = new Point(source.RecordedBounds.X, source.RecordedBounds.Y);
+            return true;
+        }
+
+        private bool TryRefreshResources(RenderData source)
+        {
+            // A different resource kind can require leases or a different device resolution path.
+            for (int index = 0; index < _resources.Length; index++)
+            {
+                bool compatible = _resources[index] switch
+                {
+                    TextLayoutRequestSnapshot => source._resources[index] is ManagedTextLayout { Snapshot.Inlines.Length: 0 },
+                    TextDrawOptions => source._resources[index] is TextDrawOptions,
+                    PathGeometry => source._resources[index] is PathGeometry,
+                    Pen => source._resources[index] is Pen { Brush: SolidColorBrush or GradientBrush },
+                    _ => false,
+                };
+                if (!compatible)
+                {
+                    return false;
+                }
+            }
+
+            for (int index = 0; index < _resources.Length; index++)
+            {
+                var next = source._resources[index];
+                if (next is PathGeometry { IsFrozen: false } path)
+                {
+                    // Only the idle worker buffer owns this mutable copy. Frozen paths may be shared.
+                    if (_resources[index] is PathGeometry { IsFrozen: false } copy)
+                        RenderResourceSnapshot.CopyPath(path, copy);
+                    else
+                        _resources[index] = RenderResourceSnapshot.SnapshotPath(path);
+                    continue;
+                }
+
+                if (next is TextDrawOptions options && _resources[index] is TextDrawOptions prior)
+                {
+                    var detached = options with { Owner = null };
+                    if (HoldSameTextOptions(in prior, in detached))
+                    {
+                        continue;
+                    }
+                }
+
+                _resources[index] = DetachedResources.Freeze(next);
+            }
+
+            return true;
+        }
+
+        private void CopyColors(RenderData source)
+        {
+            for (int index = 0; index < source._commandCount; index++)
+            {
+                _colors![index] = source._commands[index].Color;
+            }
+        }
+
+        internal FrozenSlot(RenderData source, object?[] resources, bool needsDevice, FrozenSlot? previous, bool worker)
+        {
+            CanClip = !source.EscapesAmbientClip && source._leaseCount == 0;
+            // Never let a published frame share writable tables with a later recording.
+            bool reusable = source._pooled || source._cache != null;
+            if (reusable && previous != null && previous.MatchesRectangles(source))
+            {
+                // A grid with unchanged geometry only needs new colors. Older snapshots keep their own colors.
+                _commands = previous._commands;
+                _colors = new Color[source._commandCount];
+                IsWorkerOwned = worker;
+                CopyColors(source);
+            }
+            else
+            {
+                _commands = reusable ? source._commands[..source._commandCount] : source._commands;
+                IsWorkerOwned = worker && reusable && previous != null && source._leaseCount == 0 &&
+                    (resources.Length == 0 || Array.TrueForAll(resources,
+                        static resource => resource is TextLayoutRequestSnapshot or TextDrawOptions or
+                            PathGeometry or Pen { Brush: SolidColorBrush or GradientBrush }));
+            }
+
+            _values = reusable ? source._values[..source._valueCount] : source._values;
+            _origin = new Point(source.RecordedBounds.X, source.RecordedBounds.Y);
+            _resources = resources;
+            _needsDevice = needsDevice;
+        }
+
+        public void Replay(IGraphicsContext context, Point origin, IGraphicsFactory factory)
+        {
+            if (!_needsDevice)
+            {
+                ReplayCore(context, origin, _origin, _commands, _values, _resources, _colors);
+                return;
+            }
+
+            var resolved = DetachedResources.Resolve(_resources, factory);
+            try
+            {
+                ReplayCore(context, origin, _origin, _commands, _values, resolved, _colors);
+            }
+            finally
+            {
+                DetachedResources.Release(resolved, _resources.Length);
+            }
+        }
+
+        private bool MatchesRectangles(RenderData source)
+        {
+            if (source._commandCount != _commands.Length || source._resourceCount != 0 || source._valueCount != 0)
+            {
+                return false;
+            }
+
+            for (int index = 0; index < _commands.Length; index++)
+            {
+                ref readonly var current = ref source._commands[index];
+                ref readonly var previous = ref _commands[index];
+                if (!IsOpaqueRectangle(in current) || !IsOpaqueRectangle(in previous) || current.Bounds != previous.Bounds)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+
+    bool IFrameSlot.CanClip => !EscapesAmbientClip && _leaseCount == 0;
+
+    void IFrameSlot.Replay(IGraphicsContext context, Point origin, IGraphicsFactory factory)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ReplayCore(context, origin, new Point(RecordedBounds.X, RecordedBounds.Y),
+            _commands.AsSpan(0, _commandCount), _values, _resources, null);
+    }
+
+    private static bool IsOpaqueRectangle(in RenderCommand command)
+        => command.Kind == RenderCommandKind.FillRectangle && command.PaintIndex < 0 && command.Color.A == 255;
+
+    private static void ReplayCore(IGraphicsContext context, Point origin, Point recordedOrigin,
+        ReadOnlySpan<RenderCommand> commands, double[] values, object?[] resources, Color[]? colors)
+    {
+        double offsetX = origin.X - recordedOrigin.X;
+        double offsetY = origin.Y - recordedOrigin.Y;
+        bool moved = offsetX != 0 || offsetY != 0;
+        if (moved)
+        {
+            context.Save();
+        }
+
+        try
+        {
+            if (moved)
+            {
+                context.Translate(offsetX, offsetY);
+            }
+
+            var batch = context as IRectangleBatch;
+            if (colors != null)
+            {
+                if (batch == null || !batch.TryFillRectangles(commands, colors))
+                {
+                    for (int index = 0; index < commands.Length; index++)
+                    {
+                        context.FillRectangle(commands[index].Bounds, colors[index]);
+                    }
+                }
+
+                return;
+            }
+
+            ReplayCommands(context, commands, values, resources, offsetX, offsetY, batch);
+        }
+        finally
+        {
+            if (moved)
+            {
+                context.Restore();
+            }
+        }
+    }
+
+    private static void ReplayCommands(IGraphicsContext context, ReadOnlySpan<RenderCommand> commands,
+        double[] values, object?[] resources, double offsetX, double offsetY, IRectangleBatch? batch)
+    {
+        int nextCandidate = 0;
+        for (int index = 0; index < commands.Length; index++)
+        {
+            ref readonly var command = ref commands[index];
+            if (batch != null && index >= nextCandidate && IsOpaqueRectangle(in command))
+            {
+                nextCandidate = index + 1;
+                while (nextCandidate < commands.Length && IsOpaqueRectangle(in commands[nextCandidate]))
+                {
+                    nextCandidate++;
+                }
+
+                int count = nextCandidate - index;
+                if (count >= 8 && batch.TryFillRectangles(commands.Slice(index, count), default))
+                {
+                    index = nextCandidate - 1;
+                    continue;
+                }
+            }
+
+            RenderDataReplayer.Replay(context, in command, values, resources, offsetX, offsetY);
+        }
+    }
+
     /// <summary>Replays the recorded commands into <paramref name="context"/> as they were called.</summary>
     internal void Replay(IGraphicsContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        for (int commandIndex = 0; commandIndex < _commandCount; commandIndex++)
-        {
-            RenderDataReplayer.Replay(context, in _commands[commandIndex], _values, _resources);
-        }
+        ReplayCommands(context, _commands.AsSpan(0, _commandCount), _values, _resources,
+            0, 0, context as IRectangleBatch);
     }
 
     /// <summary>Replays the commands under a context the caller has translated by the given move.</summary>
@@ -359,17 +672,14 @@ internal sealed class RenderData : IDisposable
         ArgumentNullException.ThrowIfNull(context);
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        for (int commandIndex = 0; commandIndex < _commandCount; commandIndex++)
-        {
-            RenderDataReplayer.Replay(context, in _commands[commandIndex], _values, _resources, offsetX, offsetY);
-        }
+        ReplayCommands(context, _commands.AsSpan(0, _commandCount), _values, _resources,
+            offsetX, offsetY, context as IRectangleBatch);
     }
 
     public void Dispose()
     {
-        // Data without commands owns nothing, and the empty instance is shared by every visual that
-        // draws nothing, so disposing it must not make it unusable.
-        if (_disposed || _commandCount == 0)
+        // Only privately cached empty recordings can be recycled. The shared Empty stays valid.
+        if (_disposed || (_commandCount == 0 && _cache == null))
         {
             return;
         }
@@ -391,7 +701,14 @@ internal sealed class RenderData : IDisposable
             }
         }
 
-        if (_pooled)
+        if (_cache != null)
+        {
+            // A cached recording must not keep layouts, paints or owners alive.
+            _frozen = null;
+            Array.Clear(_resources);
+            _cache.Return(this);
+        }
+        else if (_pooled)
         {
             // Disposed data is never replayed again, so its tables can serve the next recording.
             Return(_commands, clearArray: false);
@@ -402,8 +719,60 @@ internal sealed class RenderData : IDisposable
         }
     }
 
+    private const int MAX_CACHED_BYTES = 512 * 1024;
+
+    private static long TableBytes(int commands, int values, int resources, int extents)
+        => (long)commands * Unsafe.SizeOf<RenderCommand>() + (long)values * sizeof(double) +
+            (long)resources * IntPtr.Size + (long)extents * Unsafe.SizeOf<Rect>();
+
+    internal sealed class RecordingCache
+    {
+        private const int MAX_RECORDINGS = 9;
+        private readonly List<RenderData> _spares = new(MAX_RECORDINGS);
+        private long _bytes;
+
+        private RenderData Remove(int index)
+        {
+            var data = _spares[index];
+            _spares.RemoveAt(index);
+            _bytes -= TableBytes(data._commandCount, data._valueCount, data._resourceCount, data._extents.Length);
+            return data;
+        }
+
+        internal void Return(RenderData data)
+        {
+            // Several layers of the same visual can require different table sizes in every pass.
+            long bytes = TableBytes(data._commandCount, data._valueCount, data._resourceCount, data._extents.Length);
+            if (bytes > MAX_CACHED_BYTES)
+                return;
+
+            while (_spares.Count >= MAX_RECORDINGS || _bytes + bytes > MAX_CACHED_BYTES)
+            {
+                Remove(0);
+            }
+
+            _spares.Add(data);
+            _bytes += bytes;
+        }
+
+        internal RenderData? Take(int commands, int values, int resources, int extents)
+        {
+            for (int index = _spares.Count - 1; index >= 0; index--)
+            {
+                var data = _spares[index];
+                if (data._commandCount == commands && data._valueCount == values &&
+                    data._resourceCount == resources && data._extents.Length == extents)
+                {
+                    return Remove(index);
+                }
+            }
+
+            return null;
+        }
+    }
+
     /// <summary>
-    /// Builds data from the staged tables, copying them into tables of its own: pooled ones for a large recording,
+    /// Builds data from the staged tables, copying them into tables of its own: pooled ones for large recordings,
     /// tables of the exact size otherwise.
     /// </summary>
     internal static RenderData Build(
@@ -412,11 +781,34 @@ internal sealed class RenderData : IDisposable
         ReadOnlySpan<object?> resources,
         ReadOnlySpan<IDisposable> leases,
         ReadOnlySpan<Rect> extents,
-        Rect localBounds)
+        Rect localBounds,
+        RecordingCache? cache)
     {
-        if (commands.IsEmpty)
+        // Bound idle storage even when a visual once produced an unusually large recording.
+        long bytes = TableBytes(commands.Length, values.Length, resources.Length, extents.Length);
+        if (cache != null && leases.IsEmpty && bytes <= MAX_CACHED_BYTES)
         {
-            return new RenderData([], [], [], [], [], default);
+            var data = cache.Take(commands.Length, values.Length, resources.Length, extents.Length);
+            if (data == null)
+            {
+                return new RenderData(commands.ToArray(), values.ToArray(), resources.ToArray(), [], extents.ToArray(), localBounds)
+                {
+                    _cache = cache,
+                };
+            }
+
+            commands.CopyTo(data._commands);
+            values.CopyTo(data._values);
+            resources.CopyTo(data._resources);
+            extents.CopyTo(data._extents);
+            data.LocalBounds = localBounds;
+            data.RecordedBounds = default;
+            data.SurfaceExtent = default;
+            data.SurfaceReach = default;
+            data.SurfaceTransform = default;
+            data._drawsOneShapeAtMost = 0;
+            data._disposed = false;
+            return data;
         }
 
         bool pooled = (long)commands.Length * Unsafe.SizeOf<RenderCommand>() >= POOLED_COMMAND_BYTES;
@@ -461,6 +853,11 @@ internal sealed class RenderData : IDisposable
 /// </summary>
 internal sealed class RenderDataBuilder
 {
+    private RenderData.RecordingCache? _changingRecordings;
+    internal bool CopyImages { get; set; }
+    internal RenderData? PreviousRecording { get; set; }
+    internal bool HasCommands => _commands.Count != 0;
+
     private const int TRANSFORM_STACK_CAPACITY = 8;
 
     private readonly List<RenderCommand> _commands = [];
@@ -560,7 +957,9 @@ internal sealed class RenderDataBuilder
             return;
         }
 
-        int optionsIndex = AddResource(RenderResourceSnapshot.SnapshotTextOptions(in options), null);
+        var paint = PreviousRecording?.FindTextOptions(_commands.Count, in options)
+            ?? RenderResourceSnapshot.SnapshotTextOptions(in options);
+        int optionsIndex = AddResource(paint, null);
         Commit(
             kind,
             bounds,
@@ -609,7 +1008,7 @@ internal sealed class RenderDataBuilder
         ReleaseStagedLeases();
     }
 
-    internal bool TryBuild(out RenderData data)
+    internal bool TryBuild(out RenderData data, bool reuseBuffers = false)
     {
         if (IsRejected)
         {
@@ -630,7 +1029,8 @@ internal sealed class RenderDataBuilder
             CollectionsMarshal.AsSpan(_resources),
             CollectionsMarshal.AsSpan(_leases),
             CollectionsMarshal.AsSpan(_extents),
-            _localBounds);
+            _localBounds,
+            reuseBuffers ? _changingRecordings ??= new RenderData.RecordingCache() : null);
         data.CanBePlaced = !_replacesTransform;
         data.ReadsTransform = _readsTransform;
         data.EscapesAmbientClip = _escapesAmbientClip;
@@ -793,7 +1193,7 @@ internal sealed class RenderDataBuilder
         IDisposable? lease = null;
         if ((resourcePolicy & RenderResourcePolicy.ImageLeaseRequired) != 0)
         {
-            if (resource is not IRetainableImage retainableImage)
+            if (resource is not IRetainableImage && !(CopyImages && resource is IFrameImageSource))
             {
                 Reject($"{kind} draws an image that cannot be retained");
                 return false;
@@ -801,7 +1201,8 @@ internal sealed class RenderDataBuilder
 
             try
             {
-                var retainedImage = retainableImage.Retain();
+                var retainedImage = resource is IRetainableImage retainable
+                    ? retainable.Retain() : ((IFrameImageSource)resource).CopyForRecording();
                 snapshot = retainedImage;
                 lease = retainedImage;
             }
@@ -839,7 +1240,7 @@ internal sealed class RenderDataBuilder
             return true;
         }
 
-        if (!RenderResourceSnapshot.TrySnapshotPaint(paint, out object? snapshot, out var lease))
+        if (!RenderResourceSnapshot.TrySnapshotPaint(paint, out object? snapshot, out var lease, CopyImages))
         {
             Reject($"{kind} paints with an image brush that cannot be retained");
             return false;

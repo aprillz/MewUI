@@ -662,12 +662,14 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
         return true;
     }
 
+    public RealizedItems Realized => _realized.Count == 0 ? default : new(_realized, GetSortedKeys());
+
+    public FrameworkElement? GetRealized(int index) => _realized.GetValueOrDefault(index);
+
     public void VisitRealized(Action<int, FrameworkElement> visitor)
     {
-        foreach (var key in GetSortedKeys())
-        {
-            visitor(key, _realized[key]);
-        }
+        foreach (var (index, element) in Realized)
+            visitor(index, element);
     }
 
     // Per-instance (not [ThreadStatic]): GetSortedKeys returns a span over this buffer, so a nested

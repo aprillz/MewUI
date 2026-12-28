@@ -3063,7 +3063,16 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
         // Resize frames present immediately: the WM paces the resize (sync counter or pointer
         // grab), so waiting for vblank here only adds latency between resize steps.
         bool preferImmediatePresent = clientSizeChanged || _hasPendingFrameSyncValue;
-        var surface = new X11GLWindowSurface(Display, Handle, visualInfo, Window.DpiScale, pixelWidth, pixelHeight, preferImmediatePresent);
+        var surface = _renderSurface;
+        if (surface == null || surface.Display != Display || surface.Window != Handle ||
+            surface.VisualInfo.VisualId != visualInfo.VisualId || surface.VisualInfo.Visual != visualInfo.Visual ||
+            surface.PixelWidth != pixelWidth || surface.PixelHeight != pixelHeight ||
+            surface.DpiScale != Window.DpiScale || surface.PreferImmediatePresent != preferImmediatePresent)
+        {
+            surface = _renderSurface = new X11GLWindowSurface(Display, Handle, visualInfo,
+                Window.DpiScale, pixelWidth, pixelHeight, preferImmediatePresent);
+        }
+
         Window.RenderFrame(surface);
         CompleteFrameSync();
     }
@@ -3542,6 +3551,8 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
         // Reset the IME after committing so it starts clean on next focus.
         _inputMethod?.Reset();
     }
+
+    private X11GLWindowSurface? _renderSurface;
 
     private sealed class X11GLWindowSurface : IX11GLWindowSurface
     {

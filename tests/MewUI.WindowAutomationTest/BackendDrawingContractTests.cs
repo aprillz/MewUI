@@ -3,6 +3,7 @@ using System.Numerics;
 using Aprillz.MewUI;
 using Aprillz.MewUI.Controls;
 using Aprillz.MewUI.Rendering;
+using Aprillz.MewUI.Rendering.Retained;
 
 namespace MewUI.WindowAutomationTest;
 
@@ -20,6 +21,40 @@ public sealed class BackendDrawingContractTests
 
     // Half the red over white.
     private static readonly Color _halfRed = Color.FromRgb(238, 143, 143);
+
+    [TestMethod]
+    public Task SolidFills_KeepTheirOwnColorsAndAlphaWithinOneFrame() => CaptureScene.RunAsync(async scene =>
+    {
+        var window = await scene.ShowAsync(new Border { Background = Color.White }, activate: false);
+        var factory = window.GraphicsFactory;
+        static Color Tile(int x, int y) => Color.FromRgb((byte)(x * 12), (byte)(y * 12), 90);
+        var pixels = DrawOffscreen(factory, context =>
+        {
+            for (int y = 0; y < 19; y++)
+            {
+                for (int x = 0; x < 20; x++)
+                {
+                    context.FillRectangle(new Rect(3 * x, 3 * y, 3, 3), Tile(x, y));
+                }
+            }
+
+            context.GlobalAlpha = 0.5f;
+            context.FillRectangle(new Rect(0, 57, 30, 3), _red);
+            context.GlobalAlpha = 1;
+            context.FillRectangle(new Rect(30, 57, 30, 3), _red);
+        });
+
+        for (int y = 0; y < 19; y++)
+        {
+            for (int x = 0; x < 20; x++)
+            {
+                AssertClose(Tile(x, y), PixelAt(pixels, 3 * x + 1, 3 * y + 1), $"{factory.Backend}: tile {x},{y}");
+            }
+        }
+
+        AssertClose(_halfRed, PixelAt(pixels, 15, 58), $"{factory.Backend}: faded fill");
+        AssertClose(_red, PixelAt(pixels, 45, 58), $"{factory.Backend}: opaque fill");
+    });
 
     [TestMethod]
     public Task AnOpacityScope_FadesOverlappingFillsOnce() => CaptureScene.RunAsync(async scene =>
@@ -104,6 +139,148 @@ public sealed class BackendDrawingContractTests
 
         Assert.AreEqual(1.5f, before, 0.01f, $"{window.GraphicsFactory.Backend}: the scale the child first drew at");
         Assert.AreEqual(3f, child.LastScale, 0.01f, $"{window.GraphicsFactory.Backend}: the child did not draw again at the new scale");
+    });
+
+    [TestMethod]
+    public Task RectangleBatches_MatchIndividualFills() => CaptureScene.RunAsync(async scene =>
+    {
+        var window = await scene.ShowAsync(new Border { Background = Color.White }, activate: false);
+        var factory = window.GraphicsFactory;
+        if (!factory.Backend.StartsWith("MewVG", StringComparison.Ordinal) && factory.Backend != "Direct2D")
+        {
+            Assert.Inconclusive("Requires a backend supporting rectangle batches.");
+        }
+
+        var commands = new RenderCommand[300];
+        var colors = new Color[commands.Length];
+        for (int index = 0; index < commands.Length; index++)
+        {
+            var rect = new Rect(index % 20 * 3, index / 20 * 2, 4, 3);
+            commands[index] = new RenderCommand(RenderCommandKind.FillRectangle, rect, default, default,
+                Color.FromRgb((byte)index, 88, 132), 0, 0, -1, -1);
+            colors[index] = Color.FromRgb(63, (byte)index, 180);
+        }
+
+        byte[] Draw(bool batched) => DrawOffscreen(factory, context =>
+        {
+            for (int pass = 0; pass < 2; pass++)
+            {
+                context.Save();
+                context.SetClip(new Rect(4, 2, 51, 54));
+                context.Translate(0.25, pass * 25 + 0.5);
+                if (batched)
+                {
+                    var batch = (IRectangleBatch)context;
+                    Assert.IsTrue(batch.TryFillRectangles(commands, pass == 0 ? default : colors));
+                }
+                else
+                {
+                    for (int index = 0; index < commands.Length; index++)
+                    {
+                        context.FillRectangle(commands[index].Bounds, pass == 0 ? commands[index].Color : colors[index]);
+                    }
+                }
+
+                context.Restore();
+            }
+        });
+
+        var expected = Draw(false);
+        Assert.AreNotEqual(Color.White, PixelAt(expected, 10, 10));
+        Assert.AreNotEqual(PixelAt(expected, 10, 10), PixelAt(expected, 10, 40));
+        CollectionAssert.AreEqual(expected, Draw(true));
+        Array.Reverse(colors);
+        CollectionAssert.AreEqual(Draw(false), Draw(true));
+
+        DrawOffscreen(factory, context =>
+        {
+            var batch = (IRectangleBatch)context;
+            context.BeginOpacity(0.5);
+            try
+            {
+                Assert.IsFalse(batch.TryFillRectangles(commands, default));
+            }
+            finally
+            {
+                context.EndOpacity();
+            }
+
+            context.GlobalAlpha = 0.5f;
+            Assert.IsFalse(batch.TryFillRectangles(commands, default));
+            context.GlobalAlpha = 1;
+            context.Rotate(0.1);
+            Assert.IsFalse(batch.TryFillRectangles(commands, default));
+        });
+    });
+
+    [TestMethod]
+    [DataRow(1.25)]
+    [DataRow(1.5)]
+    public Task RectangleBatches_MatchAtFractionalDpi(double scale) => CaptureScene.RunAsync(async scene =>
+    {
+        var window = await scene.ShowAsync(new Border { Background = Color.White }, activate: false);
+        var factory = window.GraphicsFactory;
+        if (factory.Backend != "Direct2D")
+        {
+            Assert.Inconclusive("Tests Direct2D sprite coverage.");
+        }
+
+        const int width = 640;
+        const int height = 420;
+        var commands = new RenderCommand[1200];
+        for (int i = 0; i < commands.Length; i++)
+        {
+            var box = new Rect(i % 40 * 10, i / 40 * 9, 8, 7);
+            commands[i] = new RenderCommand(RenderCommandKind.FillRectangle, box, default, default,
+                Color.FromRgb((byte)i, (byte)(i * 3), 132), 0, 0, -1, -1);
+        }
+
+        using var scope = factory.AcquireBackgroundRenderScope();
+        using var surface = factory.CreateSurface(RenderSurfaceDescriptor.Offscreen(width, height, scale, hasAlpha: false));
+        using var context = factory.CreateContext(surface);
+
+        byte[] Draw(bool batch)
+        {
+            context.BeginFrame(surface);
+            try
+            {
+                context.Clear(Color.FromRgb(53, 55, 57));
+                if (batch)
+                {
+                    Assert.IsTrue(((IRectangleBatch)context).TryFillRectangles(commands, default));
+                }
+                else
+                {
+                    foreach (var command in commands)
+                    {
+                        context.FillRectangle(command.Bounds, command.Color);
+                    }
+                }
+            }
+            finally
+            {
+                context.EndFrame();
+            }
+
+            var bytes = new byte[width * height * 4];
+            Assert.IsTrue(((IRenderDevice)factory).TryReadPixels(surface, bytes, width * 4));
+            return bytes;
+        }
+
+        var expected = Draw(false);
+        var actual = Draw(true);
+        int differences = 0;
+        int max = 0;
+        for (int i = 0; i < actual.Length; i++)
+        {
+            if (expected[i] != actual[i])
+            {
+                differences++;
+                max = Math.Max(max, Math.Abs(expected[i] - actual[i]));
+            }
+        }
+
+        Assert.AreEqual(0, differences, $"Maximum channel difference {max}");
     });
 
     private static byte[] DrawOffscreen(IGraphicsFactory factory, Action<IGraphicsContext> draw)

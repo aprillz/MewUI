@@ -4,6 +4,7 @@ using Aprillz.MewUI.Native;
 using Aprillz.MewUI.Platform;
 using Aprillz.MewUI.Platform.Linux.X11;
 using Aprillz.MewUI.Rendering.FreeType;
+using Aprillz.MewUI.Rendering.Retained;
 using Aprillz.MewUI.Rendering.OpenGL;
 using Aprillz.MewUI.Resources;
 using Aprillz.MewUI.Text;
@@ -12,9 +13,24 @@ using NativeX11 = Aprillz.MewUI.Native.X11;
 
 namespace Aprillz.MewUI.Rendering.MewVG;
 
-public sealed partial class MewVGX11GraphicsFactory : IPersistentFrameGraphicsFactory, IDisplayBoundGraphicsFactory
+public sealed partial class MewVGX11GraphicsFactory : IPersistentFrameGraphicsFactory, IDisplayBoundGraphicsFactory, IWindowFrameDevice
 {
     public const string BackendIdentifier = "MewVG.X11";
+
+    bool IWindowFrameDevice.UseRenderThread =>
+        AppContext.TryGetSwitch("Aprillz.MewUI.MewVG.X11.UseRenderThread", out bool enabled) && enabled;
+
+    Func<IWindowFrameRenderer>? IWindowFrameDevice.CreateWindowRendererFactory(WindowRenderTarget target)
+    {
+        if (target.Surface is not IX11GLWindowSurface surface || surface.Window == 0 || surface.Display == 0)
+        {
+            return null;
+        }
+
+        // A native window can have only one live presentation surface.
+        ReleaseWindowResources(surface.Window);
+        return () => new WindowFrameRenderer(new MewVGX11GraphicsFactory(), surface);
+    }
 
     /// <summary>The active GL backend (GLX or EGL), chosen once at registration via
     /// <c>MewVGX11Backend.Register</c> / <c>RegisterEgl</c>.</summary>
@@ -364,15 +380,15 @@ public sealed partial class MewVGX11GraphicsFactory : IPersistentFrameGraphicsFa
     }
 
     private partial IDisposable AcquireBackgroundRenderScopeCore()
-        => AcquireWorkerScope(handsOverToWindowContext: false);
+        => TryEnterWorkerContext() ? new X11WorkerContextScope(this) : MewVGNoOpRenderScope.Instance;
 
-    private IDisposable AcquireWorkerScope(bool handsOverToWindowContext)
+    private bool TryEnterWorkerContext()
     {
         // Safety: if a context is already current on this thread (UI thread
         // re-entering during render, or re-entrant Task.Run), don't disturb it.
         if (GetCurrentGLContextStatic() != 0)
         {
-            return MewVGNoOpRenderScope.Instance;
+            return false;
         }
 
         // A single shared context can only be current on one thread at a time, so this
@@ -416,19 +432,19 @@ public sealed partial class MewVGX11GraphicsFactory : IPersistentFrameGraphicsFa
             // fail to CreateContext on this thread, which their try / catch handles by
             // skipping the rebuild.
             Monitor.Exit(_workerActivationLock);
-            return MewVGNoOpRenderScope.Instance;
+            return false;
         }
-        return new X11WorkerContextScope(_workerActivationLock, this, handsOverToWindowContext);
+        return true;
     }
 
     bool IPersistentFrameGraphicsFactory.IsPersistentFrameRenderingVerified => true;
 
-    IDisposable IPersistentFrameGraphicsFactory.AcquirePersistentFrameRenderScope()
+    PersistentFrameRenderScope IPersistentFrameGraphicsFactory.AcquirePersistentFrameRenderScope()
     {
         // No context is current between frames, so the shared worker context draws the frame surface.
         // The window context that copies it to the screen comes next on this same thread, so the two
         // are ordered by a fence on the GPU instead of by this thread waiting for the GPU to finish.
-        return AcquireWorkerScope(handsOverToWindowContext: true);
+        return TryEnterWorkerContext() ? new PersistentFrameRenderScope(this) : default;
     }
 
     private bool MakeWorkerCurrent()
@@ -440,40 +456,35 @@ public sealed partial class MewVGX11GraphicsFactory : IPersistentFrameGraphicsFa
 
     internal void ReleaseWorkerCurrentInternal() => _worker?.ReleaseCurrent();
 
-    private sealed class X11WorkerContextScope : IDisposable
-    {
-        private readonly object _activationLock;
-        private readonly MewVGX11GraphicsFactory _factory;
-        private readonly bool _handsOverToWindowContext;
-        private bool _disposed;
+    void IPersistentFrameGraphicsFactory.ReleasePersistentFrameRenderScope(nint previousTarget, nint previousContext)
+        => LeaveWorkerContext(handoff: true);
 
-        public X11WorkerContextScope(object activationLock, MewVGX11GraphicsFactory factory, bool handsOverToWindowContext)
+    private void LeaveWorkerContext(bool handoff)
+    {
+        try
         {
-            _activationLock = activationLock;
-            _factory = factory;
-            _handsOverToWindowContext = handsOverToWindowContext;
+            if (!handoff || !_frameHandoff.TrySignal())
+            {
+                LibGL.glFinish();
+            }
+
+            ReleaseWorkerCurrentInternal();
         }
+        finally
+        {
+            Monitor.Exit(_workerActivationLock);
+        }
+    }
+
+    private sealed class X11WorkerContextScope(MewVGX11GraphicsFactory factory) : IDisposable
+    {
+        private bool _disposed;
 
         public void Dispose()
         {
             if (_disposed) return;
             _disposed = true;
-            try
-            {
-                if (!_handsOverToWindowContext || !_factory._frameHandoff.TrySignal())
-                {
-                    // Block until all pending GPU work on the worker context completes
-                    // so FBO texture content is fully committed before any UI window
-                    // context (shared with us) samples it.
-                    LibGL.glFinish();
-                }
-
-                _factory.ReleaseWorkerCurrentInternal();
-            }
-            finally
-            {
-                Monitor.Exit(_activationLock);
-            }
+            factory.LeaveWorkerContext(handoff: false);
         }
     }
 

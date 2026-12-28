@@ -35,14 +35,14 @@ public sealed partial class MenuBar : IMenuAutomationHost
     void IMenuAutomationHost.CloseOpenEntry() => CloseOpenMenu();
 
     /// <summary>Tells readers the highlight is about to move to the entry under the pointer.</summary>
-    private void QueueHotEntryAnnouncement(MouseEventArgs e)
+    private void QueueHotEntryAnnouncement(Point position)
     {
         if (!AutomationEvents.HasSinks)
         {
             return;
         }
 
-        int index = HitTestItemIndex(TransformFromRoot(e.Position));
+        int index = HitTestItemIndex(TransformFromRoot(position));
         if (index >= 0 && index != _hotIndex && GetAutomationPeer() is MenuAutomationPeer peer)
         {
             peer.QueueHotEntryAnnouncement(index);

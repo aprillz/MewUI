@@ -190,22 +190,22 @@ public abstract partial class FrameworkElement : UIElement, IDisposable
         set => SetValue(ContextMenuProperty, value);
     }
 
-    protected override void OnMouseEnter(MouseEventArgs e)
+    private protected override void OnMouseEnterCore(ref PointerInput input)
     {
-        base.OnMouseEnter(e);
+        base.OnMouseEnterCore(ref input);
         ShowToolTip();
     }
 
-    protected override void OnMouseLeave(MouseEventArgs e)
+    private protected override void OnMouseLeaveCore(ref PointerInput input)
     {
-        base.OnMouseLeave(e);
+        base.OnMouseLeaveCore(ref input);
         HideToolTip();
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    private protected override void OnMouseMoveCore(ref PointerInput input)
     {
-        base.OnMouseMove(e);
-        _lastMousePositionInWindow = e.Position;
+        base.OnMouseMoveCore(ref input);
+        _lastMousePositionInWindow = input.Position;
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
@@ -273,6 +273,11 @@ public abstract partial class FrameworkElement : UIElement, IDisposable
             return;
         }
 
+        ShowToolTip(window, content);
+    }
+
+    private void ShowToolTip(Window window, Element content)
+    {
         // Moves over a native popup reach that popup's surface, not the owner window; both record them in the owner's coordinates.
         var anchor = (ResolveInputHostWindow() ?? window).LastMousePositionDip;
         if (anchor.X == 0 && anchor.Y == 0)
@@ -635,6 +640,12 @@ public abstract partial class FrameworkElement : UIElement, IDisposable
     protected virtual void OnThemeChanged(Theme oldTheme, Theme newTheme)
     { }
 
+    internal bool OverridesSizeChanged()
+    {
+        Action<SizeChangedEventArgs> handler = OnSizeChanged;
+        return handler.Method.DeclaringType != typeof(FrameworkElement);
+    }
+
     /// <summary>
     /// Called when the element's size changes.
     /// </summary>
@@ -717,9 +728,12 @@ public abstract partial class FrameworkElement : UIElement, IDisposable
             _lastArrangedSize = newSize;
             _hasArrangedSize = true;
 
-            var args = new SizeChangedEventArgs(hadOldSize ? oldSize : Size.Empty, newSize);
-            OnSizeChanged(args);
-            SizeChanged?.Invoke(args);
+            if (SizeChanged != null || Overrides.SizeChanged)
+            {
+                var args = new SizeChangedEventArgs(hadOldSize ? oldSize : Size.Empty, newSize);
+                OnSizeChanged(args);
+                SizeChanged?.Invoke(args);
+            }
         }
     }
 

@@ -311,21 +311,21 @@ public sealed partial class ScrollBar : RangeBase
         }
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    private protected override void OnMouseMoveCore(ref PointerInput input)
     {
-        base.OnMouseMove(e);
+        base.OnMouseMoveCore(ref input);
 
-        if (IsTemplateApplied || !IsEffectivelyEnabled || !IsDragging || !IsMouseCaptured || !e.LeftButton)
+        if (IsTemplateApplied || !IsEffectivelyEnabled || !IsDragging || !IsMouseCaptured || !input.LeftButton)
         {
             return;
         }
 
         var layout = ComputeLayout(GetTrackRect(Bounds, Theme));
-        var position = TransformFromRoot(e.Position);
+        var position = TransformFromRoot(input.Position);
         double pos = Orientation == Orientation.Vertical ? position.Y : position.X;
 
         CommitValue(_dragStartValue + layout.ValueFromDistance(pos - _dragStartPos));
-        e.Handled = true;
+        input.Handled = true;
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -350,26 +350,26 @@ public sealed partial class ScrollBar : RangeBase
         }
     }
 
-    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    private protected override void OnMouseWheelCore(ref PointerInput input)
     {
-        base.OnMouseWheel(e);
+        base.OnMouseWheelCore(ref input);
 
-        if (!IsEffectivelyEnabled || e.Handled)
+        if (!IsEffectivelyEnabled || input.Handled)
         {
             return;
         }
 
         // ScrollBar honours its axis: vertical bar reads Y, horizontal reads X.
-        double axisDelta = Orientation == Orientation.Vertical ? e.Delta.Y : e.Delta.X;
+        double axisDelta = Orientation == Orientation.Vertical ? input.Delta.Y : input.Delta.X;
         int notches = _wheelAccumulator.TakeY(axisDelta);
         if (notches == 0)
         {
-            e.Handled = true;
+            input.Handled = true;
             return;
         }
 
         CommitValue(Value - notches * SmallChange);
-        e.Handled = true;
+        input.Handled = true;
     }
 
     private RangeTrackLayout ComputeLayout(Rect track)

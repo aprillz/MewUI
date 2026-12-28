@@ -62,18 +62,18 @@ public sealed class Thumb : Control
         e.Handled = true;
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    private protected override void OnMouseMoveCore(ref PointerInput input)
     {
-        base.OnMouseMove(e);
+        base.OnMouseMoveCore(ref input);
 
         if (!IsDragging || !IsMouseCaptured)
         {
             return;
         }
 
-        var position = e.Position;
+        var position = input.Position;
         DragDelta?.Invoke(new Vector(position.X - _pressOrigin.X, position.Y - _pressOrigin.Y));
-        e.Handled = true;
+        input.Handled = true;
     }
 
     protected override void OnMouseUp(MouseEventArgs e)

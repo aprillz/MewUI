@@ -70,7 +70,7 @@ internal sealed class MewVGMetalWindowResources : IDisposable, IMewVGWindowCache
         TextCache = new MewVGMetalTextCache(vg);
     }
 
-    public static MewVGMetalWindowResources Create(nint hwnd, nint metalLayer, nint device)
+    public static MewVGMetalWindowResources Create(nint hwnd, nint metalLayer, nint device, bool configureLayer)
     {
         if (hwnd == 0 || metalLayer == 0)
         {
@@ -89,7 +89,27 @@ internal sealed class MewVGMetalWindowResources : IDisposable, IMewVGWindowCache
             PixelFormat = MTLPixelFormat.BGRA8Unorm
         };
 
-        // Configure layer to match the device and pixel format used by the renderer.
+        if (configureLayer)
+        {
+            ConfigureLayer(metalLayer, device);
+        }
+
+        nint commandQueue = ObjCRuntime.SendMessage(device, SelNewCommandQueue);
+        if (commandQueue == 0)
+        {
+            if (vg is IDisposable disposable)
+            {
+                disposable.Dispose();
+            }
+
+            throw new InvalidOperationException("Failed to create MTLCommandQueue.");
+        }
+
+        return new MewVGMetalWindowResources(hwnd, metalLayer, device, commandQueue, vg);
+    }
+
+    internal static void ConfigureLayer(nint metalLayer, nint device)
+    {
         if (SelSetDevice != 0)
         {
             ObjCRuntime.SendMessageNoReturn(metalLayer, SelSetDevice, device);
@@ -109,19 +129,6 @@ internal sealed class MewVGMetalWindowResources : IDisposable, IMewVGWindowCache
         {
             ObjCRuntime.SendMessageNoReturn(metalLayer, SelSetAllowsNextDrawableTimeout, (UInt64)0);
         }
-
-        nint commandQueue = ObjCRuntime.SendMessage(device, SelNewCommandQueue);
-        if (commandQueue == 0)
-        {
-            if (vg is IDisposable disposable)
-            {
-                disposable.Dispose();
-            }
-
-            throw new InvalidOperationException("Failed to create MTLCommandQueue.");
-        }
-
-        return new MewVGMetalWindowResources(hwnd, metalLayer, device, commandQueue, vg);
     }
 
     public void TrimCaches()

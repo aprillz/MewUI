@@ -82,6 +82,8 @@ public partial class Window : ContentControl, ILayoutRoundingHost
 
     private readonly DispatcherMergeKey _updatePassMergeKey = new(DispatcherPriority.Layout);
     private readonly DispatcherMergeKey _renderMergeKey = new(DispatcherPriority.Render);
+    private readonly DispatcherMergeKey _hoverMergeKey = new(DispatcherPriority.Layout);
+    private Action? _cachedHoverPass;
 
     private enum WindowLifetimeState
     {
@@ -442,22 +444,25 @@ public partial class Window : ContentControl, ILayoutRoundingHost
 
     internal void ReevaluateMouseOver()
     {
-        ApplicationDispatcher?.BeginInvoke(DispatcherPriority.Layout, () =>
-        {
-            // A finger does not hover, so a scroll it drives must not light whatever passes under
-            // its last position. Only a device that reports an in-range position re-evaluates.
-            // A window closed before this ran has no tree left to hit-test.
-            if (_lastPointerType == PointerType.Touch || _lifetimeState == WindowLifetimeState.Closed)
-            {
-                return;
-            }
+        var dispatcher = ApplicationDispatcher;
+        if (dispatcher == null)
+            return;
 
-            // When layout/scroll offsets change without an actual mouse move, the element under the cursor can change.
-            // Re-run hit testing at the last known mouse position to keep IsMouseOver state accurate; during an
-            // element capture only the captured subtree counts, as for a real move.
-            var leaf = HitTest(_lastMousePositionDip);
-            WindowInputRouter.UpdateMouseOver(this, WindowInputRouter.MouseOverTarget(this, leaf));
-        });
+        // A burst of offset changes needs one hit test against the final layout and pointer position.
+        _cachedHoverPass ??= ReevaluateMouseOverAfterLayout;
+        if (dispatcher is IDispatcherCore core)
+            core.PostMerged(_hoverMergeKey, _cachedHoverPass, DispatcherPriority.Layout);
+        else
+            dispatcher.BeginInvoke(DispatcherPriority.Layout, _cachedHoverPass);
+    }
+
+    private void ReevaluateMouseOverAfterLayout()
+    {
+        if (_lastPointerType == PointerType.Touch || _lifetimeState == WindowLifetimeState.Closed)
+            return;
+
+        var leaf = HitTest(_lastMousePositionDip);
+        WindowInputRouter.UpdateMouseOver(this, WindowInputRouter.MouseOverTarget(this, leaf));
     }
 
     // The device behind the most recent pointer event, so scroll-driven hover re-evaluation can
@@ -1768,7 +1773,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         {
             // A deferred Closing round already allowed this close; don't raise Closing again.
             _closeApproved = false;
-            return true;
+            return ReleaseWorkerBeforeClose();
         }
 
         if (_closeDecisionPending)
@@ -1778,7 +1783,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         }
 
         if (Closing == null)
-            return true;
+            return ReleaseWorkerBeforeClose();
 
         var args = new ClosingEventArgs();
         Closing.Invoke(args);
@@ -1796,7 +1801,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
             return false;
         }
 
-        return true;
+        return ReleaseWorkerBeforeClose();
     }
 
     private void ResolveCloseDecision(ClosingEventArgs args)
@@ -3018,6 +3023,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         }
 
         _closePhase = WindowClosePhase.GraphicsReleased;
+        ReleaseRetainedScene();
 
         if (windowHandle == 0)
         {
@@ -3026,7 +3032,6 @@ public partial class Window : ContentControl, ILayoutRoundingHost
 
         // Dispose the cached render context BEFORE the factory tears down its window
         // resources - backends may still hold references that the factory is about to free.
-        ReleaseRetainedFrameSurface();
         ReleasePresentSurfaceContext();
         _renderContext?.Dispose();
         _renderContext = null;
@@ -3048,6 +3053,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
             return;
         }
 
+        RetireThreadTarget();
         Dpi = dpi;
         SetValue(DpiScalePropertyKey, dpi / 96.0);
         RaiseDpiChanged(oldDpi, dpi);
@@ -3171,6 +3177,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
             }
         }
 
+        RetireThreadTarget();
         _lifetimeState = WindowLifetimeState.Closed;
         _closePhase = WindowClosePhase.Closed;
         _closeApproved = false;
@@ -3222,14 +3229,39 @@ public partial class Window : ContentControl, ILayoutRoundingHost
     }
 
     private void OnGpuInteropInvalidated(object? sender, GpuInteropInvalidatedEventArgs e)
+        => InvalidateRenderDevice(e.Reason == GpuInteropInvalidationReason.DeviceLost);
+
+    internal void InvalidateRenderDevice(bool deviceLost = true)
     {
         // A new device generation invalidates every render cache built on the old device.
         Interlocked.Increment(ref _deviceGeneration);
-        if (e.Reason == GpuInteropInvalidationReason.DeviceLost)
+        if (deviceLost)
         {
-            // What the window shows went with the device, so the next frame is presented even if nothing changed.
-            NotePresentedFrameLost();
             Interlocked.Increment(ref _deviceLosses);
+        }
+
+        // Device notifications can arrive from another thread or inside the pass that lost the device.
+        if (ApplicationDispatcher is IDispatcher dispatcher && (!dispatcher.IsOnUIThread || _renderFrameActive))
+        {
+            dispatcher.BeginInvoke(DispatcherPriority.Render, ApplyRenderDeviceInvalidation);
+            return;
+        }
+
+        ApplyRenderDeviceInvalidation();
+    }
+
+    private void ApplyRenderDeviceInvalidation()
+    {
+        if (IsClosed)
+        {
+            return;
+        }
+
+        NotePresentedFrameLost();
+        if ((_windowThread != null && _windowThread.Key.DeviceGeneration != DeviceGeneration) ||
+            (_threadTarget != null && _threadTarget.Key.DeviceGeneration != DeviceGeneration))
+        {
+            RetireThreadTarget();
         }
 
         GraphicsFactory.ResourceCache?.Maintain(RenderCacheMaintenanceMode.DeviceLost);
@@ -3269,6 +3301,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         var target = _cachedRenderTarget;
         if (target == null || !target.TryUpdateSurface(surface))
         {
+            RetireThreadTarget();
             // Surface or pixel size changed - cached context references stale handles.
             NotePresentedFrameLost();
             _renderContext?.Dispose();
@@ -3283,7 +3316,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         bool lost;
         try
         {
-            if (!TryRenderFrameThroughRetainedSurface(target, clientSize))
+            if (!TryRenderThreadFrame(target, clientSize) && !TryRenderFrameThroughRetainedSurface(target, clientSize))
             {
                 RenderFrameCore(target, clientSize);
             }
@@ -3307,7 +3340,6 @@ public partial class Window : ContentControl, ILayoutRoundingHost
             return;
         }
 
-        _lostFrames = 0;
         RaiseFrameEvents();
     }
 
@@ -3684,7 +3716,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         _frameEventsDue = true;
     }
 
-    /// <summary>Raises the events of a drawn frame, once the frame has been handed to the screen.</summary>
+    /// <summary>Raises events once the completed frame has been handed to the presenter.</summary>
     internal void RaiseFrameEvents()
     {
         if (!_frameEventsDue)
@@ -3693,6 +3725,12 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         }
 
         _frameEventsDue = false;
+        NotifyFrameRendered();
+    }
+
+    private void NotifyFrameRendered()
+    {
+        _lostFrames = 0;
         if (!_firstFrameRenderedRaised)
         {
             if (_loadedRaised)

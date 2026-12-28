@@ -12,7 +12,7 @@ using static Aprillz.MewUI.Rendering.GradientBrushHelper;
 
 namespace Aprillz.MewUI.Rendering.Direct2D;
 
-internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, IGroupOpacityContext, IBoundedOpaqueBackdropContext, ITargetSnapshotContext, ITargetReadScopeContext, ITransparentShapeEraseContext, IFrameFailureContext
+internal sealed unsafe partial class Direct2DGraphicsContext : GraphicsContextBase, Retained.IRectangleBatch, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, IGroupOpacityContext, IBoundedOpaqueBackdropContext, ITargetSnapshotContext, ITargetReadScopeContext, ITransparentShapeEraseContext, IFrameFailureContext
 {
     // Far beyond any render target, so a clip using it bounds only the other axis.
     private const float UNBOUNDED_CLIP_EXTENT = 1 << 20;
@@ -46,13 +46,12 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
     private nint _deviceContext; // ID2D1DeviceContext* (0 if D2D 1.1 unavailable)
 
     private int _renderTargetGeneration;
-    // Solid brushes are valid for the render target's lifetime (not just one frame). These
-    // track which (target, generation) the cache was built against so it flushes only when
-    // the render target is actually recreated, mirroring the (renderTarget, generation) key
-    // pattern used by GetOrCreateBitmap on IImage.
+    // A solid brush belongs to one render target generation. Draws consume its current
+    // color immediately, so an individual context needs only one, even during color fades.
     private nint _solidBrushRenderTarget;
     private int _solidBrushGeneration;
-    private readonly Dictionary<uint, nint> _solidBrushes;
+    private nint _solidBrush;
+    private uint _solidBrushColor;
     private readonly Stack<(Matrix3x2 transform, float globalAlpha, int clipCount, Rect? clipBoundsWorld, bool textPixelSnap)> _states;
     private readonly Stack<ClipEntry> _clipStack;
     private nint _renderTarget; // ID2D1RenderTarget*
@@ -90,7 +89,6 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
         _textFormatCache = textFormatCache;
         _resolveRenderTarget = resolveRenderTarget;
 
-        _solidBrushes = RentBrushDict();
         _states = RentStateStack();
         _clipStack = RentClipStack();
     }
@@ -159,7 +157,7 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
             }
         }
 
-        EnsureSolidBrushCacheValid();
+        EnsureSolidBrushTarget();
 
         // Re-QI device context if render target changed.
         if (_deviceContext != 0)
@@ -281,7 +279,7 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
         _deviceContext = dc;
         _renderTargetGeneration = gpuTarget.RenderTargetGeneration;
         _frameDeviceGeneration = gpuTarget.DeviceGeneration;
-        EnsureSolidBrushCacheValid();
+        EnsureSolidBrushTarget();
 
         // Save the DC's previous target so we can restore it on EndFrame. Multiple nested
         // GPU passes (filter source then scratch) chain through the same DC - preserving
@@ -494,9 +492,6 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
         }
         finally
         {
-            // Solid brushes are NOT flushed here - they remain valid for the render target's
-            // lifetime and are only released by EnsureSolidBrushCacheValid when the target is
-            // actually recreated (see OnBeginFrame/BeginGpuPixelSurfaceFrame), or in OnDispose.
             _states.Clear();
             _clipStack.Clear();
             _frameTarget = null;
@@ -513,6 +508,7 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
         bool deviceReplaced = _frameDeviceGeneration != _ownerFactory.GpuDeviceGeneration;
         if (_ownerFactory.NotifyGpuDeviceLost(hr, _frameDeviceGeneration))
         {
+            _frameFailed = true;
             if (!deviceReplaced)
             {
                 _onRecreateTarget?.Invoke();
@@ -549,23 +545,16 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
         }
     }
 
-    /// <summary>Releases and clears the solid-brush cache. Called when the render target the
-    /// cache was built against changes, and once more from <see cref="OnDispose"/>.</summary>
-    private void FlushSolidBrushes()
+    private void ReleaseSolidBrush()
     {
-        foreach (var (_, brush) in _solidBrushes)
+        if (_solidBrush != 0)
         {
-            ComHelpers.Release(brush);
+            ComHelpers.Release(_solidBrush);
+            _solidBrush = 0;
         }
-
-        _solidBrushes.Clear();
     }
 
-    /// <summary>Flushes <see cref="_solidBrushes"/> only when the (render target, generation)
-    /// pair it was built against no longer matches the current one - solid brushes stay valid
-    /// for as long as the render target itself is alive, so clearing every frame (the previous
-    /// behavior) was unnecessary churn.</summary>
-    private void EnsureSolidBrushCacheValid()
+    private void EnsureSolidBrushTarget()
     {
         if (_renderTarget == 0)
         {
@@ -577,16 +566,17 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
             return;
         }
 
-        FlushSolidBrushes();
+        ReleaseRectangleBatch();
+        ReleaseSolidBrush();
         _solidBrushRenderTarget = _renderTarget;
         _solidBrushGeneration = _renderTargetGeneration;
     }
 
     protected override void OnDispose()
     {
-        FlushSolidBrushes();
+        ReleaseRectangleBatch();
+        ReleaseSolidBrush();
         FlushGradientStops();
-        CollectionPool.Return(_solidBrushes);
         CollectionPool.Return(_states);
         CollectionPool.Return(_clipStack);
 
@@ -1952,8 +1942,6 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
         }
     }
 
-    private static Dictionary<uint, nint> RentBrushDict() => CollectionPool<Dictionary<uint, nint>>.Rent();
-
     private static Stack<(Matrix3x2, float, int, Rect?, bool)> RentStateStack() => CollectionPool<Stack<(Matrix3x2, float, int, Rect?, bool)>>.Rent();
 
     private static Stack<ClipEntry> RentClipStack() => CollectionPool<Stack<ClipEntry>>.Rent();
@@ -3004,39 +2992,31 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
         return hr >= 0 ? bitmapBrush : 0;
     }
 
-    // Cap for the now-cross-frame solid-brush cache: a themed UI only ever uses a small,
-    // finite palette, but per-frame alpha-fade animations multiply GetSolidBrush's ARGB key
-    // by up to 256 distinct alpha levels per base color. Clearing on overflow bounds native
-    // brush count without needing LRU bookkeeping for what is normally a tiny cache.
-    private const int MaxSolidBrushes = 256;
-
     private nint GetSolidBrush(Color color)
     {
-        // Apply global alpha multiplier before looking up or creating the brush.
         if (_globalAlpha < 1f)
         {
             color = Color.FromArgb((byte)(int)(color.A * _globalAlpha), color.R, color.G, color.B);
         }
 
         uint key = color.ToArgb();
-        if (_solidBrushes.TryGetValue(key, out var brush) && brush != 0)
+        if (_solidBrush == 0)
         {
-            return brush;
+            int hr = D2D1VTable.CreateSolidColorBrush((ID2D1RenderTarget*)_renderTarget, ToColorF(color), out var brush);
+            if (hr < 0 || brush == 0)
+            {
+                return 0;
+            }
+
+            _solidBrush = brush;
+        }
+        else if (_solidBrushColor != key)
+        {
+            D2D1VTable.SetSolidBrushColor(_solidBrush, ToColorF(color));
         }
 
-        if (_solidBrushes.Count >= MaxSolidBrushes)
-        {
-            FlushSolidBrushes();
-        }
-
-        int hr = D2D1VTable.CreateSolidColorBrush((ID2D1RenderTarget*)_renderTarget, ToColorF(color), out brush);
-        if (hr < 0 || brush == 0)
-        {
-            return 0;
-        }
-
-        _solidBrushes[key] = brush;
-        return brush;
+        _solidBrushColor = key;
+        return _solidBrush;
     }
 
     /// <summary>

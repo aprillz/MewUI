@@ -8,6 +8,7 @@ using Aprillz.MewUI.Rendering.Gdi;
 using Aprillz.MewUI.Rendering.DirectWrite;
 using Aprillz.MewUI.Rendering.Win32;
 using Aprillz.MewUI.Rendering.OpenGL;
+using Aprillz.MewUI.Rendering.Retained;
 using Aprillz.MewUI.Resources;
 using Aprillz.MewUI.Text;
 
@@ -17,7 +18,7 @@ namespace Aprillz.MewUI.Rendering.MewVG;
 /// MewVG graphics factory for Win32: renders through OpenGL (WGL), with a shared worker context for
 /// offscreen work and a layered-window presenter for per-pixel-transparent windows.
 /// </summary>
-public sealed partial class MewVGWin32GraphicsFactory : IPersistentFrameGraphicsFactory
+public sealed partial class MewVGWin32GraphicsFactory : IPersistentFrameGraphicsFactory, IHostPacedGraphicsFactory, IWindowFrameDevice
 {
     /// <summary>The identifier the backend registers under.</summary>
     public const string BackendIdentifier = "MewVG.Win32";
@@ -43,6 +44,87 @@ public sealed partial class MewVGWin32GraphicsFactory : IPersistentFrameGraphics
 
     /// <inheritdoc/>
     public string Backend => BackendIdentifier;
+
+    private bool _isWindowWorker;
+
+    bool IWindowFrameDevice.UseRenderThread =>
+        AppContext.TryGetSwitch("Aprillz.MewUI.MewVG.Win32.UseRenderThread", out bool enabled) && enabled;
+
+    Func<IWindowFrameRenderer>? IWindowFrameDevice.CreateWindowRendererFactory(WindowRenderTarget target)
+    {
+        if (target.Surface is not IWin32HdcWindowSurface surface || surface.Hwnd == 0 ||
+            surface.TransparentComposition || surface.FrameCompositedTopPixels != 0)
+        {
+            return null;
+        }
+
+        // The paint DC belongs to the UI pass and must not travel with the frame.
+        if (OpenGL32.wglGetCurrentDC() == surface.Hdc && !OpenGL32.wglMakeCurrent(0, 0))
+        {
+            return null;
+        }
+
+        nint hwnd = surface.Hwnd;
+        int width = target.PixelWidth;
+        int height = target.PixelHeight;
+        double scale = target.DpiScale;
+        return () => new WindowRenderer(hwnd, width, height, scale);
+    }
+
+    private sealed class WindowRenderer : IWindowFrameRenderer, IWin32HdcWindowSurface
+    {
+        private readonly WindowFrameRenderer _renderer;
+
+        public nint Hwnd { get; }
+        public nint Handle => Hwnd;
+        public nint Hdc { get; }
+        public int PixelWidth { get; }
+        public int PixelHeight { get; }
+        public double DpiScale { get; }
+
+        internal WindowRenderer(nint hwnd, int width, int height, double scale)
+        {
+            Hwnd = hwnd;
+            PixelWidth = width;
+            PixelHeight = height;
+            DpiScale = scale;
+            Hdc = User32.GetDC(hwnd);
+            if (Hdc == 0)
+            {
+                throw new InvalidOperationException("The render thread could not acquire the window DC.");
+            }
+
+            try
+            {
+                _renderer = new WindowFrameRenderer(new MewVGWin32GraphicsFactory { _isWindowWorker = true }, this);
+            }
+            catch
+            {
+                User32.ReleaseDC(Hwnd, Hdc);
+                throw;
+            }
+        }
+
+        public bool TryPresent(FrameSnapshot frame, Color clear, Rect viewport)
+            => _renderer.TryPresent(frame, clear, viewport);
+
+        public void Dispose()
+        {
+            try
+            {
+                _renderer.Dispose();
+            }
+            finally
+            {
+                User32.ReleaseDC(Hwnd, Hdc);
+            }
+        }
+    }
+
+    bool IHostPacedGraphicsFactory.UseHostFramePacing => UseHostFramePacing;
+
+    internal static bool UseHostFramePacing =>
+        AppContext.TryGetSwitch("Aprillz.MewUI.MewVG.Win32.UseHostFramePacing", out bool enabled) && enabled;
 
     private MewVGWin32LayeredPresenter LayeredPresenter => _layeredPresenterField ??= new MewVGWin32LayeredPresenter(_offscreenProvider, () => SharedWorkerContext, MakeCurrentOnWorkerDc);
     private MewVGWin32LayeredPresenter? _layeredPresenterField;
@@ -117,6 +199,11 @@ public sealed partial class MewVGWin32GraphicsFactory : IPersistentFrameGraphics
         }
 
         var res = (MewVGWin32WindowResources)resources;
+        if (_isWindowWorker)
+        {
+            res.EnableDirectPresentation(win32.Hdc, target.PixelWidth, target.PixelHeight);
+        }
+
         return res.GetOrCreateContext(_offscreenProvider, win32.Hwnd, win32.Hdc, RaiseGpuInteropInvalidated);
     }
 
@@ -248,7 +335,7 @@ public sealed partial class MewVGWin32GraphicsFactory : IPersistentFrameGraphics
         _pixelSurfacePresentHwnd.Dispose();
         _pixelSurfacePresentHdc.Dispose();
         _pixelSurfacePresentTarget.Dispose();
-        if (DirectWriteTextGate.IsSupported)
+        if (!_isWindowWorker && DirectWriteTextGate.IsSupported)
         {
             Win32DirectWriteFonts.DisposeIfCreated();
         }
@@ -410,6 +497,9 @@ public sealed partial class MewVGWin32GraphicsFactory : IPersistentFrameGraphics
     }
 
     private partial IDisposable AcquireBackgroundRenderScopeCore()
+        => TryEnterWorkerContext() ? new Win32WorkerContextScope(_workerActivationLock) : MewVGNoOpRenderScope.Instance;
+
+    private bool TryEnterWorkerContext()
     {
         // Safety: if a context is already current on this thread (e.g. UI thread
         // re-entering during its render pass, or a re-entrant Task.Run), don't
@@ -417,14 +507,14 @@ public sealed partial class MewVGWin32GraphicsFactory : IPersistentFrameGraphics
         if (OpenGL32.wglGetCurrentContext() != 0)
         {
             MewVGGLBootstrap.EnsureInitialized();
-            return MewVGNoOpRenderScope.Instance;
+            return false;
         }
 
         EnsureWorkerContext();
         if (_workerHglrc == 0)
         {
             // Init failed earlier - let the caller proceed without a worker scope.
-            return MewVGNoOpRenderScope.Instance;
+            return false;
         }
 
         // Hold the activation lock for the entire scope. Two purposes:
@@ -453,7 +543,7 @@ public sealed partial class MewVGWin32GraphicsFactory : IPersistentFrameGraphics
             Monitor.Exit(_workerActivationLock);
             throw;
         }
-        return new Win32WorkerContextScope(_workerActivationLock);
+        return true;
     }
 
     /// <summary>
@@ -482,47 +572,66 @@ public sealed partial class MewVGWin32GraphicsFactory : IPersistentFrameGraphics
 
     bool IPersistentFrameGraphicsFactory.IsPersistentFrameRenderingVerified => true;
 
-    IDisposable IPersistentFrameGraphicsFactory.AcquirePersistentFrameRenderScope()
+    PersistentFrameRenderScope IPersistentFrameGraphicsFactory.AcquirePersistentFrameRenderScope()
     {
         nint currentContext = OpenGL32.wglGetCurrentContext();
         if (currentContext == SharedWorkerContext)
         {
-            return PersistentFrameRenderScope.Instance;
+            return default;
         }
 
-        if (currentContext == 0)
-        {
-            return AcquireBackgroundRenderScopeCore();
-        }
-
-        // The worker scope declines when a context is already current, so the window context is
-        // released first to let the worker context take over this thread.
         nint currentDc = OpenGL32.wglGetCurrentDC();
-        if (!OpenGL32.wglMakeCurrent(0, 0))
+        if (currentContext != 0 && !OpenGL32.wglMakeCurrent(0, 0))
         {
             throw new InvalidOperationException(
                 $"wglMakeCurrent (release before persistent frame render) failed: {Marshal.GetLastWin32Error()}");
         }
 
-        IDisposable workerScope;
+        bool entered = false;
         try
         {
-            workerScope = AcquireBackgroundRenderScopeCore();
+            entered = TryEnterWorkerContext();
+            return entered ? new PersistentFrameRenderScope(this, currentDc, currentContext) : default;
         }
-        catch
+        finally
         {
-            OpenGL32.wglMakeCurrent(currentDc, currentContext);
-            throw;
+            if (!entered && currentContext != 0)
+            {
+                OpenGL32.wglMakeCurrent(currentDc, currentContext);
+            }
         }
-
-        return new RestoreContextScope(workerScope, currentDc, currentContext);
     }
 
-    /// <summary>
-    /// Ends a persistent frame render by releasing the worker context and making the released window context
-    /// current again, so work that runs between frames still finds the context it had before the frame.
-    /// </summary>
-    private sealed class RestoreContextScope(IDisposable workerScope, nint hdc, nint hglrc) : IDisposable
+    void IPersistentFrameGraphicsFactory.ReleasePersistentFrameRenderScope(nint previousTarget, nint previousContext)
+    {
+        try
+        {
+            LeaveWorkerContext(_workerActivationLock);
+        }
+        finally
+        {
+            if (previousContext != 0)
+            {
+                OpenGL32.wglMakeCurrent(previousTarget, previousContext);
+            }
+        }
+    }
+
+    private static void LeaveWorkerContext(object activationLock)
+    {
+        try
+        {
+            // A window can sample the shared texture as soon as the activation lock is released.
+            OpenGL32.glFinish();
+            OpenGL32.wglMakeCurrent(0, 0);
+        }
+        finally
+        {
+            Monitor.Exit(activationLock);
+        }
+    }
+
+    private sealed class Win32WorkerContextScope(object activationLock) : IDisposable
     {
         private bool _disposed;
 
@@ -530,43 +639,7 @@ public sealed partial class MewVGWin32GraphicsFactory : IPersistentFrameGraphics
         {
             if (_disposed) return;
             _disposed = true;
-            try
-            {
-                workerScope.Dispose();
-            }
-            finally
-            {
-                OpenGL32.wglMakeCurrent(hdc, hglrc);
-            }
-        }
-    }
-
-    private sealed class Win32WorkerContextScope : IDisposable
-    {
-        private readonly object _activationLock;
-        private bool _disposed;
-
-        public Win32WorkerContextScope(object activationLock)
-        {
-            _activationLock = activationLock;
-        }
-
-        public void Dispose()
-        {
-            if (_disposed) return;
-            _disposed = true;
-            try
-            {
-                // Block until all pending GPU work on this worker context is done so
-                // the FBO texture content rendered in this scope is fully committed
-                // before any UI window context (share-listed with us) samples it.
-                OpenGL32.glFinish();
-                OpenGL32.wglMakeCurrent(0, 0);
-            }
-            finally
-            {
-                Monitor.Exit(_activationLock);
-            }
+            LeaveWorkerContext(activationLock);
         }
     }
 

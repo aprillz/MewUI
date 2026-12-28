@@ -16,6 +16,8 @@ internal abstract partial class GraphicsContextBase
     // The context of the open layer, which the calls made through the interface go to while it is open.
     private IGraphicsContext? _layerTarget;
 
+    internal bool HasOpacityLayer => _layerTarget != null;
+
     // Scopes opened inside the open layer, which close there before the layer itself does.
     private int _forwardedOpacityDepth;
 

@@ -18,6 +18,7 @@ internal sealed class PopupManager
 
     private readonly Window _window;
     private readonly List<PopupEntry> _popups = new();
+    private List<PopupEntry>? _closingEntries;
     private InSurfacePopupHost? _inSurfaceHost;
     private NativePopupHost? _nativeHost;
 
@@ -566,68 +567,45 @@ internal sealed class PopupManager
             return false;
         }
 
+        if (request.TriggerKind == PopupCloseRequest.Trigger.Lifecycle)
+        {
+            CloseAllPopups();
+            return false;
+        }
+
+        return CloseTransientPopups(request);
+    }
+
+    private bool ShouldKeepPopup(PopupEntry entry, in PopupCloseRequest request, ref bool pressedOwnTrigger)
+    {
         switch (request.TriggerKind)
         {
             case PopupCloseRequest.Trigger.PointerDown:
             {
                 var leaf = request.PointerLeaf;
-                if (leaf == null)
-                {
-                    CloseTransientPopups(shouldKeep: null);
-                    break;
-                }
-
-                bool pressedOwnTrigger = false;
-                CloseTransientPopups(entry =>
-                {
-                    // Hit-test-invisible popups (e.g. ToolTip) are never "related" - always close on any click.
-                    if (!entry.Element.IsHitTestVisible)
-                    {
-                        return false;
-                    }
-
-                    if (IsRelated(leaf, entry, applyContextMenuOwnerPolicy: true))
-                    {
-                        return true;
-                    }
-
-                    // Kept out by the toggle policy alone, so this press is on the trigger of the very
-                    // popup it is closing.
-                    // A right press on a menu opened at a point asks for the menu at the new point, so it goes on.
-                    pressedOwnTrigger |= IsRelated(leaf, entry, applyContextMenuOwnerPolicy: false)
-                        && !(request.Button == MouseButton.Right && entry.Element is ContextMenu { OpenedAtPoint: true });
+                if (leaf == null || !entry.Element.IsHitTestVisible)
                     return false;
-                });
 
-                return pressedOwnTrigger;
+                if (IsRelated(leaf, entry, applyContextMenuOwnerPolicy: true))
+                    return true;
+
+                // A press on the trigger closes its popup. A right press can reposition a point menu.
+                pressedOwnTrigger |= IsRelated(leaf, entry, applyContextMenuOwnerPolicy: false)
+                    && !(request.Button == MouseButton.Right && entry.Element is ContextMenu { OpenedAtPoint: true });
+                return false;
             }
             case PopupCloseRequest.Trigger.FocusChanged:
-            {
-                var focused = request.NewFocusedElement;
-                CloseTransientPopups(focused == null
-                    ? null
-                    : entry => IsRelated(focused, entry, applyContextMenuOwnerPolicy: false));
-                break;
-            }
-            case PopupCloseRequest.Trigger.Explicit:
-                CloseTransientPopups(shouldKeep: null);
-                break;
-            case PopupCloseRequest.Trigger.Lifecycle:
-                CloseAllPopups();
-                break;
+                return request.NewFocusedElement is UIElement focused
+                    && IsRelated(focused, entry, applyContextMenuOwnerPolicy: false);
             case PopupCloseRequest.Trigger.Scroll:
-            {
-                var src = request.Source;
-                // The popup itself lives in the popup layer and is never inside the scrolled subtree;
-                // what moved is its owner. A popup anchored elsewhere has no reason to close.
-                CloseTransientPopups(src == null
-                    ? null
-                    : entry => !ReferenceEquals(entry.Owner, src) && !IsAncestor(src, entry.Owner));
-                break;
-            }
+                // The popup lives in a separate layer. Only its anchor moves with the scrolled subtree.
+                return request.Source is UIElement source && !ReferenceEquals(entry.Owner, source)
+                    && !IsAncestor(source, entry.Owner);
+            case PopupCloseRequest.Trigger.Explicit:
+                return false;
+            default:
+                return true;
         }
-
-        return false;
     }
 
     /// <summary>
@@ -759,30 +737,21 @@ internal sealed class PopupManager
         }
     }
 
-    private void CloseTransientPopups(Func<PopupEntry, bool>? shouldKeep)
+    private bool CloseTransientPopups(in PopupCloseRequest request)
     {
-        if (_popups.Count == 0 || _isClosingPopups)
-        {
-            return;
-        }
-
+        // Callbacks can remove other popups. Nested close requests are blocked by _isClosingPopups.
+        var entries = _closingEntries ??= [];
+        bool pressedOwnTrigger = false;
         _isClosingPopups = true;
         try
         {
             bool removedAny = false;
-            var entries = _popups.ToArray();
-            for (int i = entries.Length - 1; i >= 0; i--)
+            entries.AddRange(_popups);
+            for (int indexInSnapshot = entries.Count - 1; indexInSnapshot >= 0; indexInSnapshot--)
             {
-                var entry = entries[i];
-                if (entry.StaysOpen)
-                {
+                var entry = entries[indexInSnapshot];
+                if (entry.StaysOpen || ShouldKeepPopup(entry, request, ref pressedOwnTrigger))
                     continue;
-                }
-
-                if (shouldKeep != null && shouldKeep(entry))
-                {
-                    continue;
-                }
 
                 // Gone already when it closed along with a popup it was opened from.
                 int index = _popups.IndexOf(entry);
@@ -802,8 +771,11 @@ internal sealed class PopupManager
         }
         finally
         {
+            entries.Clear();
             _isClosingPopups = false;
         }
+
+        return pressedOwnTrigger;
     }
 
     private void CloseAndDetachEntry(int index, PopupCloseKind kind)

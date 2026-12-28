@@ -209,7 +209,7 @@ public sealed partial class MewVGFramebufferGraphicsFactory : IPersistentFrameGr
 
     bool IPersistentFrameGraphicsFactory.DrawsWindowFramesInPlace => _drawsInPlace;
 
-    IDisposable IPersistentFrameGraphicsFactory.AcquirePersistentFrameRenderScope()
+    PersistentFrameRenderScope IPersistentFrameGraphicsFactory.AcquirePersistentFrameRenderScope()
     {
         // The window context draws the frame surface as well as the window, so the copy that follows needs no
         // GPU wait and no context switch. It stays current: the window frame that comes next makes it current
@@ -221,12 +221,12 @@ public sealed partial class MewVGFramebufferGraphicsFactory : IPersistentFrameGr
                 if (resources is MewVGFramebufferWindowResources window)
                 {
                     window.MakeCurrent();
-                    return MewVGNoOpRenderScope.Instance;
+                    return default;
                 }
             }
         }
 
-        return AcquireBackgroundRenderScopeCore();
+        return PersistentFrameRenderScope.Wrap(AcquireBackgroundRenderScopeCore());
     }
 
     partial void TryCreateAsyncUploadImage(IPixelBufferSource source, ref IImage? image)

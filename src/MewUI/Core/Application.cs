@@ -69,6 +69,7 @@ public sealed class Application
         }
     }
     private readonly ThemeManager _themeManager;
+    private readonly Action _applySystemTheme;
     private Queue<Action>? _themeUpdates;
     private readonly RenderLoopSettings _renderLoopSettings = new();
     private IGraphicsFactory? _graphicsFactory;
@@ -674,6 +675,8 @@ public sealed class Application
     {
         PlatformHost = platformHost;
         _themeManager = new ThemeManager(platformHost, ThemeManager.Default);
+        // A host can poll repeatedly. Resolve the current setting when the queued update runs.
+        _applySystemTheme = () => ApplyThemeChange(_themeManager.ApplySystemThemeChanged());
     }
 
     /// <summary>
@@ -681,7 +684,7 @@ public sealed class Application
     /// calls it whenever the setting may have changed, in any theme mode.
     /// </summary>
     internal void NotifySystemThemeChanged()
-        => RunThemeUpdate(() => ApplyThemeChange(_themeManager.ApplySystemThemeChanged()));
+        => RunThemeUpdate(_applySystemTheme);
 
     internal void InvalidateStyleCachesForHotReload()
     {

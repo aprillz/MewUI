@@ -7,6 +7,20 @@ internal static partial class GdiPlusInterop
     private static int _initialized;
     private static nint _token;
 
+    // Keep frame calls bound across tier changes. Resolving imports again can allocate the DLL name.
+    private static unsafe class FrameFunctions
+    {
+        private static readonly nint _library = NativeLibrary.Load("gdiplus.dll", typeof(GdiPlusInterop).Assembly, DllImportSearchPath.System32);
+        internal static readonly delegate* unmanaged<nint, int, int, int, int, CombineMode, int> SetClipRect =
+            (delegate* unmanaged<nint, int, int, int, int, CombineMode, int>)NativeLibrary.GetExport(_library, nameof(GdipSetClipRectI));
+        internal static readonly delegate* unmanaged<nint, int> DeleteBrush =
+            (delegate* unmanaged<nint, int>)NativeLibrary.GetExport(_library, nameof(GdipDeleteBrush));
+        internal static readonly delegate* unmanaged<nint, nint, int, int, int, int, int> FillRectangle =
+            (delegate* unmanaged<nint, nint, int, int, int, int, int>)NativeLibrary.GetExport(_library, nameof(GdipFillRectangleI));
+        internal static readonly delegate* unmanaged<nint, int> DeletePen =
+            (delegate* unmanaged<nint, int>)NativeLibrary.GetExport(_library, nameof(GdipDeletePen));
+    }
+
     public static void EnsureInitialized()
     {
         if (Interlocked.Exchange(ref _initialized, 1) != 0)
@@ -55,8 +69,8 @@ internal static partial class GdiPlusInterop
     [LibraryImport("gdiplus.dll")]
     public static partial int GdipRestoreGraphics(nint graphics, uint state);
 
-    [LibraryImport("gdiplus.dll")]
-    public static partial int GdipSetClipRectI(nint graphics, int x, int y, int width, int height, CombineMode combineMode);
+    public static unsafe int GdipSetClipRectI(nint graphics, int x, int y, int width, int height, CombineMode combineMode)
+        => FrameFunctions.SetClipRect(graphics, x, y, width, height, combineMode);
 
     [LibraryImport("gdiplus.dll")]
     public static partial int GdipSetClipPath(nint graphics, nint path, CombineMode combineMode);
@@ -109,11 +123,11 @@ internal static partial class GdiPlusInterop
     [LibraryImport("gdiplus.dll")]
     public static partial int GdipCreateSolidFill(uint color, out nint brush);
 
-    [LibraryImport("gdiplus.dll")]
-    public static partial int GdipDeleteBrush(nint brush);
+    public static unsafe int GdipDeleteBrush(nint brush)
+        => FrameFunctions.DeleteBrush(brush);
 
-    [LibraryImport("gdiplus.dll")]
-    public static partial int GdipFillRectangleI(nint graphics, nint brush, int x, int y, int width, int height);
+    public static unsafe int GdipFillRectangleI(nint graphics, nint brush, int x, int y, int width, int height)
+        => FrameFunctions.FillRectangle(graphics, brush, x, y, width, height);
 
     [LibraryImport("gdiplus.dll")]
     public static partial int GdipFillPath(nint graphics, nint brush, nint path);
@@ -124,8 +138,8 @@ internal static partial class GdiPlusInterop
     [LibraryImport("gdiplus.dll")]
     public static partial int GdipCreatePen2(nint brush, float width, Unit unit, out nint pen);
 
-    [LibraryImport("gdiplus.dll")]
-    public static partial int GdipDeletePen(nint pen);
+    public static unsafe int GdipDeletePen(nint pen)
+        => FrameFunctions.DeletePen(pen);
 
     [LibraryImport("gdiplus.dll")]
     public static partial int GdipSetPenMode(nint pen, PenAlignment mode);

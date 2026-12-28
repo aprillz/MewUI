@@ -155,17 +155,22 @@ internal static class BackdropPass
             return default;
         }
 
-        return runtime.Prepare(context, factory, state, owner, box, node, dirtyRect, statistics);
+        bool hole = state.SystemBackdropHole && owner is SystemBackdropElement element && element.ShowsMaterialThrough();
+        return runtime.Prepare(context, factory, state, hole, box, node, dirtyRect, statistics);
     }
 
     /// <summary>Makes the pass available; called by the constructors of the objects that ask for a backdrop.</summary>
     internal static void Install() => _runtime ??= new ActivePass();
 
+    internal static Prepared PrepareDetached(IGraphicsContext context, IGraphicsFactory factory,
+        in CompositionState state, bool hole, Rect box)
+        => _runtime?.Prepare(context, factory, state, hole, box, null, null, null) ?? default;
+
     private static Prepared PrepareCore(
         IGraphicsContext context,
         IGraphicsFactory? factory,
         in CompositionState state,
-        UIElement owner,
+        bool hole,
         Rect box,
         VisualNode? node,
         Rect? dirtyRect,
@@ -187,7 +192,7 @@ internal static class BackdropPass
 
         if (filter == null)
         {
-            if (owner is SystemBackdropElement element && element.ShowsMaterialThrough())
+            if (hole)
             {
                 return prepared with { IsHole = true };
             }
@@ -678,7 +683,7 @@ internal static class BackdropPass
             IGraphicsContext context,
             IGraphicsFactory? factory,
             in CompositionState state,
-            UIElement owner,
+            bool hole,
             Rect box,
             VisualNode? node,
             Rect? dirtyRect,
@@ -694,12 +699,12 @@ internal static class BackdropPass
             IGraphicsContext context,
             IGraphicsFactory? factory,
             in CompositionState state,
-            UIElement owner,
+            bool hole,
             Rect box,
             VisualNode? node,
             Rect? dirtyRect,
             RenderSceneStatistics? statistics)
-            => PrepareCore(context, factory, state, owner, box, node, dirtyRect, statistics);
+            => PrepareCore(context, factory, state, hole, box, node, dirtyRect, statistics);
 
         internal override void Draw(IGraphicsContext context, in Prepared prepared, bool erase)
             => DrawCore(context, prepared, erase);

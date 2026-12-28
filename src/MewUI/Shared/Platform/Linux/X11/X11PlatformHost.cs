@@ -33,6 +33,7 @@ public sealed class X11PlatformHost : IPlatformHost
     private LinuxDispatcher? _dispatcher;
     private long _lastDpiPollTick;
     private nint _resourceManagerAtom;
+    private uint? _xftDpi;
     private nint _xsettingsAtom;
     private nint _xsettingsSelectionAtom;
     private nint _xsettingsOwnerWindow;
@@ -95,7 +96,7 @@ public sealed class X11PlatformHost : IPlatformHost
         this, static manager => manager.Primary, allowCurrentTime: false, fallback: null);
 
     bool IPlatformHost.IsPrimaryPasteEnabled
-        => TryGetXSettingsInt(Display, _xsettingsOwnerWindow, _xsettingsAtom, "Gtk/EnablePrimaryPaste") != 0;
+        => TryGetXSettingsInt(Display, _xsettingsOwnerWindow, _xsettingsAtom, "Gtk/EnablePrimaryPaste"u8) != 0;
 
     /// <summary>The selections of the running loop, or null when none runs.</summary>
     internal X11SelectionManager? Selections { get; private set; }
@@ -937,9 +938,8 @@ public sealed class X11PlatformHost : IPlatformHost
 
         SelectRefreshEvents();
 
-        _systemDpi = TryGetXSettingsDpi(Display, _xsettingsOwnerWindow, _xsettingsAtom)
-            ?? TryGetXftDpi(Display, _rootWindow, _resourceManagerAtom)
-            ?? 96u;
+        _xftDpi = TryGetXftDpi(Display, _rootWindow, _resourceManagerAtom);
+        _systemDpi = TryGetXSettingsDpi(Display, _xsettingsOwnerWindow, _xsettingsAtom) ?? _xftDpi ?? 96u;
         _lastDpiPollTick = Environment.TickCount64;
 
         _lastThemePollTick = Environment.TickCount64;
@@ -1506,7 +1506,7 @@ public sealed class X11PlatformHost : IPlatformHost
         }
     }
 
-    private static uint? ReadXftDpiFromDatabase(nint db)
+    private static unsafe uint? ReadXftDpiFromDatabase(nint db)
     {
         try
         {
@@ -1520,13 +1520,8 @@ public sealed class X11PlatformHost : IPlatformHost
                 return null;
             }
 
-            string? dpiText = Marshal.PtrToStringUTF8(value.addr);
-            if (string.IsNullOrWhiteSpace(dpiText))
-            {
-                return null;
-            }
-
-            if (!double.TryParse(dpiText.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var dpi))
+            var dpiText = new ReadOnlySpan<byte>((void*)value.addr, checked((int)value.size)).TrimEnd((byte)0);
+            if (!double.TryParse(dpiText, NumberStyles.Float, CultureInfo.InvariantCulture, out var dpi))
             {
                 return null;
             }
@@ -1547,7 +1542,7 @@ public sealed class X11PlatformHost : IPlatformHost
     private void PollDpiChanges(bool force = false)
     {
         // Best-effort: X11 doesn't provide a universal per-monitor DPI signal.
-        // Poll Xft.dpi and broadcast when it changes.
+        // Poll the settings manager and fall back to the last root resource notification.
         const int PollIntervalMs = 500;
 
         long now = Environment.TickCount64;
@@ -1559,7 +1554,8 @@ public sealed class X11PlatformHost : IPlatformHost
         _lastDpiPollTick = now;
 
         uint? dpi = TryGetXSettingsDpi(Display, _xsettingsOwnerWindow, _xsettingsAtom);
-        dpi ??= TryGetXftDpi(Display, _rootWindow, _resourceManagerAtom);
+        // RESOURCE_MANAGER is watched on the root window. Its database only changes on a property event.
+        dpi ??= _xftDpi;
         if (dpi == null || dpi.Value == _systemDpi)
         {
             return;
@@ -1600,18 +1596,17 @@ public sealed class X11PlatformHost : IPlatformHost
     {
         if (e.window == _rootWindow)
         {
-            if (_resourceManagerAtom != 0 && e.atom == _resourceManagerAtom)
-            {
-                PollDpiChanges(force: true);
-            }
+            bool resourcesChanged = _resourceManagerAtom != 0 && e.atom == _resourceManagerAtom;
+            if (resourcesChanged)
+                _xftDpi = TryGetXftDpi(Display, _rootWindow, _resourceManagerAtom);
 
-            // Selection owner can change when the DE restarts; refresh.
-            if (_xsettingsSelectionAtom != 0)
-            {
-                UpdateXsettingsOwner();
+            // A settings manager can be replaced when the desktop session restarts.
+            var previousOwner = _xsettingsOwnerWindow;
+            UpdateXsettingsOwner();
+            if (resourcesChanged || previousOwner != _xsettingsOwnerWindow)
                 PollDpiChanges(force: true);
+            if (_xsettingsSelectionAtom != 0)
                 TryUpdateSystemTheme(force: true);
-            }
             return;
         }
 
@@ -1705,17 +1700,17 @@ public sealed class X11PlatformHost : IPlatformHost
 
         // 2) XSettings: prefer-dark flag (GNOME/GTK commonly sets this even when theme name doesn't contain "dark").
         // Key: Gtk/ApplicationPreferDarkTheme (int; 0 or 1).
-        int? preferDark = TryGetXSettingsInt(Display, _xsettingsOwnerWindow, _xsettingsAtom, "Gtk/ApplicationPreferDarkTheme");
+        int? preferDark = TryGetXSettingsInt(Display, _xsettingsOwnerWindow, _xsettingsAtom, "Gtk/ApplicationPreferDarkTheme"u8);
         if (preferDark is > 0)
         {
             return ThemeVariant.Dark;
         }
 
         // 3) XSettings: theme name (Gtk/ThemeName or Net/ThemeName) when available.
-        string? themeName = TryGetXSettingsString(Display, _xsettingsOwnerWindow, _xsettingsAtom, "Gtk/ThemeName")
-            ?? TryGetXSettingsString(Display, _xsettingsOwnerWindow, _xsettingsAtom, "Net/ThemeName");
+        bool? darkTheme = TryGetDarkThemeName(Display, _xsettingsOwnerWindow, _xsettingsAtom, "Gtk/ThemeName"u8)
+            ?? TryGetDarkThemeName(Display, _xsettingsOwnerWindow, _xsettingsAtom, "Net/ThemeName"u8);
 
-        if (!string.IsNullOrWhiteSpace(themeName) && ContainsDarkKeyword(themeName))
+        if (darkTheme == true)
         {
             return ThemeVariant.Dark;
         }
@@ -1729,7 +1724,7 @@ public sealed class X11PlatformHost : IPlatformHost
            value.Contains(":dark", StringComparison.OrdinalIgnoreCase) ||
            value.EndsWith("-dark", StringComparison.OrdinalIgnoreCase);
 
-    private static string? TryGetXSettingsString(nint display, nint xsettingsOwnerWindow, nint xsettingsSettingsAtom, string key)
+    private static bool? TryGetDarkThemeName(nint display, nint xsettingsOwnerWindow, nint xsettingsSettingsAtom, ReadOnlySpan<byte> key)
     {
         if (display == 0 || xsettingsOwnerWindow == 0 || xsettingsSettingsAtom == 0)
         {
@@ -1767,7 +1762,7 @@ public sealed class X11PlatformHost : IPlatformHost
             unsafe
             {
                 var bytes = new ReadOnlySpan<byte>((void*)prop, len);
-                return ParseXSettingsString(bytes, key);
+                return ParseDarkThemeName(bytes, key);
             }
         }
         finally
@@ -1776,7 +1771,7 @@ public sealed class X11PlatformHost : IPlatformHost
         }
     }
 
-    private static int? TryGetXSettingsInt(nint display, nint xsettingsOwnerWindow, nint xsettingsSettingsAtom, string key)
+    private static int? TryGetXSettingsInt(nint display, nint xsettingsOwnerWindow, nint xsettingsSettingsAtom, ReadOnlySpan<byte> key)
     {
         if (display == 0 || xsettingsOwnerWindow == 0 || xsettingsSettingsAtom == 0)
         {
@@ -1823,7 +1818,7 @@ public sealed class X11PlatformHost : IPlatformHost
         }
     }
 
-    private static string? ParseXSettingsString(ReadOnlySpan<byte> data, string key)
+    private static bool? ParseDarkThemeName(ReadOnlySpan<byte> data, ReadOnlySpan<byte> key)
     {
         if (data.Length < 12)
         {
@@ -1857,7 +1852,7 @@ public sealed class X11PlatformHost : IPlatformHost
                 return null;
             }
 
-            string name = Encoding.ASCII.GetString(data.Slice(offset, nameLen));
+            var name = data.Slice(offset, nameLen);
             offset += nameLen;
             offset = Align4(offset);
 
@@ -1888,11 +1883,18 @@ public sealed class X11PlatformHost : IPlatformHost
                 return null;
             }
 
-            if (string.Equals(name, key, StringComparison.Ordinal))
+            if (name.SequenceEqual(key))
             {
                 var raw = data.Slice(offset, checked((int)strLen));
-                var value = Encoding.UTF8.GetString(raw);
-                return value;
+                for (int start = 0; start <= raw.Length - 4; start++)
+                {
+                    if (Ascii.EqualsIgnoreCase(raw.Slice(start, 4), "dark"u8))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
             }
 
             offset += checked((int)strLen);
@@ -1902,7 +1904,7 @@ public sealed class X11PlatformHost : IPlatformHost
         return null;
     }
 
-    private static int? ParseXSettingsInt(ReadOnlySpan<byte> data, string key)
+    private static int? ParseXSettingsInt(ReadOnlySpan<byte> data, ReadOnlySpan<byte> key)
     {
         if (data.Length < 12)
         {
@@ -1936,7 +1938,7 @@ public sealed class X11PlatformHost : IPlatformHost
                 return null;
             }
 
-            string name = Encoding.ASCII.GetString(data.Slice(offset, nameLen));
+            var name = data.Slice(offset, nameLen);
             offset += nameLen;
             offset = Align4(offset);
 
@@ -1945,7 +1947,7 @@ public sealed class X11PlatformHost : IPlatformHost
             if (type == 0)
             {
                 int value = ReadInt32(data, ref offset, littleEndian);
-                if (string.Equals(name, key, StringComparison.Ordinal))
+                if (name.SequenceEqual(key))
                 {
                     return value;
                 }
@@ -2009,7 +2011,7 @@ public sealed class X11PlatformHost : IPlatformHost
                 return null;
             }
 
-            string name = Encoding.ASCII.GetString(data.Slice(offset, nameLen));
+            var name = data.Slice(offset, nameLen);
             offset += nameLen;
             offset = Align4(offset);
 
@@ -2019,7 +2021,7 @@ public sealed class X11PlatformHost : IPlatformHost
             if (type == 0)
             {
                 int value = ReadInt32(data, ref offset, littleEndian);
-                if (string.Equals(name, "Xft/DPI", StringComparison.Ordinal))
+                if (name.SequenceEqual("Xft/DPI"u8))
                 {
                     // Value is in 1/1024 DPI units.
                     double dpi = value / 1024.0;

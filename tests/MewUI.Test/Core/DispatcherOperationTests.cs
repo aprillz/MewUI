@@ -7,6 +7,28 @@ namespace MewUI.Test.Core;
 public sealed class DispatcherOperationTests
 {
     [TestMethod]
+    public void StateCallbacks_KeepOrderAndReleaseSendersAfterNestedWork()
+    {
+        var queue = new DispatcherQueue();
+        using var signal = new ManualResetEventSlim();
+        var events = new List<string>();
+        queue.EnqueueCallback(DispatcherPriority.Normal, state =>
+        {
+            events.Add((string)state!);
+            Assert.IsFalse(signal.IsSet);
+            queue.EnqueueCallback(DispatcherPriority.Normal, next => events.Add((string)next!), "third");
+        }, "first", signal);
+        queue.EnqueueCallback(DispatcherPriority.Normal, state =>
+        {
+            Assert.IsTrue(signal.IsSet);
+            Assert.IsNull(state);
+            events.Add("second");
+        }, null);
+        queue.Process();
+        CollectionAssert.AreEqual(new[] { "first", "second", "third" }, events);
+    }
+
+    [TestMethod]
     public void SuccessfulAbort_PreventsCallback()
     {
         var queue = new DispatcherQueue();

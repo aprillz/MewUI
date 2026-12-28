@@ -13,9 +13,33 @@ internal static partial class OpenGL32
     [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
     public static partial nint wglGetProcAddress(string lpszProc);
 
-    [LibraryImport(LibraryName, SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool wglMakeCurrent(nint hdc, nint hglrc);
+    // Bind the frame operations once. Deferred native import resolution can allocate a library
+    // name when a hot caller is recompiled, including while a frame is being presented.
+    private static unsafe class Context
+    {
+        internal static readonly nint Library = NativeLibrary.Load(LibraryName, typeof(OpenGL32).Assembly, DllImportSearchPath.System32);
+        internal static readonly delegate* unmanaged<void> Finish =
+            (delegate* unmanaged<void>)NativeLibrary.GetExport(Library, nameof(glFinish));
+        internal static readonly delegate* unmanaged<nint> GetCurrent = (delegate* unmanaged<nint>)NativeLibrary.GetExport(Library, nameof(wglGetCurrentContext));
+        internal static readonly delegate* unmanaged<nint> GetDC = (delegate* unmanaged<nint>)NativeLibrary.GetExport(Library, nameof(wglGetCurrentDC));
+        internal static readonly delegate* unmanaged<nint, nint, int> MakeCurrent =
+            (delegate* unmanaged<nint, nint, int>)NativeLibrary.GetExport(Library, nameof(wglMakeCurrent));
+    }
+
+    internal static nint GetExport(string name) => NativeLibrary.GetExport(Context.Library, name);
+
+    internal static bool TryGetExport(string name, out nint address)
+        => NativeLibrary.TryGetExport(Context.Library, name, out address);
+
+    public static unsafe bool wglMakeCurrent(nint hdc, nint hglrc)
+    {
+        var makeCurrent = Context.MakeCurrent;
+        // Preserve the Win32 error for the caller even with runtime marshalling disabled.
+        Marshal.SetLastSystemError(0);
+        int result = makeCurrent(hdc, hglrc);
+        Marshal.SetLastPInvokeError(Marshal.GetLastSystemError());
+        return result != 0;
+    }
 
     [LibraryImport(LibraryName)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -25,16 +49,11 @@ internal static partial class OpenGL32
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool wglShareLists(nint hglrc1, nint hglrc2);
 
-    [LibraryImport(LibraryName)]
-    public static partial nint wglGetCurrentContext();
+    public static unsafe nint wglGetCurrentContext() => Context.GetCurrent();
 
-    [LibraryImport(LibraryName)]
-    public static partial nint wglGetCurrentDC();
+    public static unsafe nint wglGetCurrentDC() => Context.GetDC();
 
     // GL core (minimal subset; fixed-function pipeline)
-    [LibraryImport(LibraryName)]
-    public static partial void glViewport(int x, int y, int width, int height);
-
     [LibraryImport(LibraryName)]
     public static partial void glMatrixMode(uint mode);
 
@@ -54,15 +73,6 @@ internal static partial class OpenGL32
     public static partial void glTranslatef(float x, float y, float z);
 
     [LibraryImport(LibraryName)]
-    public static partial void glScissor(int x, int y, int width, int height);
-
-    [LibraryImport(LibraryName)]
-    public static partial void glEnable(uint cap);
-
-    [LibraryImport(LibraryName)]
-    public static partial void glDisable(uint cap);
-
-    [LibraryImport(LibraryName)]
     public static partial void glBlendFunc(uint sfactor, uint dfactor);
 
     [LibraryImport(LibraryName)]
@@ -78,19 +88,10 @@ internal static partial class OpenGL32
     public static partial void glStencilMask(uint mask);
 
     [LibraryImport(LibraryName)]
-    public static partial void glColorMask([MarshalAs(UnmanagedType.Bool)] bool red, [MarshalAs(UnmanagedType.Bool)] bool green, [MarshalAs(UnmanagedType.Bool)] bool blue, [MarshalAs(UnmanagedType.Bool)] bool alpha);
-
-    [LibraryImport(LibraryName)]
     public static partial void glClearStencil(int s);
 
     [LibraryImport(LibraryName)]
     public static partial void glHint(uint target, uint mode);
-
-    [LibraryImport(LibraryName)]
-    public static partial void glClearColor(float red, float green, float blue, float alpha);
-
-    [LibraryImport(LibraryName)]
-    public static partial void glClear(uint mask);
 
     [LibraryImport(LibraryName)]
     public static partial void glLineWidth(float width);
@@ -111,18 +112,6 @@ internal static partial class OpenGL32
     public static partial void glColor4ub(byte red, byte green, byte blue, byte alpha);
 
     [LibraryImport(LibraryName)]
-    public static partial void glBindTexture(uint target, uint texture);
-
-    [LibraryImport(LibraryName)]
-    public static partial void glGenTextures(int n, out uint textures);
-
-    [LibraryImport(LibraryName)]
-    public static partial void glDeleteTextures(int n, ref uint textures);
-
-    [LibraryImport(LibraryName)]
-    public static partial void glTexParameteri(uint target, uint pname, int param);
-
-    [LibraryImport(LibraryName)]
     public static partial void glTexImage2D(uint target, int level, int internalformat, int width, int height, int border, uint format, uint type, nint pixels);
 
     [LibraryImport(LibraryName)]
@@ -138,17 +127,8 @@ internal static partial class OpenGL32
     public static partial nint glGetString(uint name);
 
     [LibraryImport(LibraryName)]
-    public static partial void glGetIntegerv(uint pname, out int data);
-
-    [LibraryImport(LibraryName, EntryPoint = "glGetIntegerv")]
-    public static unsafe partial void glGetIntegerv(uint pname, int* data);
-
-    [LibraryImport(LibraryName)]
     public static partial uint glGetError();
 
-    [LibraryImport(LibraryName)]
-    public static partial void glFinish();
+    public static unsafe void glFinish() => Context.Finish();
 
-    [LibraryImport(LibraryName)]
-    public static partial void glFlush();
 }

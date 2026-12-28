@@ -17,9 +17,11 @@ public sealed class GalleryShellRepaintTests
     private const int CARD_COUNT = 6;
 
     [TestMethod]
-    public Task HoveringANavigationItem_RepaintsThatItem() => CaptureScene.RunAsync(async scene =>
+    [DataRow(false)]
+    [DataRow(true)]
+    public Task HoveringANavigationItem_RepaintsThatItem(bool snapshots) => CaptureScene.RunAsync(async scene =>
     {
-        var shell = await ShowShellAsync(scene);
+        var shell = await ShowShellAsync(scene, snapshots);
         var items = FindAll<ItemContainer>(shell.Navigation.Pane);
         Assert.IsGreaterThanOrEqualTo(4, items.Count, $"the navigation pane realized {items.Count} item containers");
 
@@ -43,9 +45,11 @@ public sealed class GalleryShellRepaintTests
     });
 
     [TestMethod]
-    public Task SelectingANavigationItem_DoesNotRepaintTheOtherItems() => CaptureScene.RunAsync(async scene =>
+    [DataRow(false)]
+    [DataRow(true)]
+    public Task SelectingANavigationItem_DoesNotRepaintTheOtherItems(bool snapshots) => CaptureScene.RunAsync(async scene =>
     {
-        var shell = await ShowShellAsync(scene);
+        var shell = await ShowShellAsync(scene, snapshots);
         var items = FindAll<ItemContainer>(shell.Navigation.Pane);
 
         await RenderingContinuouslyAsync(async () =>
@@ -68,9 +72,11 @@ public sealed class GalleryShellRepaintTests
     });
 
     [TestMethod]
-    public Task HoveringAPageButton_RepaintsThatButton() => CaptureScene.RunAsync(async scene =>
+    [DataRow(false)]
+    [DataRow(true)]
+    public Task HoveringAPageButton_RepaintsThatButton(bool snapshots) => CaptureScene.RunAsync(async scene =>
     {
-        var shell = await ShowShellAsync(scene);
+        var shell = await ShowShellAsync(scene, snapshots);
 
         await RenderingContinuouslyAsync(async () =>
         {
@@ -90,9 +96,11 @@ public sealed class GalleryShellRepaintTests
     });
 
     [TestMethod]
-    public Task AFreshShell_LeavesTheLoopWaitingForRequests() => CaptureScene.RunAsync(async scene =>
+    [DataRow(false)]
+    [DataRow(true)]
+    public Task AFreshShell_LeavesTheLoopWaitingForRequests(bool snapshots) => CaptureScene.RunAsync(async scene =>
     {
-        var shell = await ShowShellAsync(scene);
+        var shell = await ShowShellAsync(scene, snapshots);
         await Task.Delay(1200);
 
         var loop = Application.Current.RenderLoopSettings;
@@ -173,7 +181,7 @@ public sealed class GalleryShellRepaintTests
 
     private sealed record Shell(Window Window, NavigationView Navigation, List<Button> Buttons);
 
-    private static async Task<Shell> ShowShellAsync(CaptureScene scene)
+    private static async Task<Shell> ShowShellAsync(CaptureScene scene, bool snapshots)
     {
         var buttons = new List<Button>();
         var pages = Enumerable.Range(0, PAGE_COUNT).Select(index => $"Page {index}").ToArray();
@@ -210,7 +218,11 @@ public sealed class GalleryShellRepaintTests
         navigation.SelectedIndex = 0;
 
         var window = await scene.ShowAsync(new Border { BorderThickness = 1, Child = navigation });
+        window.UseFrameSnapshots = snapshots;
+        window.Invalidate();
         await Task.Delay(400);
+
+        Assert.AreEqual(snapshots, window.HasFrameSnapshot);
 
         // Only the first page is built, so its buttons are the ones on screen.
         var visible = buttons.Where(button => button.Bounds.Width > 0 && button.IsVisible).ToList();

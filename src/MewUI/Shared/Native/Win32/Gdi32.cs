@@ -8,6 +8,20 @@ internal static partial class Gdi32
 {
     private const string LibraryName = "gdi32.dll";
 
+    // Keep frame calls bound across tier changes. Resolving imports again can allocate the DLL name.
+    private static unsafe class FrameFunctions
+    {
+        internal static readonly nint Library = NativeLibrary.Load(LibraryName, typeof(Gdi32).Assembly, DllImportSearchPath.System32);
+        internal static readonly delegate* unmanaged<int> Flush =
+            (delegate* unmanaged<int>)NativeLibrary.GetExport(Library, nameof(GdiFlush));
+        internal static readonly delegate* unmanaged<nint, int> DeleteObject =
+            (delegate* unmanaged<nint, int>)NativeLibrary.GetExport(Library, nameof(DeleteObject));
+        internal static readonly delegate* unmanaged<nint, int, int, int, int, int> IntersectClipRect =
+            (delegate* unmanaged<nint, int, int, int, int, int>)NativeLibrary.GetExport(Library, nameof(IntersectClipRect));
+    }
+
+    internal static nint GetExport(string name) => NativeLibrary.GetExport(FrameFunctions.Library, name);
+
     #region Device Context
 
     [LibraryImport(LibraryName, EntryPoint = "CreateCompatibleDC")]
@@ -20,8 +34,8 @@ internal static partial class Gdi32
     [LibraryImport(LibraryName)]
     public static partial int GetDeviceCaps(nint hdc, int index);
 
-    [LibraryImport(LibraryName, EntryPoint = "CreateDCW", StringMarshalling = StringMarshalling.Utf16)]
-    public static partial nint CreateDC(string? driver, string? device, string? port, nint initData);
+    [LibraryImport(LibraryName, EntryPoint = "CreateDCW")]
+    public static unsafe partial nint CreateDC(char* driver, char* device, char* port, nint initData);
 
     /// <summary>Vertical refresh rate in Hz; 0 or 1 mean the hardware default.</summary>
     public const int VREFRESH = 116;
@@ -53,11 +67,14 @@ internal static partial class Gdi32
     [LibraryImport(LibraryName)]
     public static partial int DescribePixelFormat(nint hdc, int iPixelFormat, uint nBytes, ref PIXELFORMATDESCRIPTOR ppfd);
 
+    [LibraryImport(LibraryName)]
+    public static partial int GetPixelFormat(nint hdc);
+
     [LibraryImport(LibraryName, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SetPixelFormat(nint hdc, int iPixelFormat, ref PIXELFORMATDESCRIPTOR ppfd);
 
-    [LibraryImport(LibraryName)]
+    [LibraryImport(LibraryName, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SwapBuffers(nint hdc);
 
@@ -68,9 +85,8 @@ internal static partial class Gdi32
     [LibraryImport(LibraryName)]
     public static partial nint SelectObject(nint hdc, nint hgdiobj);
 
-    [LibraryImport(LibraryName)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool DeleteObject(nint hObject);
+    public static unsafe bool DeleteObject(nint hObject)
+        => FrameFunctions.DeleteObject(hObject) != 0;
 
     [LibraryImport(LibraryName)]
     public static partial nint GetStockObject(int fnObject);
@@ -313,9 +329,8 @@ internal static partial class Gdi32
 
     // Flushes the calling thread's GDI batch so DIB-section bytes are settled before a
     // consumer (e.g. UpdateLayeredWindow) reads them after GDI-backed rendering.
-    [LibraryImport(LibraryName)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool GdiFlush();
+    public static unsafe bool GdiFlush()
+        => FrameFunctions.Flush() != 0;
 
     [LibraryImport(LibraryName)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -353,8 +368,8 @@ internal static partial class Gdi32
     [LibraryImport(LibraryName)]
     public static partial int ExtSelectClipRgn(nint hdc, nint hrgn, int mode);
 
-    [LibraryImport(LibraryName)]
-    public static partial int IntersectClipRect(nint hdc, int left, int top, int right, int bottom);
+    public static unsafe int IntersectClipRect(nint hdc, int left, int top, int right, int bottom)
+        => FrameFunctions.IntersectClipRect(hdc, left, top, right, bottom);
 
     [LibraryImport(LibraryName)]
     public static partial int ExcludeClipRect(nint hdc, int left, int top, int right, int bottom);

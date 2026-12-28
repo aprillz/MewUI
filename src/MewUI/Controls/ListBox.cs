@@ -78,12 +78,7 @@ public partial class ListBox : SelectingItemsControl, IVirtualizedTabNavigationH
 
         _tabFocusHelper = new PendingTabFocusHelper(
             getWindow: () => FindVisualRoot() as Window,
-            getContainer: idx =>
-            {
-                FrameworkElement? container = null;
-                _presenter.VisitRealized((i, el) => { if (i == idx) container = el; });
-                return container;
-            });
+            getContainer: index => _presenter.GetRealized(index));
     }
 
     private protected override void ApplyScrollModes(IItemsPresenter presenter) => ScrollHost.VerticalScroll = ScrollMode.Auto;

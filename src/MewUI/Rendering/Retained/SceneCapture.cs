@@ -11,6 +11,9 @@ namespace Aprillz.MewUI.Rendering.Retained;
 /// </summary>
 internal sealed class SceneCapture
 {
+    internal bool RecordChangingContent { get; set; }
+    internal bool ReuseChangingBuffers { get; set; }
+
     private const int OWN_CONTENT_SLOT = 0;
 
     // Layout rounding leaves device-pixel positions this close to whole numbers.
@@ -170,17 +173,13 @@ internal sealed class SceneCapture
             {
                 CaptureVisual(scene, update, layerRoots[layerIndex], recorder, dirty, parent: null, context.GetTransform());
             }
+
+            update.Validate();
         }
         catch
         {
             update.Discard();
             throw;
-        }
-
-        if (!update.TryValidate(out string? failure))
-        {
-            update.Discard();
-            throw new InvalidOperationException($"The scene update was rejected: {failure}.");
         }
 
         update.Commit(dirty.Registry);
@@ -1145,7 +1144,7 @@ internal sealed class SceneCapture
         RenderDataRecorder recorder,
         bool compatibilitySubtree)
     {
-        if (node.ChangesEveryPass(scene.PassId + 1, scene.Clock(), scene.AnimationGapTicks))
+        if (!RecordChangingContent && node.ChangesEveryPass(scene.PassId + 1, scene.Clock(), scene.AnimationGapTicks))
         {
             // Nothing replays a recording of content that is different again next frame, so none is taken
             // and the frame draws the visual itself, as it does for a slot that cannot be recorded.
@@ -1160,7 +1159,9 @@ internal sealed class SceneCapture
         }
 
         _slotBuilder.Discard();
+        _slotBuilder.CopyImages = RecordChangingContent;
         _slotBuilder.Begin(recorder.Inner.GetTransform());
+        _slotBuilder.PreviousRecording = ReuseChangingBuffers ? node.GetSlot(slotIndex) : null;
         recorder.Slot = _slotBuilder;
         try
         {
@@ -1176,6 +1177,7 @@ internal sealed class SceneCapture
         finally
         {
             recorder.Slot = null;
+            _slotBuilder.PreviousRecording = null;
         }
 
         scene.Statistics.ContentRecordCount++;
@@ -1183,7 +1185,10 @@ internal sealed class SceneCapture
         int contentVersion = node.Element.RenderContentVersion;
         int subtreeVersion = node.Element.SubtreeContentVersion;
 
-        if (_slotBuilder.TryBuild(out var data))
+        // A slot can change repeatedly with idle presents between updates. Recycle
+        // replacements independently of the pass counter, never a live recording.
+        bool reuse = ReuseChangingBuffers && (!_slotBuilder.HasCommands || node.GetSlot(slotIndex) != null);
+        if (_slotBuilder.TryBuild(out var data, reuse))
         {
             data.RecordedBounds = node.Element.Bounds;
             update.StageSlot(node, slotIndex, data, null, contentVersion, subtreeVersion);

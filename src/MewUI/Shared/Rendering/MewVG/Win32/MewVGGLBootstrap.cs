@@ -1,5 +1,3 @@
-using System.Runtime.InteropServices;
-
 using Aprillz.MewUI.Native;
 using Aprillz.MewVG;
 
@@ -8,7 +6,6 @@ namespace Aprillz.MewUI.Rendering.MewVG;
 internal static class MewVGGLBootstrap
 {
     private static int _initialized;
-    private static nint _openglLib;
 
     public static void EnsureInitialized()
     {
@@ -33,16 +30,7 @@ internal static class MewVGGLBootstrap
             return proc;
         }
 
-        if (_openglLib == 0)
-        {
-            if (!NativeLibrary.TryLoad("opengl32.dll", out _openglLib))
-            {
-                _openglLib = 0;
-                return 0;
-            }
-        }
-
-        return NativeLibrary.TryGetExport(_openglLib, name, out proc) ? proc : 0;
+        return OpenGL32.TryGetExport(name, out proc) ? proc : 0;
     }
 
     private static bool IsInvalidProc(nint proc)

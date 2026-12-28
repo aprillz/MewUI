@@ -183,15 +183,15 @@ public sealed partial class TabHeaderButton : ContentControl
         }
     }
 
-    protected override void OnMouseEnter(MouseEventArgs e)
+    private protected override void OnMouseEnterCore(ref PointerInput input)
     {
-        base.OnMouseEnter(e);
+        base.OnMouseEnterCore(ref input);
         _pressCapture.PointerEntered();
     }
 
-    protected override void OnMouseLeave(MouseEventArgs e)
+    private protected override void OnMouseLeaveCore(ref PointerInput input)
     {
-        base.OnMouseLeave(e);
+        base.OnMouseLeaveCore(ref input);
         _pressCapture.PointerLeft();
     }
 

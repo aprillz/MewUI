@@ -89,6 +89,10 @@ internal sealed class TemplatedItemsHost : IDisposable
     /// <inheritdoc cref="VirtualizedItemsPresenter.VisitChildren"/>
     public bool VisitChildren(Func<Element, bool> visitor) => _presenter.VisitChildren(visitor);
 
+    public RealizedItems Realized => _presenter.Realized;
+
+    public FrameworkElement? GetRealized(int index) => _presenter.GetRealized(index);
+
     public void VisitRealized(Action<int, FrameworkElement> visitor) => _presenter.VisitRealized(visitor);
 
     public void Arrange()

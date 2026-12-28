@@ -364,12 +364,15 @@ internal sealed class PanelItemsPresenter : FrameworkElement, IItemsPresenter, I
         return true;
     }
 
+    public RealizedItems Realized => new(_containers);
+
+    public FrameworkElement? GetRealized(int index)
+        => (uint)index < (uint)_containers.Count ? _containers[index] : null;
+
     public void VisitRealized(Action<int, FrameworkElement> visitor)
     {
-        for (int index = 0; index < _containers.Count; index++)
-        {
-            visitor(index, _containers[index]);
-        }
+        foreach (var (index, element) in Realized)
+            visitor(index, element);
     }
 
     protected override void OnDispose()

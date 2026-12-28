@@ -27,23 +27,36 @@ internal static partial class LibGL
     [LibraryImport(LibraryName)]
     public static partial nint glXCreateContext(nint display, nint visualInfo, nint shareList, int direct);
 
-    [LibraryImport(LibraryName)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool glXMakeCurrent(nint display, nint drawable, nint ctx);
+    // Resolve the frame operations together on first use, independently of the active context.
+    private static unsafe class Context
+    {
+        internal static readonly nint Library = NativeLibrary.TryLoad(LibraryName, typeof(LibGL).Assembly, null, out var library)
+            ? library : NativeLibrary.Load("libGL.so", typeof(LibGL).Assembly, null);
+        internal static readonly delegate* unmanaged<void> Finish =
+            (delegate* unmanaged<void>)NativeLibrary.GetExport(Library, nameof(glFinish));
+        internal static readonly delegate* unmanaged<nint> GetCurrent = (delegate* unmanaged<nint>)NativeLibrary.GetExport(Library, nameof(glXGetCurrentContext));
+        internal static readonly delegate* unmanaged<nint, nint, nint, int> MakeCurrent =
+            (delegate* unmanaged<nint, nint, nint, int>)NativeLibrary.GetExport(Library, nameof(glXMakeCurrent));
+        internal static readonly delegate* unmanaged<nint, nint, void> SwapBuffers =
+            (delegate* unmanaged<nint, nint, void>)NativeLibrary.GetExport(Library, nameof(glXSwapBuffers));
+    }
+
+    internal static nint GetExport(string name) => NativeLibrary.GetExport(Context.Library, name);
+
+    internal static bool TryGetExport(string name, out nint address)
+        => NativeLibrary.TryGetExport(Context.Library, name, out address);
+
+    public static unsafe bool glXMakeCurrent(nint display, nint drawable, nint ctx)
+        => Context.MakeCurrent(display, drawable, ctx) != 0;
 
     [LibraryImport(LibraryName)]
     public static partial void glXDestroyContext(nint display, nint ctx);
 
-    [LibraryImport(LibraryName)]
-    public static partial void glXSwapBuffers(nint display, nint drawable);
+    public static unsafe void glXSwapBuffers(nint display, nint drawable) => Context.SwapBuffers(display, drawable);
 
-    [LibraryImport(LibraryName)]
-    public static partial nint glXGetCurrentContext();
+    public static unsafe nint glXGetCurrentContext() => Context.GetCurrent();
 
     // GL core
-    [LibraryImport(LibraryName)]
-    public static partial void glViewport(int x, int y, int width, int height);
-
     [LibraryImport(LibraryName)]
     public static partial void glMatrixMode(uint mode);
 
@@ -52,15 +65,6 @@ internal static partial class LibGL
 
     [LibraryImport(LibraryName)]
     public static partial void glOrtho(double left, double right, double bottom, double top, double zNear, double zFar);
-
-    [LibraryImport(LibraryName)]
-    public static partial void glScissor(int x, int y, int width, int height);
-
-    [LibraryImport(LibraryName)]
-    public static partial void glEnable(uint cap);
-
-    [LibraryImport(LibraryName)]
-    public static partial void glDisable(uint cap);
 
     [LibraryImport(LibraryName)]
     public static partial void glBlendFunc(uint sfactor, uint dfactor);
@@ -78,25 +82,12 @@ internal static partial class LibGL
     public static partial void glStencilMask(uint mask);
 
     [LibraryImport(LibraryName)]
-    public static partial void glColorMask([MarshalAs(UnmanagedType.Bool)] bool red, [MarshalAs(UnmanagedType.Bool)] bool green, [MarshalAs(UnmanagedType.Bool)] bool blue, [MarshalAs(UnmanagedType.Bool)] bool alpha);
-
-    [LibraryImport(LibraryName)]
     public static partial void glClearStencil(int s);
 
     [LibraryImport(LibraryName)]
     public static partial void glHint(uint target, uint mode);
 
-    [LibraryImport(LibraryName)]
-    public static partial void glClearColor(float red, float green, float blue, float alpha);
-
-    [LibraryImport(LibraryName)]
-    public static partial void glClear(uint mask);
-
-    [LibraryImport(LibraryName)]
-    public static partial void glFlush();
-
-    [LibraryImport(LibraryName)]
-    public static partial void glFinish();
+    public static unsafe void glFinish() => Context.Finish();
 
     [LibraryImport(LibraryName)]
     public static partial void glLineWidth(float width);
@@ -117,18 +108,6 @@ internal static partial class LibGL
     public static partial void glColor4ub(byte red, byte green, byte blue, byte alpha);
 
     [LibraryImport(LibraryName)]
-    public static partial void glBindTexture(uint target, uint texture);
-
-    [LibraryImport(LibraryName)]
-    public static partial void glGenTextures(int n, out uint textures);
-
-    [LibraryImport(LibraryName)]
-    public static partial void glDeleteTextures(int n, ref uint textures);
-
-    [LibraryImport(LibraryName)]
-    public static partial void glTexParameteri(uint target, uint pname, int param);
-
-    [LibraryImport(LibraryName)]
     public static partial void glTexImage2D(uint target, int level, int internalformat, int width, int height, int border, uint format, uint type, nint pixels);
 
     [LibraryImport(LibraryName)]
@@ -139,12 +118,6 @@ internal static partial class LibGL
 
     [LibraryImport(LibraryName)]
     public static partial nint glGetString(uint name);
-
-    [LibraryImport(LibraryName)]
-    public static partial void glGetIntegerv(uint pname, out int data);
-
-    [LibraryImport(LibraryName, EntryPoint = "glGetIntegerv")]
-    public static unsafe partial void glGetIntegerv(uint pname, int* data);
 
     [LibraryImport(LibraryName)]
     public static partial uint glGetError();

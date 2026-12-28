@@ -20,8 +20,6 @@ internal static class RenderResourceSnapshot
         PathGeometry snapshot;
         if (_pathPool != null && _pathPool.TryPop(out var pooled))
         {
-            pooled.Reset();
-            pooled.FirstReplayPass = 0;
             snapshot = pooled;
         }
         else
@@ -29,6 +27,15 @@ internal static class RenderResourceSnapshot
             snapshot = new PathGeometry();
         }
 
+        CopyPath(source, snapshot);
+        return snapshot;
+    }
+
+    internal static void CopyPath(PathGeometry source, PathGeometry snapshot)
+    {
+        // Replacing the commands starts a new replay lifetime even when storage is reused.
+        snapshot.Reset();
+        snapshot.FirstReplayPass = 0;
         snapshot.FillRule = source.FillRule;
         foreach (var command in source.Commands)
         {
@@ -48,10 +55,6 @@ internal static class RenderResourceSnapshot
                     break;
             }
         }
-
-        // Left unfrozen: a backend keeps a cache entry per frozen geometry, and most copies live for one recording.
-        // The replay freezes one whose recording outlives its pass (see NoteReplayed).
-        return snapshot;
     }
 
     /// <summary>
@@ -100,7 +103,7 @@ internal static class RenderResourceSnapshot
     /// Produces the pen or brush the replay must use, taking an image lease when the paint samples
     /// an image. Returns false when that image hands out no lease.
     /// </summary>
-    internal static bool TrySnapshotPaint(object? paint, out object? snapshot, out IDisposable? ownedResource)
+    internal static bool TrySnapshotPaint(object? paint, out object? snapshot, out IDisposable? ownedResource, bool copyImages = false)
     {
         var imageBrush = paint as ImageBrush;
         Pen? pen = null;
@@ -117,7 +120,7 @@ internal static class RenderResourceSnapshot
             return true;
         }
 
-        if (imageBrush.Image is not IRetainableImage retainableImage)
+        if (imageBrush.Image is not IRetainableImage && !(copyImages && imageBrush.Image is IFrameImageSource))
         {
             snapshot = null;
             ownedResource = null;
@@ -126,7 +129,8 @@ internal static class RenderResourceSnapshot
 
         try
         {
-            var retainedImage = retainableImage.Retain();
+            var retainedImage = imageBrush.Image is IRetainableImage retainable
+                ? retainable.Retain() : ((IFrameImageSource)imageBrush.Image).CopyForRecording();
             var retainedBrush = new ImageBrush(
                 retainedImage,
                 imageBrush.SourceRect,

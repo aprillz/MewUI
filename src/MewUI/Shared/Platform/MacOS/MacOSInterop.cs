@@ -1265,15 +1265,16 @@ internal static unsafe class MacOSInterop
 
 // Wakes the main run loop from any thread. Needed because postEvent:atStart: alone does not reliably
 // interrupt an nextEventMatchingMask: wait already blocked on the main thread from a worker thread.
-internal static partial class CoreFoundationInterop
+internal static unsafe class CoreFoundationInterop
 {
-    [LibraryImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")]
-    private static partial nint CFRunLoopGetMain();
+    // Keep the framework and its entry points bound across JIT tier changes on the render thread.
+    private static readonly nint _library = NativeLibrary.Load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation");
+    private static readonly delegate* unmanaged<nint> _getMainRunLoop =
+        (delegate* unmanaged<nint>)NativeLibrary.GetExport(_library, "CFRunLoopGetMain");
+    private static readonly delegate* unmanaged<nint, void> _wakeRunLoop =
+        (delegate* unmanaged<nint, void>)NativeLibrary.GetExport(_library, "CFRunLoopWakeUp");
 
-    [LibraryImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")]
-    private static partial void CFRunLoopWakeUp(nint runLoop);
-
-    public static void WakeMainRunLoop() => CFRunLoopWakeUp(CFRunLoopGetMain());
+    public static void WakeMainRunLoop() => _wakeRunLoop(_getMainRunLoop());
 }
 
 /// <summary>Reads the main screen's refresh rate, which the render loop uses as its frame cap.</summary>
@@ -1350,11 +1351,11 @@ internal static partial class LibDispatchInterop
 
 internal static unsafe partial class ObjC
 {
-    [LibraryImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_getClass")]
-    private static partial nint objc_getClass(byte* name);
+    [LibraryImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_getClass", StringMarshalling = StringMarshalling.Utf8)]
+    public static partial nint GetClass(string name);
 
-    [LibraryImport("/usr/lib/libobjc.A.dylib", EntryPoint = "sel_registerName")]
-    private static partial nint sel_registerName(byte* name);
+    [LibraryImport("/usr/lib/libobjc.A.dylib", EntryPoint = "sel_registerName", StringMarshalling = StringMarshalling.Utf8)]
+    public static partial nint Sel(string name);
 
     [LibraryImport("/usr/lib/libobjc.A.dylib", EntryPoint = "sel_getName")]
     private static partial nint sel_getName(nint selector);
@@ -1427,8 +1428,8 @@ internal static unsafe partial class ObjC
     [LibraryImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend_stret")]
     private static partial NSRect objc_msgSend_stret_NSRect(nint receiver, nint selector);
 
-    [LibraryImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
-    private static partial nint objc_msgSend_nint_bytePtr(nint receiver, nint selector, byte* a0);
+    [LibraryImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial nint objc_msgSend_nint_utf8(nint receiver, nint selector, string value);
 
     [LibraryImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
     private static partial nint objc_msgSend_nint_nint_nint_nint_byte(nint receiver, nint selector, nint mask, nint untilDate, nint mode, byte dequeue);
@@ -1439,8 +1440,9 @@ internal static unsafe partial class ObjC
     [LibraryImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
     private static partial void objc_msgSend_void_double(nint receiver, nint selector, double a0);
 
-    [LibraryImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
-    private static partial void objc_msgSend_void(nint receiver, nint selector);
+    // The event pump uses this exact ABI when draining its autorelease pool on every iteration.
+    private static readonly delegate* unmanaged<nint, nint, void> _sendVoid =
+        (delegate* unmanaged<nint, nint, void>)NativeLibrary.GetExport(NativeLibrary.Load("/usr/lib/libobjc.A.dylib"), "objc_msgSend");
 
     [LibraryImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
     private static partial void objc_msgSend_void_nint(nint receiver, nint selector, nint a0);
@@ -1517,15 +1519,6 @@ internal static unsafe partial class ObjC
 
     private static readonly bool _rectReturnNeedsStret = RuntimeInformation.ProcessArchitecture == Architecture.X64;
 
-    public static nint GetClass(string name)
-    {
-        var utf8 = System.Text.Encoding.UTF8.GetBytes(name + "\0");
-        fixed (byte* p = utf8)
-        {
-            return objc_getClass(p);
-        }
-    }
-
     // Retains a handle about to be cached beyond the current autorelease pool scope; returns the handle.
     public static nint Retain(nint obj)
         => obj != 0 ? objc_retain(obj) : 0;
@@ -1537,15 +1530,6 @@ internal static unsafe partial class ObjC
 
     public static string GetSelectorName(nint selector)
         => selector != 0 ? Marshal.PtrToStringUTF8(sel_getName(selector)) ?? string.Empty : string.Empty;
-
-    public static nint Sel(string name)
-    {
-        var utf8 = System.Text.Encoding.UTF8.GetBytes(name + "\0");
-        fixed (byte* p = utf8)
-        {
-            return sel_registerName(p);
-        }
-    }
 
     public static nint AllocateClassPair(nint superclass, string name, nuint extraBytes = 0)
     {
@@ -1603,16 +1587,7 @@ internal static unsafe partial class ObjC
         => objc_msgSendSuper_void_rect(ref super, selector, rect);
 
     public static nint CreateNSString(string s)
-    {
-        // NSString stringWithUTF8String:
-        nint cls = GetClass("NSString");
-        nint sel = Sel("stringWithUTF8String:");
-        var utf8 = System.Text.Encoding.UTF8.GetBytes(s + "\0");
-        fixed (byte* p = utf8)
-        {
-            return objc_msgSend_nint_bytePtr(cls, sel, p);
-        }
-    }
+        => objc_msgSend_nint_utf8(GetClass("NSString"), Sel("stringWithUTF8String:"), s);
 
     public static nint MsgSend_nint(nint receiver, nint selector)
     {
@@ -1690,7 +1665,7 @@ internal static unsafe partial class ObjC
 
     public static void MsgSend_void(nint receiver, nint selector)
     {
-        objc_msgSend_void(receiver, selector);
+        _sendVoid(receiver, selector);
     }
 
     public static void MsgSend_void_intPtr_int(nint receiver, nint selector, int* value, int parameter)

@@ -7,6 +7,44 @@ namespace Aprillz.MewUI;
 
 public partial class Window
 {
+    /// <summary>Enables synchronous snapshot replay for this window when every visible slot can detach.</summary>
+    internal bool UseFrameSnapshots { get; set; }
+
+    private FrameSnapshot.Synchronous? _synchronousFrame;
+    private FrameSnapshot? _detachedFrame;
+    private FrameSnapshot.WorkerPool? _workerFrames;
+    private FrameSnapshot? _workerFrame;
+
+    internal bool HasFrameSnapshot => _synchronousFrame != null || _workerFrame != null || _detachedFrame != null;
+
+    // Observers retaining a frame need their own immutable snapshot. The window never
+    // gives out its reusable replay buffers, including when switching to a worker.
+    internal FrameSnapshot? LastFrameSnapshot
+    {
+        get => _detachedFrame ??= (_synchronousFrame != null || _workerFrame != null) && _renderScene != null
+            ? FrameSnapshot.TryCreate(_renderScene) : null;
+        private set
+        {
+            _synchronousFrame = null;
+            _workerFrame = null;
+            _workerFrames = null;
+            _detachedFrame = value;
+        }
+    }
+
+    private void CaptureWorkerFrame(RenderScene scene)
+    {
+        _synchronousFrame = null;
+        if (_workerFrame is { CanClip: true } && !scene.HasDirtyRegion)
+        {
+            return;
+        }
+
+        _detachedFrame = null;
+        _workerFrames ??= new FrameSnapshot.WorkerPool();
+        _workerFrame = _workerFrames.Capture(scene, _workerFrame);
+    }
+
     private RenderScene? _renderScene;
     private SceneCapture? _sceneCapture;
     private RenderDirtyRegistry? _renderDirty;
@@ -16,6 +54,7 @@ public partial class Window
     // Target whose BeginFrame was asked to keep the previous frame; only then may this one repaint part of it.
     private object? _preservingTarget;
     private IRenderSurface? _retainedFrameSurface;
+    private IImage? _retainedFrameView;
 
     // The context that draws into the frame surface, kept for as long as that surface is.
     private IGraphicsContext? _retainedFrameContext;
@@ -97,7 +136,20 @@ public partial class Window
     internal const double WHOLE_FRAME_DIRTY_RATIO = 0.85;
 
     /// <summary>Why the last frame that painted the whole surface did so.</summary>
-    internal string? LastWholeFrameReason { get; private set; }
+    internal string? LastWholeFrameReason
+    {
+        get => _lastWholeFrameRegion is Rect region
+            ? $"the dirty region {region} covers most of the surface"
+            : _lastWholeFrameReason;
+        private set
+        {
+            _lastWholeFrameRegion = null;
+            _lastWholeFrameReason = value;
+        }
+    }
+
+    private Rect? _lastWholeFrameRegion;
+    private string? _lastWholeFrameReason;
 
     // The separate areas the current frame repaints; their union is LastRetainedDirtyRect.
     private readonly List<Rect> _frameDirtyRects = [];
@@ -353,6 +405,8 @@ public partial class Window
         _renderScene ??= new RenderScene();
         _renderScene.Clock = RetainedClock;
         _sceneCapture ??= new SceneCapture();
+        _sceneCapture.RecordChangingContent = UseFrameSnapshots || _capturingThreadFrame;
+        _sceneCapture.ReuseChangingBuffers = true;
         _renderDirty ??= new RenderDirtyRegistry();
 
         // The dirty region of the frame being drawn now, not of every frame since the scene was built.
@@ -382,6 +436,7 @@ public partial class Window
             // Until then the frame shows that last scene. An update rejected again is not going to land
             // by itself, and showing the old scene any longer would freeze the window on it, so from
             // then on, as in a window that has no scene yet, the frame draws its visuals directly.
+            LastFrameSnapshot = null;
             _rejectedSceneUpdates++;
             _consecutiveRejectedUpdates++;
             LastWholeFrameReason = rejection.Message;
@@ -415,6 +470,50 @@ public partial class Window
             _renderScene.MarkFullyDirty();
         }
 
+        var previous = _workerFrame;
+        if (_capturingThreadFrame)
+        {
+            CaptureWorkerFrame(_renderScene);
+        }
+        else if (UseFrameSnapshots)
+        {
+            _workerFrame = null;
+            _workerFrames = null;
+            _detachedFrame = null;
+            _synchronousFrame ??= new FrameSnapshot.Synchronous();
+            if (!_synchronousFrame.Capture(_renderScene))
+            {
+                _synchronousFrame = null;
+            }
+        }
+        else
+        {
+            LastFrameSnapshot = null;
+        }
+
+        if (_capturingThreadFrame && _workerFrame != null)
+        {
+            if (_workerFrame.CanClip && !_renderScene.IsFullyDirty)
+            {
+                // A worker buffer can be several submissions behind. Send only this update's delta here.
+                var change = _renderScene.DirtyBounds;
+                if (!change.IsEmpty)
+                {
+                    return LayoutRounding.SnapViewportRectToPixels(change, target.DpiScale);
+                }
+
+                if (previous == _workerFrame)
+                {
+                    return default(Rect);
+                }
+            }
+
+            // A worker frame cannot rely on the contents of the UI thread target.
+            LastWholeFrameReason = "full snapshot replay";
+            _wholeFrames++;
+            return null;
+        }
+
         _renderScene.ExpandDirtyForBackdrops();
 
         if (_renderScene.IsFullyDirty || !CanRepaintPartOfTheFrame(context, target))
@@ -437,9 +536,15 @@ public partial class Window
         // everything, which has no erasing and no clipping to do (agent/retained-redesign/dirty-region-cost.md).
         double targetScale = TargetScale(target);
         double surfaceArea = (target.PixelWidth / targetScale) * (target.PixelHeight / targetScale);
-        if (_renderScene.DirtyRegion.TotalArea >= surfaceArea * WHOLE_FRAME_DIRTY_RATIO)
+        double wholeFrameArea = surfaceArea * WHOLE_FRAME_DIRTY_RATIO;
+        if (!AllowsTransparency && GraphicsFactory is IPersistentFrameGraphicsFactory factory)
         {
-            LastWholeFrameReason = $"the dirty region {_renderScene.DirtyBounds} covers most of the surface";
+            _renderScene.OptimizeDirtyRegion(factory.ReplayCostInPixels, targetScale, wholeFrameArea);
+        }
+
+        if (_renderScene.DirtyRegion.TotalArea >= wholeFrameArea)
+        {
+            _lastWholeFrameRegion = _renderScene.DirtyBounds;
             _wholeFrames++;
             return null;
         }
@@ -448,6 +553,14 @@ public partial class Window
         {
             LargestPartialRepaintArea = _renderScene.DirtyRegion.TotalArea;
             LargestPartialRepaint = dirtyRect;
+        }
+
+        // Synchronous replay uses the same preserved target and damage as ordinary retained drawing.
+        // A portal's damage is in surface coordinates, while its detached nodes are in owner coordinates.
+        // Keep the scene renderer for these transforms and for recordings that cannot respect a clip.
+        if (_synchronousFrame != null && (!_synchronousFrame.CanClip || _hostedPortalRoot != null))
+        {
+            LastFrameSnapshot = null;
         }
 
         _partialFrames++;
@@ -508,6 +621,12 @@ public partial class Window
         if (!_retainedSceneReady || _renderScene == null)
         {
             return false;
+        }
+
+        if (_synchronousFrame != null)
+        {
+            _synchronousFrame.Replay(context, GraphicsFactory, dirtyRect);
+            return true;
         }
 
         _renderScene.GroupFactory = GraphicsFactory;
@@ -731,67 +850,59 @@ public partial class Window
         // Cleared before the copy, so that a device lost during it sets it again.
         _presentedFrameLost = false;
 
-        var view = GraphicsFactory.CreateImageView(frameSurface);
+        // The window's own context presents the frame. A second context made for the same target
+        // every frame costs a context each time, and where contexts of one window share its native
+        // resources, disposing that second one takes them from under the window's own.
+        var context = _renderContext;
+        context.BeginFrame(target);
         try
         {
-            // The window's own context presents the frame. A second context made for the same target
-            // every frame costs a context each time, and where contexts of one window share its native
-            // resources, disposing that second one takes them from under the window's own.
-            var context = _renderContext;
-            context.BeginFrame(target);
-            try
+            if (AllowsTransparency)
             {
-                if (AllowsTransparency)
-                {
-                    // The frame is blended onto the target, so whatever the target still holds would
-                    // show through every translucent pixel and build up frame after frame.
-                    context.Clear(Color.Transparent);
-                }
+                // The frame is blended onto the target, so whatever the target still holds would
+                // show through every translucent pixel and build up frame after frame.
+                context.Clear(Color.Transparent);
+            }
 
-                var whole = new Rect(0, 0, clientSize.Width, clientSize.Height);
-                var copier = context as ISurfaceCopyContext;
-                if (copiesChangedAreasOnly)
+            var whole = new Rect(0, 0, clientSize.Width, clientSize.Height);
+            var copier = context as ISurfaceCopyContext;
+            if (copiesChangedAreasOnly)
+            {
+                // A context that ends its frame by copying a buffer of its own to the window copies
+                // only these areas too.
+                (context as IPartialPresentContext)?.LimitPresentTo(_frameDirtyRects);
+                _presentedArea = 0;
+                for (int index = 0; index < _frameDirtyRects.Count; index++)
                 {
-                    // A context that ends its frame by copying a buffer of its own to the window copies
-                    // only these areas too.
-                    (context as IPartialPresentContext)?.LimitPresentTo(_frameDirtyRects);
-                    _presentedArea = 0;
-                    for (int index = 0; index < _frameDirtyRects.Count; index++)
+                    var area = _frameDirtyRects[index];
+                    if (copier == null || !copier.TryCopySurface(frameSurface, area))
                     {
-                        var area = _frameDirtyRects[index];
-                        if (copier == null || !copier.TryCopySurface(frameSurface, area))
-                        {
-                            context.Save();
-                            context.SetClip(area);
-                            context.DrawImage(view, whole);
-                            context.Restore();
-                        }
-
-                        _presentedArea += area.Width * area.Height;
-                    }
-                }
-                else
-                {
-                    if (copier == null || !copier.TryCopySurface(frameSurface, whole))
-                    {
-                        context.DrawImage(view, whole);
+                        context.Save();
+                        context.SetClip(area);
+                        context.DrawImage(_retainedFrameView ??= GraphicsFactory.CreateImageView(frameSurface), whole);
+                        context.Restore();
                     }
 
-                    _presentedArea = whole.Width * whole.Height;
+                    _presentedArea += area.Width * area.Height;
+                }
+            }
+            else
+            {
+                if (copier == null || !copier.TryCopySurface(frameSurface, whole))
+                {
+                    context.DrawImage(_retainedFrameView ??= GraphicsFactory.CreateImageView(frameSurface), whole);
                 }
 
-                DrawRootsOverTheFrame(context, clientSize);
-                DrawDirtyMarks(context);
+                _presentedArea = whole.Width * whole.Height;
             }
-            finally
-            {
-                // Closed even when drawing throws, or every frame after this one begins inside it.
-                context.EndFrame();
-            }
+
+            DrawRootsOverTheFrame(context, clientSize);
+            DrawDirtyMarks(context);
         }
         finally
         {
-            view.Dispose();
+            // Closed even when drawing throws, or every frame after this one begins inside it.
+            context.EndFrame();
         }
 
         if (!IsFrameLost())
@@ -1084,6 +1195,8 @@ public partial class Window
         _retainedFrameContext?.Dispose();
         _retainedFrameContext = null;
         _sceneRecorder = null;
+        _retainedFrameView?.Dispose();
+        _retainedFrameView = null;
         _retainedFrameSurface?.Dispose();
         _retainedFrameSurface = null;
         _preservingTarget = null;
@@ -1091,8 +1204,12 @@ public partial class Window
 
     private void ReleaseRetainedScene()
     {
+        RetireThreadTarget();
+        _recordingState?.Dispose();
+        _recordingState = null;
         _renderScene?.Dispose();
         _renderScene = null;
+        LastFrameSnapshot = null;
         _renderDirty?.Clear();
         _retainedSceneReady = false;
         ReleaseRetainedFrameSurface();

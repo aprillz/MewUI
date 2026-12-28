@@ -195,6 +195,10 @@ internal sealed class FixedHeightItemsPresenter : Control, IItemsPresenter
 
     public bool VisitRealized(Func<Element, bool> visitor) => _itemsHost.VisitRealized(visitor);
 
+    public RealizedItems Realized => _itemsHost.Realized;
+
+    public FrameworkElement? GetRealized(int index) => _itemsHost.GetRealized(index);
+
     public void VisitRealized(Action<int, FrameworkElement> visitor) => _itemsHost.VisitRealized(visitor);
 
     public FixedHeightItemsPresenter()

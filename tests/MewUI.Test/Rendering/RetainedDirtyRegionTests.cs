@@ -2,6 +2,7 @@ using Aprillz.MewUI;
 using Aprillz.MewUI.Controls;
 using Aprillz.MewUI.Rendering;
 using Aprillz.MewUI.Rendering.Gdi;
+using Aprillz.MewUI.Rendering.Retained;
 using MewUI.Test.Infrastructure;
 
 namespace MewUI.Test.Rendering;
@@ -18,6 +19,72 @@ public sealed class RetainedDirtyRegionTests
 {
     private const int WIDTH = 400;
     private const int HEIGHT = 300;
+
+    [TestMethod]
+    public void ReplayCostIsInDevicePixelsAndCannotForceWholeFrame()
+    {
+        using var scene = new RenderScene();
+        var region = new DirtyRegion();
+        region.Add(new Rect(0, 0, 10, 10));
+        region.Add(new Rect(50, 0, 10, 10));
+
+        // The gap costs 400 pixels at 1x and 1600 at 2x.
+        region.Optimize(scene, 0, 1, 1000);
+        Assert.HasCount(2, region.Areas);
+        region.Optimize(scene, 500, 2, 1000);
+        Assert.HasCount(2, region.Areas);
+        region.Optimize(scene, 500, 1, 600);
+        Assert.HasCount(2, region.Areas);
+        region.Optimize(scene, 500, 1, 1000);
+        Assert.HasCount(1, region.Areas);
+        Assert.AreEqual(600d, region.TotalArea);
+    }
+
+    [TestMethod]
+    public void SmallestGapsAreJoinedWithinOneFrameBudget()
+    {
+        using var scene = new RenderScene();
+        var region = new DirtyRegion();
+        foreach (int x in new[] { 0, 120, 80, 50 })
+        {
+            region.Add(new Rect(x, 0, 10, 10));
+        }
+
+        // Two gaps cost 200 + 300. A third would take the total to 900.
+        region.Optimize(scene, 550, 1, 5000);
+        Assert.HasCount(2, region.Areas);
+        Assert.IsTrue(region.Areas.Contains(new Rect(0, 0, 10, 10)));
+        Assert.IsTrue(region.Areas.Contains(new Rect(50, 0, 80, 10)));
+        Assert.AreEqual(900d, region.TotalArea);
+    }
+
+    [TestMethod]
+    public void RegionCapPreservesAllDamageWithoutOverlappingClips()
+    {
+        using var scene = new RenderScene();
+        var region = new DirtyRegion();
+        var changes = Enumerable.Range(0, DirtyRegion.MAX_AREAS + 9)
+            .Select(i => new Rect(i % 7 * 80, i / 7 * 70, 16, 14)).ToArray();
+        foreach (var change in changes)
+        {
+            region.Add(change);
+        }
+
+        region.Optimize(scene, 4000, 1.25, 100000);
+        Assert.IsLessThanOrEqualTo(DirtyRegion.MAX_AREAS, region.Areas.Count);
+        foreach (var change in changes)
+        {
+            Assert.IsTrue(region.Areas.Any(area => area.Contains(change)));
+        }
+
+        for (int i = 0; i < region.Areas.Count; i++)
+        {
+            for (int j = i + 1; j < region.Areas.Count; j++)
+            {
+                Assert.IsFalse(region.Areas[i].IntersectsWith(region.Areas[j]));
+            }
+        }
+    }
 
     private sealed class Tile : Control
     {

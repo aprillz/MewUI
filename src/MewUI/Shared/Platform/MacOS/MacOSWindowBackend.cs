@@ -2347,13 +2347,24 @@ internal sealed class MacOSWindowBackend : IWindowBackend, IWindowSystemBackdrop
         }
     }
 
+    private MacOSMetalSurface? _renderSurface;
+
     private MacOSMetalSurface CreateMetalSurface()
     {
         var clientSize = _window.ClientSize;
         int pixelWidth = (int)Math.Max(1, Math.Ceiling(clientSize.Width * _window.DpiScale));
         int pixelHeight = (int)Math.Max(1, Math.Ceiling(clientSize.Height * _window.DpiScale));
         var screen = MacOSWindowInterop.GetWindowScreen(_nsWindow);
-        return new MacOSMetalSurface(_nsView, _metalLayer, screen, pixelWidth, pixelHeight, _window.DpiScale);
+        var surface = _renderSurface;
+        if (surface == null || surface.View != _nsView || surface.MetalLayer != _metalLayer ||
+            surface.Screen != screen || surface.PixelWidth != pixelWidth || surface.PixelHeight != pixelHeight ||
+            surface.DpiScale != _window.DpiScale)
+        {
+            surface = _renderSurface = new MacOSMetalSurface(_nsView, _metalLayer, screen,
+                pixelWidth, pixelHeight, _window.DpiScale);
+        }
+
+        return surface;
     }
 
     internal void RenderFromMetalLayerDisplay(nint layer)

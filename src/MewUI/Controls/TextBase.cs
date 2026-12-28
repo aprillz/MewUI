@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 
 using Aprillz.MewUI.Input;
@@ -188,7 +189,9 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
     private protected bool _syncingText;
     private string _textSnapshot = string.Empty;
     private long _textSnapshotVersion = -1;
+    private static readonly TimeSpan _caretBlinkInterval = TimeSpan.FromMilliseconds(500);
     private DispatcherTimer? _caretTimer;
+    private long _caretResetTimestamp;
 
     static TextBase()
     {
@@ -861,26 +864,39 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
         base.OnLostFocus();
     }
 
-    private protected void StartCaretBlink()
+    private void StartCaretBlink()
     {
-        StopCaretBlink();
-        SetValue(CaretVisiblePropertyKey, true);
-        _caretTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(500));
-        _caretTimer.Tick += OnCaretBlink;
+        if (_caretTimer == null)
+        {
+            _caretTimer = new DispatcherTimer(_caretBlinkInterval);
+            _caretTimer.Tick += OnCaretTimerTick;
+        }
+
+        ResetCaretBlink();
+        _caretTimer.Interval = _caretBlinkInterval;
         _caretTimer.Start();
     }
 
-    private protected void StopCaretBlink()
+    private void StopCaretBlink() => _caretTimer?.Stop();
+
+    private void ResetCaretBlink()
     {
-        if (_caretTimer is null) return;
-        _caretTimer.Stop();
-        _caretTimer.Tick -= OnCaretBlink;
+        _caretResetTimestamp = Stopwatch.GetTimestamp();
+        SetValue(CaretVisiblePropertyKey, true);
     }
 
-    private protected void ResetCaretBlink()
+    private void OnCaretTimerTick()
     {
-        if (IsFocused) StartCaretBlink();
-        else SetValue(CaretVisiblePropertyKey, true);
+        // Input postpones the next blink. Keep the pending tick and rearm it only after it fires.
+        var remaining = _caretBlinkInterval - Stopwatch.GetElapsedTime(_caretResetTimestamp);
+        if (remaining > TimeSpan.Zero)
+        {
+            _caretTimer!.Interval = remaining;
+            return;
+        }
+
+        _caretTimer!.Interval = _caretBlinkInterval;
+        OnCaretBlink();
     }
 
     private void OnCaretBlink() => SetValue(CaretVisiblePropertyKey, !CaretVisible);

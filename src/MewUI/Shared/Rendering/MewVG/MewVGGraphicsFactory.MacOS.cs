@@ -1,13 +1,37 @@
 using Aprillz.MewVG;
 using Aprillz.MewUI.Platform;
 using Aprillz.MewUI.Rendering.CoreText;
+using Aprillz.MewUI.Rendering.Retained;
 using Aprillz.MewUI.Text;
 
 namespace Aprillz.MewUI.Rendering.MewVG;
 
-public sealed partial class MewVGMacOSGraphicsFactory : IPersistentFrameGraphicsFactory
+public sealed partial class MewVGMacOSGraphicsFactory : IPersistentFrameGraphicsFactory, IWindowFrameDevice
 {
     public const string BackendIdentifier = "MewVG.MacOS";
+
+    bool IWindowFrameDevice.UseRenderThread =>
+        AppContext.TryGetSwitch("Aprillz.MewUI.MewVG.MacOS.UseRenderThread", out bool enabled) && enabled;
+
+    private bool _isWindowWorker;
+
+    Func<IWindowFrameRenderer>? IWindowFrameDevice.CreateWindowRendererFactory(WindowRenderTarget target)
+    {
+        if (target.Surface is not Platform.MacOS.IMacOSMetalWindowSurface surface ||
+            surface.View == 0 || surface.MetalLayer == 0)
+        {
+            return null;
+        }
+
+        // Configure the view's layer on the main thread before requesting drawables on the worker.
+        nint device = NativeMetalDevice;
+        MewVGMetalWindowResources.ConfigureLayer(surface.MetalLayer, device);
+        return () => new WindowFrameRenderer(new MewVGMacOSGraphicsFactory
+        {
+            _cachedMetalDevice = device,
+            _isWindowWorker = true
+        }, surface);
+    }
 
     private readonly MewVGMetalOffscreenSurfaceProvider _offscreenProvider = new();
     private nint _cachedMetalDevice;
@@ -70,7 +94,7 @@ public sealed partial class MewVGMacOSGraphicsFactory : IPersistentFrameGraphics
         // re-call MTLCreateSystemDefaultDevice. The value is the same (Apple singleton) but
         // routing through the factory makes the lifetime/sharing explicit and gives cross-API
         // integrators (Skia GR Metal, etc.) the same handle the backend uses.
-        return MewVGMetalWindowResources.Create(metal.View, metal.MetalLayer, NativeMetalDevice);
+        return MewVGMetalWindowResources.Create(metal.View, metal.MetalLayer, NativeMetalDevice, !_isWindowWorker);
     }
 
     private partial IGraphicsContext CreateContextCore(WindowRenderTarget target, IDisposable resources)
@@ -156,6 +180,6 @@ public sealed partial class MewVGMacOSGraphicsFactory : IPersistentFrameGraphics
 
     bool IPersistentFrameGraphicsFactory.IsPersistentFrameRenderingVerified => true;
 
-    IDisposable IPersistentFrameGraphicsFactory.AcquirePersistentFrameRenderScope()
-        => PersistentFrameRenderScope.Instance;
+    PersistentFrameRenderScope IPersistentFrameGraphicsFactory.AcquirePersistentFrameRenderScope()
+        => default;
 }

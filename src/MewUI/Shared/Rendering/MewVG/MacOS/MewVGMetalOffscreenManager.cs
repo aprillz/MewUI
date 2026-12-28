@@ -27,6 +27,7 @@ internal sealed class MewVGMetalOffscreenSurface
     internal MewVGMetalOffscreenSurface(nint device, nint commandQueue, MewVGMetal vg, MewVGMetalTextCache textCache)
     {
         Device = device;
+        // Borrowed from the manager. All surfaces for this device share its single retained queue.
         CommandQueue = commandQueue;
         Vg = vg;
         TextCache = textCache;
@@ -433,11 +434,6 @@ internal sealed class MewVGMetalOffscreenSurfaceProvider : IDisposable
         if (surface.Vg is IDisposable disposable)
         {
             disposable.Dispose();
-        }
-
-        if (surface.CommandQueue != 0)
-        {
-            ObjCRuntime.Release(surface.CommandQueue);
         }
     }
 }

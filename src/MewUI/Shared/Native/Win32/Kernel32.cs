@@ -80,9 +80,22 @@ internal static partial class Kernel32
     [LibraryImport(LibraryName, EntryPoint = "CreateEventW", SetLastError = true)]
     public static partial nint CreateEvent(nint lpEventAttributes, [MarshalAs(UnmanagedType.Bool)] bool bManualReset, [MarshalAs(UnmanagedType.Bool)] bool bInitialState, nint lpName);
 
-    [LibraryImport(LibraryName, SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool SetEvent(nint hEvent);
+    // This signal is also sent from frame completion callbacks on the dispatcher.
+    private static unsafe class Signal
+    {
+        internal static readonly delegate* unmanaged<nint, int> Set =
+            (delegate* unmanaged<nint, int>)NativeLibrary.GetExport(
+                NativeLibrary.Load(LibraryName, typeof(Kernel32).Assembly, DllImportSearchPath.System32), nameof(SetEvent));
+    }
+
+    public static unsafe bool SetEvent(nint hEvent)
+    {
+        var set = Signal.Set;
+        Marshal.SetLastSystemError(0);
+        int result = set(hEvent);
+        Marshal.SetLastPInvokeError(Marshal.GetLastSystemError());
+        return result != 0;
+    }
 
     [LibraryImport(LibraryName, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

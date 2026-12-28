@@ -806,49 +806,51 @@ public sealed partial class ScrollViewer : ContentControl
         return this;
     }
 
-    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    private protected override void OnMouseWheelCore(ref PointerInput input)
     {
-        base.OnMouseWheel(e);
+        base.OnMouseWheelCore(ref input);
+        if (!input.Handled)
+            input.Handled = ApplyWheel(input.Delta);
+    }
 
-        if (e.Handled)
-        {
-            return;
-        }
-
+    private bool ApplyWheel(Vector delta)
+    {
         if (AutoHideScrollBars)
         {
             BarFade.UpdateHot();
         }
 
         bool handled = false;
-        if (_canScrollV && e.Delta.Y != 0)
+        if (_canScrollV && delta.Y != 0)
         {
-            ScrollBy(-e.Delta.Y);
+            ScrollBy(-delta.Y);
             handled = true;
         }
-        if (_canScrollH && e.Delta.X != 0)
+        if (_canScrollH && delta.X != 0)
         {
-            ScrollByHorizontal(-e.Delta.X);
+            ScrollByHorizontal(-delta.X);
             handled = true;
         }
-        if (handled)
-        {
-            e.Handled = true;
-        }
+        return handled;
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    private protected override void OnMouseMoveCore(ref PointerInput input)
     {
-        base.OnMouseMove(e);
+        base.OnMouseMoveCore(ref input);
+        UpdateScrollBarHover();
+    }
+
+    private void UpdateScrollBarHover()
+    {
         if (AutoHideScrollBars)
         {
             BarFade.UpdateHot();
         }
     }
 
-    protected override void OnMouseLeave(MouseEventArgs e)
+    private protected override void OnMouseLeaveCore(ref PointerInput input)
     {
-        base.OnMouseLeave(e);
+        base.OnMouseLeaveCore(ref input);
         if (AutoHideScrollBars)
         {
             BarFade.ClearHot();

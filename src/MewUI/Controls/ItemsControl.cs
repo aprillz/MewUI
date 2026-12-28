@@ -470,9 +470,9 @@ public partial class ItemsControl : ScrollableItemsBase, IOwnerStyleSource
     protected override ChildClip? GetChildClip(UIElement child)
         => !IsTemplateApplied && ReferenceEquals(child, ScrollHost) ? GetFrameChildClip() : null;
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    private protected override void OnMouseMoveCore(ref PointerInput input)
     {
-        base.OnMouseMove(e);
+        base.OnMouseMoveCore(ref input);
 
         if (!IsEffectivelyEnabled)
         {
@@ -481,7 +481,7 @@ public partial class ItemsControl : ScrollableItemsBase, IOwnerStyleSource
 
         // A finger does not hover, and a position it left behind must not seed the row hover
         // that the next scroll re-derives from it.
-        if (e.PointerType == PointerType.Touch)
+        if (input.PointerType == PointerType.Touch)
         {
             _hasLastMousePosition = false;
             SetHoverIndex(-1);
@@ -489,7 +489,7 @@ public partial class ItemsControl : ScrollableItemsBase, IOwnerStyleSource
         }
 
         _hasLastMousePosition = true;
-        _lastMousePosition = e.GetPosition(this);
+        _lastMousePosition = input.GetPosition(this);
 
         if (!TryGetItemIndexAtCore(_lastMousePosition, out int index) || !ShowsHover(index))
         {
@@ -500,9 +500,9 @@ public partial class ItemsControl : ScrollableItemsBase, IOwnerStyleSource
         SetHoverIndex(index);
     }
 
-    protected override void OnMouseLeave(MouseEventArgs e)
+    private protected override void OnMouseLeaveCore(ref PointerInput input)
     {
-        base.OnMouseLeave(e);
+        base.OnMouseLeaveCore(ref input);
 
         _hasLastMousePosition = false;
         SetHoverIndex(-1);
@@ -600,9 +600,13 @@ public partial class ItemsControl : ScrollableItemsBase, IOwnerStyleSource
                 return padding;
             }
 
-            Thickness? realized = null;
-            ContainerPresenter?.VisitRealized((int _, FrameworkElement element) => realized ??= (element as ItemContainer)?.Padding);
-            return realized ?? Theme.Metrics.ItemPadding;
+            foreach (var (_, element) in RealizedRows)
+            {
+                if (element is ItemContainer container)
+                    return container.Padding;
+            }
+
+            return Theme.Metrics.ItemPadding;
         }
     }
 
@@ -638,7 +642,7 @@ public partial class ItemsControl : ScrollableItemsBase, IOwnerStyleSource
     {
         _itemStyles.Clear();
         ClearItemContentStyles();
-        ContainerPresenter?.VisitRealized((int _, FrameworkElement element) =>
+        foreach (var (_, element) in RealizedRows)
         {
             if (element is ItemContainer container && ReferenceEquals(container.StyleSource, this))
             {
@@ -648,7 +652,7 @@ public partial class ItemsControl : ScrollableItemsBase, IOwnerStyleSource
                     content.ResolveAndApplyStyle();
                 }
             }
-        });
+        }
     }
 
     /// <summary>Gives a container the row state it draws.</summary>
