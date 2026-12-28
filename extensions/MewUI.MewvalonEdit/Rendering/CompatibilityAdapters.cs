@@ -497,35 +497,42 @@ internal sealed class RunConstructionContext(TextEditor editor) : ITextRunConstr
 /// </summary>
 internal sealed class BackgroundRendererRegistry(TextEditor editor)
 {
-    public IList<IBackgroundRenderer> Renderers { get; } =
-        new ExtensionList<IBackgroundRenderer>(editor.InvalidateTextView, editor);
+    private IList<IBackgroundRenderer>? _renderers;
+
+    public IList<IBackgroundRenderer> Renderers
+        => _renderers ??= new ExtensionList<IBackgroundRenderer>(editor.InvalidateTextView, editor);
 
     /// <summary>Inserts one layer under each known anchor; each draws the renderers assigned to it.</summary>
     public void RegisterInto(ITextViewHost host)
     {
         foreach (var layer in Enum.GetValues<KnownLayer>())
         {
-            // Below the anchor, because an AvalonEdit background renderer paints under the content
-            // of the layer it names.
+            // Reserve the draw order before later layers are inserted below the same anchor.
             host.InsertLayer(
-                new LayerBridge(editor, layer, Renderers),
+                new LayerBridge(this, layer),
                 TextView.ToAnchor(layer),
                 TextLayerPosition.Below);
         }
     }
 
-    private sealed class LayerBridge(TextEditor editor, KnownLayer layer, IList<IBackgroundRenderer> renderers)
-        : ITextViewLayer
+    private void Draw(KnownLayer layer, ITextRenderContext context)
     {
-        public void Draw(ITextRenderContext context, Rect viewportBounds)
+        if (_renderers == null || _renderers.Count == 0)
         {
-            foreach (var renderer in renderers)
+            return;
+        }
+
+        foreach (var renderer in _renderers)
+        {
+            if (renderer.Layer == layer)
             {
-                if (renderer.Layer == layer)
-                {
-                    renderer.Draw(editor.TextArea.TextView, context.Graphics);
-                }
+                renderer.Draw(editor.TextArea.TextView, context.Graphics);
             }
         }
+    }
+
+    private sealed class LayerBridge(BackgroundRendererRegistry registry, KnownLayer layer) : ITextViewLayer
+    {
+        public void Draw(ITextRenderContext context, Rect viewportBounds) => registry.Draw(layer, context);
     }
 }
