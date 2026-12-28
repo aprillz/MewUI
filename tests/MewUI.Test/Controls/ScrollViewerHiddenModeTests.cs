@@ -1,4 +1,6 @@
+using System.Reflection;
 using Aprillz.MewUI;
+using Aprillz.MewUI.Animation;
 using Aprillz.MewUI.Controls;
 using MewUI.Test.Infrastructure;
 
@@ -32,6 +34,54 @@ public sealed class ScrollViewerHiddenModeTests
             return true;
         });
         return count;
+    }
+
+    [TestMethod]
+    public void AutoHide_AllocatesOnDemandAndStopsOnDisableAndDispose()
+    {
+        const BindingFlags FIELDS = BindingFlags.NonPublic | BindingFlags.Instance;
+        var (window, viewer) = Create(ScrollMode.Auto, contentHeight: 400);
+        try
+        {
+            var state = typeof(ScrollViewer).GetField("_barFade", FIELDS)!;
+            var bar = (ScrollBar)typeof(ScrollViewer).GetField("_vBar", FIELDS)!.GetValue(viewer)!;
+            viewer.SetScrollOffsets(0, 20);
+            window.PerformLayout();
+            Assert.IsNull(state.GetValue(viewer));
+            Assert.AreEqual(1.0, bar.RenderOpacity);
+
+            viewer.AutoHideScrollBars = true;
+            window.PerformLayout();
+            var fade = state.GetValue(viewer);
+            Assert.IsNotNull(fade);
+            Assert.AreEqual(0.0, bar.RenderOpacity);
+            viewer.SetScrollOffsets(0, 40);
+            var timer = (DispatcherTimer)fade.GetType().GetField("_idleTimer", FIELDS)!.GetValue(fade)!;
+            var clock = (AnimationClock)fade.GetType().GetField("_fadeClock", FIELDS)!.GetValue(fade)!;
+            Assert.IsTrue(timer.IsEnabled);
+            Assert.IsTrue(clock.IsRunning);
+
+            viewer.AutoHideScrollBars = false;
+            window.PerformLayout();
+            Assert.IsFalse(timer.IsEnabled);
+            Assert.IsFalse(clock.IsRunning);
+            Assert.AreEqual(1.0, bar.RenderOpacity);
+
+            viewer.AutoHideScrollBars = true;
+            window.PerformLayout();
+            Assert.AreSame(fade, state.GetValue(viewer));
+            Assert.AreEqual(0.0, bar.RenderOpacity);
+            viewer.SetScrollOffsets(0, 60);
+            Assert.IsTrue(timer.IsEnabled);
+            Assert.IsTrue(clock.IsRunning);
+            viewer.Dispose();
+            Assert.IsFalse(timer.IsEnabled);
+            Assert.IsFalse(clock.IsRunning);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     [TestMethod]
