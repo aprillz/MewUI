@@ -236,6 +236,147 @@ public sealed class ControlTemplateTests
     }
 
     [TestMethod]
+    public void FailedBuild_ReleasesBindingsInBothDirections()
+    {
+        var part = new Border();
+        var failure = new InvalidOperationException("Build failed");
+        var control = new TemplatedControl
+        {
+            Background = Color.Red,
+            Template = new DelegateControlTemplate<TemplatedControl>((owner, ctx) =>
+            {
+                ctx.Bind(part, Control.BackgroundProperty, BindingMode.TwoWay);
+                Assert.AreEqual(owner.Background, part.Background);
+                throw failure;
+            }),
+        };
+
+        Assert.AreSame(failure, Assert.ThrowsExactly<InvalidOperationException>(() => control.Measure(new Size(100, 40))));
+        Assert.IsFalse(control.IsTemplateApplied);
+        Assert.IsFalse(part.HasPropertyBinding(Control.BackgroundProperty.Id));
+        control.Background = Color.Blue;
+        Assert.AreNotEqual(Color.Blue, part.Background);
+        part.Background = Color.Green;
+        Assert.AreEqual(Color.Blue, control.Background);
+    }
+
+    [TestMethod]
+    public void InvalidRoot_ReleasesBindingsWithoutDetachingExistingContent()
+    {
+        var content = new Border();
+        var control = new ContentControl
+        {
+            Content = content,
+            Template = new DelegateControlTemplate<ContentControl>((owner, ctx) =>
+            {
+                ctx.Bind(content, Control.BackgroundProperty);
+                return content;
+            }),
+        };
+
+        Assert.ThrowsExactly<InvalidOperationException>(() => control.Measure(new Size(100, 40)));
+        Assert.AreSame(control, content.Parent);
+        Assert.IsFalse(content.HasPropertyBinding(Control.BackgroundProperty.Id));
+    }
+
+    private sealed class FailingRoot : FrameworkElement
+    {
+        protected override void OnParentChanged()
+        {
+            base.OnParentChanged();
+            if (Parent != null)
+            {
+                throw new InvalidOperationException("Attach failed");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void FailedAttach_DetachesTheRoot()
+    {
+        var root = new FailingRoot();
+        var control = new TemplatedControl
+        {
+            Template = new DelegateControlTemplate<TemplatedControl>((owner, ctx) => root),
+        };
+
+        Assert.ThrowsExactly<InvalidOperationException>(() => control.Measure(new Size(100, 40)));
+        Assert.IsNull(root.Parent);
+        Assert.IsFalse(control.IsTemplateApplied);
+    }
+
+    [TestMethod]
+    public void MissingRequiredPart_RestoresProjectedContentAndAllowsRetry()
+    {
+        var content = new Border();
+        var firstRoot = new Border { Child = new ContentPresenter() };
+        int builds = 0;
+        var button = new SplitButton
+        {
+            Content = content,
+            Template = new DelegateControlTemplate<SplitButton>((owner, ctx) =>
+            {
+                ctx.Register(SplitButton.PART_PRIMARY_BUTTON, new Button());
+                if (++builds == 1)
+                {
+                    ctx.Bind(firstRoot, Control.BackgroundProperty);
+                    return firstRoot;
+                }
+
+                ctx.Register(SplitButton.PART_DROP_DOWN_BUTTON, new Button());
+                return new ContentPresenter();
+            }),
+        };
+
+        var available = new Size(100, 40);
+        var error = Assert.ThrowsExactly<InvalidOperationException>(() => button.Measure(available));
+        StringAssert.Contains(error.Message, SplitButton.PART_DROP_DOWN_BUTTON);
+        Assert.IsFalse(button.IsTemplateApplied);
+        Assert.IsNull(button.AppliedTemplateContext);
+        Assert.IsNull(firstRoot.Parent);
+        Assert.IsFalse(firstRoot.HasPropertyBinding(Control.BackgroundProperty.Id));
+        Assert.AreSame(button, content.Parent);
+        Assert.AreSame(button, content.LogicalParent);
+
+        button.Measure(available);
+        Assert.AreEqual(2, builds);
+        Assert.IsTrue(button.IsTemplateApplied);
+        Assert.AreSame(button.TemplateVisualRoot, content.Parent);
+    }
+
+    [TestMethod]
+    public void FailedApply_ContinuesCleanupWhenABindingObserverThrows()
+    {
+        var root = new Border();
+        var part = new Border();
+        var button = new SplitButton
+        {
+            Background = Color.Red,
+            Template = new DelegateControlTemplate<SplitButton>((owner, ctx) =>
+            {
+                ctx.Bind(root, Control.BackgroundProperty);
+                ctx.Bind(part, Control.BackgroundProperty);
+                return root;
+            }),
+        };
+        bool observerFailed = false;
+        using var observation = root.ObserveProperty(Control.BackgroundProperty, color =>
+        {
+            if (color != Color.Red)
+            {
+                observerFailed = true;
+                throw new InvalidOperationException("Cleanup failed");
+            }
+        });
+
+        var error = Assert.ThrowsExactly<InvalidOperationException>(() => button.Measure(new Size(100, 40)));
+        StringAssert.Contains(error.Message, SplitButton.PART_PRIMARY_BUTTON);
+        Assert.IsTrue(observerFailed);
+        Assert.IsNull(root.Parent);
+        Assert.IsFalse(part.HasPropertyBinding(Control.BackgroundProperty.Id));
+    }
+
+    [TestMethod]
     public void DuplicatePartName_ThrowsDuringBuild()
     {
         if (!OperatingSystem.IsWindows())
