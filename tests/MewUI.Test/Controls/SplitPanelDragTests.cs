@@ -58,6 +58,64 @@ public sealed class SplitPanelDragTests
     }
 
     [TestMethod]
+    [DataRow(Orientation.Horizontal, true, false, 0)]
+    [DataRow(Orientation.Horizontal, false, true, 0)]
+    [DataRow(Orientation.Horizontal, true, true, 0)]
+    [DataRow(Orientation.Vertical, true, true, 0)]
+    [DataRow(Orientation.Horizontal, false, false, 10)]
+    public void Dragging_FollowsThePointer_WhenAChildIsSmallerThanItsPane(
+        Orientation orientation, bool centerFirst, bool centerSecond, double margin)
+    {
+        if (SkipOnNonWindows()) return;
+
+        var panel = new SplitPanel
+        {
+            Orientation = orientation,
+            First = CreateChild(centerFirst, margin),
+            Second = CreateChild(centerSecond, margin),
+            SplitterThickness = 8,
+        };
+        var window = HeadlessWindow.Create(408, 408);
+        window.Content = panel;
+        window.PerformLayout();
+
+        bool isHorizontal = orientation == Orientation.Horizontal;
+        double totalMain = isHorizontal ? panel.Bounds.Width : panel.Bounds.Height;
+        double startLength = (totalMain - panel.SplitterThickness) / 2;
+        Point PointAt(double length)
+        {
+            double main = length + panel.SplitterThickness / 2;
+            return isHorizontal
+                ? new Point(panel.Bounds.X + main, panel.Bounds.Y + 100)
+                : new Point(panel.Bounds.X + 100, panel.Bounds.Y + main);
+        }
+
+        window.SendMouseMove(PointAt(startLength));
+        window.SendMouseDown(PointAt(startLength));
+        foreach (double delta in new[] { 0.0, 120.0, -120.0 })
+        {
+            window.SendMouseDrag(PointAt(startLength + delta));
+            window.PerformLayout();
+            Assert.AreEqual(startLength + delta, panel.FirstLength.Value, 0.5, $"after moving by {delta}");
+        }
+        window.SendMouseUp(PointAt(startLength - 120));
+    }
+
+    private static Border CreateChild(bool isCentered, double margin)
+    {
+        var child = new Border { Margin = new Thickness(margin) };
+        if (isCentered)
+        {
+            child.Width = 30;
+            child.Height = 20;
+            child.HorizontalAlignment = HorizontalAlignment.Center;
+            child.VerticalAlignment = VerticalAlignment.Center;
+        }
+
+        return child;
+    }
+
+    [TestMethod]
     public void Dragging_WritesTheBoundLengths()
     {
         if (SkipOnNonWindows()) return;
