@@ -43,7 +43,6 @@ public partial class SelectingItemsControl : ItemsControl, ISelector, IIndexedSe
             CanSelect,
             IsSelectionBound,
             ShowBoundSelection);
-        Subscribe(ItemsSource);
     }
 
     /// <summary>
@@ -199,6 +198,7 @@ public partial class SelectingItemsControl : ItemsControl, ISelector, IIndexedSe
 
     private void Subscribe(ISelectableItemsView view)
     {
+        if (view.IsSharedEmpty()) return;
         view.SelectionChanged += OnItemsSelectionChanged;
         if (view is IMultiSelectableItemsView multi)
         {
@@ -208,6 +208,7 @@ public partial class SelectingItemsControl : ItemsControl, ISelector, IIndexedSe
 
     private void Unsubscribe(ISelectableItemsView view)
     {
+        if (view.IsSharedEmpty()) return;
         view.SelectionChanged -= OnItemsSelectionChanged;
         if (view is IMultiSelectableItemsView multi)
         {

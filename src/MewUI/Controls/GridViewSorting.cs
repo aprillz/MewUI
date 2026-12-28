@@ -253,8 +253,11 @@ internal abstract class GridViewSortedItemsView : ISelectableItemsView, IDisposa
         Source = source ?? throw new ArgumentNullException(nameof(source));
         AssignSort(comparison, direction);
 
-        Source.Changed += OnSourceChanged;
-        Source.SelectionChanged += OnSourceSelectionChanged;
+        if (!Source.IsSharedEmpty())
+        {
+            Source.Changed += OnSourceChanged;
+            Source.SelectionChanged += OnSourceSelectionChanged;
+        }
     }
 
     public static GridViewSortedItemsView Create(
@@ -416,8 +419,11 @@ internal abstract class GridViewSortedItemsView : ISelectableItemsView, IDisposa
             return;
         }
         _disposed = true;
-        Source.Changed -= OnSourceChanged;
-        Source.SelectionChanged -= OnSourceSelectionChanged;
+        if (!Source.IsSharedEmpty())
+        {
+            Source.Changed -= OnSourceChanged;
+            Source.SelectionChanged -= OnSourceSelectionChanged;
+        }
     }
 
     private sealed class Single : GridViewSortedItemsView

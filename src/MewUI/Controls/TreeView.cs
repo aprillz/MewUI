@@ -65,8 +65,11 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
 
     private void UnsubscribeFromItemsSource()
     {
-        _itemsSource.Changed -= OnItemsChanged;
-        _itemsSource.SelectionChanged -= OnItemsSelectionChanged;
+        if (!_itemsSource.IsSharedEmpty())
+        {
+            _itemsSource.Changed -= OnItemsChanged;
+            _itemsSource.SelectionChanged -= OnItemsSelectionChanged;
+        }
         if (_itemsSource is IMultiSelectableItemsView multi)
         {
             multi.SelectedIndicesChanged -= OnItemsSelectedIndicesChanged;
@@ -82,8 +85,11 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
 
         UnsubscribeFromItemsSource();
         _itemsSource = value;
-        _itemsSource.Changed += OnItemsChanged;
-        _itemsSource.SelectionChanged += OnItemsSelectionChanged;
+        if (!value.IsSharedEmpty())
+        {
+            value.Changed += OnItemsChanged;
+            value.SelectionChanged += OnItemsSelectionChanged;
+        }
         if (_itemsSource is IMultiSelectableItemsView newMulti)
         {
             newMulti.SelectedIndicesChanged += OnItemsSelectedIndicesChanged;
@@ -816,9 +822,6 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
     /// </summary>
     public TreeView()
     {
-        _itemsSource.Changed += OnItemsChanged;
-        _itemsSource.SelectionChanged += OnItemsSelectionChanged;
-
         _defaultItemTemplate = CreateDefaultItemTemplate();
         _presenter = EffectiveLayout.CreatePresenter();
         InitializePresenter(_presenter);

@@ -17,7 +17,6 @@ internal sealed class PanelItemsPresenter : FrameworkElement, IItemsPresenter, I
     {
         Panel = panel;
         panel.Parent = this;
-        _itemsSource.Changed += OnItemsChanged;
     }
 
     internal Panel Panel { get; }
@@ -32,9 +31,9 @@ internal sealed class PanelItemsPresenter : FrameworkElement, IItemsPresenter, I
                 return;
             }
 
-            _itemsSource.Changed -= OnItemsChanged;
+            if (!_itemsSource.IsSharedEmpty()) _itemsSource.Changed -= OnItemsChanged;
             _itemsSource = value;
-            value.Changed += OnItemsChanged;
+            if (!value.IsSharedEmpty()) value.Changed += OnItemsChanged;
             RecycleAll();
             InvalidateMeasure();
         }
@@ -375,7 +374,7 @@ internal sealed class PanelItemsPresenter : FrameworkElement, IItemsPresenter, I
 
     protected override void OnDispose()
     {
-        _itemsSource.Changed -= OnItemsChanged;
+        if (!_itemsSource.IsSharedEmpty()) _itemsSource.Changed -= OnItemsChanged;
         RecycleAll();
         base.OnDispose();
     }

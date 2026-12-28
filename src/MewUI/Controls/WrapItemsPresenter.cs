@@ -63,10 +63,10 @@ internal sealed class WrapItemsPresenter : Control, IItemsPresenter
             ArgumentNullException.ThrowIfNull(value);
             if (ReferenceEquals(_itemsSource, value)) return;
 
-            if (_itemsSource != null) _itemsSource.Changed -= OnItemsChanged;
+            if (!_itemsSource.IsSharedEmpty()) _itemsSource.Changed -= OnItemsChanged;
             RecycleAll();
             _itemsSource = value;
-            _itemsSource.Changed += OnItemsChanged;
+            if (!_itemsSource.IsSharedEmpty()) _itemsSource.Changed += OnItemsChanged;
 
             InvalidateMeasure();
             InvalidateVisual();
@@ -387,7 +387,7 @@ internal sealed class WrapItemsPresenter : Control, IItemsPresenter
 
     protected override void OnDispose()
     {
-        _itemsSource.Changed -= OnItemsChanged;
+        if (!_itemsSource.IsSharedEmpty()) _itemsSource.Changed -= OnItemsChanged;
         _itemsHost.Dispose();
         base.OnDispose();
     }

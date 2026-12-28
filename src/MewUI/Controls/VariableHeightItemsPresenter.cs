@@ -55,13 +55,10 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
                 return;
             }
 
-            if (_itemsSource != null)
-            {
-                _itemsSource.Changed -= OnItemsChanged;
-            }
+            if (!_itemsSource.IsSharedEmpty()) _itemsSource.Changed -= OnItemsChanged;
 
             _itemsSource = value;
-            _itemsSource.Changed += OnItemsChanged;
+            if (!_itemsSource.IsSharedEmpty()) _itemsSource.Changed += OnItemsChanged;
 
             ResetHeights();
             RecycleAll();
@@ -221,11 +218,6 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
         }
 
         return total;
-    }
-
-    public VariableHeightItemsPresenter()
-    {
-        _itemsSource.Changed += OnItemsChanged;
     }
 
     public Size Extent => _extent;
@@ -1426,7 +1418,7 @@ internal sealed class VariableHeightItemsPresenter : Control, IItemsPresenter
 
     protected override void OnDispose()
     {
-        _itemsSource.Changed -= OnItemsChanged;
+        if (!_itemsSource.IsSharedEmpty()) _itemsSource.Changed -= OnItemsChanged;
         RecycleAll();
         _pool.Clear();
         _recycledByIndex.Clear();
