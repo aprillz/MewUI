@@ -8,12 +8,20 @@ internal sealed class LinuxClipboardService : IClipboardService
     private static ClipboardBackend? _backend;
     private static string _localText = string.Empty;
 
-    public bool TrySetText(string text)
+    // The helper I/O captures no context, so waiting here cannot deadlock the UI thread it blocks.
+    public bool TrySetText(string text) => WriteAsync(text, CancellationToken.None).GetAwaiter().GetResult();
+
+    /// <inheritdoc/>
+    public ValueTask<bool> SetTextAsync(string text, CancellationToken cancellationToken = default)
+        => new(Task.Run(() => WriteAsync(text, cancellationToken), cancellationToken));
+
+    private static async Task<bool> WriteAsync(string text, CancellationToken cancellationToken)
     {
         var backend = GetBackend();
         text ??= string.Empty;
 
-        bool ok = backend.Kind != ClipboardBackendKind.None && backend.TrySetText(text);
+        bool ok = backend.Kind != ClipboardBackendKind.None
+            && await backend.SetTextAsync(text, cancellationToken).ConfigureAwait(false);
         lock (_lock)
         {
             // Always keep an in-process fallback so copy/paste works even when no external
@@ -44,23 +52,32 @@ internal sealed class LinuxClipboardService : IClipboardService
 
     public bool TryGetText(out string text)
     {
-        var backend = GetBackend();
-        if (backend.Kind != ClipboardBackendKind.None && backend.TryGetText(out text))
-        {
-            lock (_lock)
-            {
-                _localText = text ?? string.Empty;
-            }
+        string? result = ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+        text = result ?? string.Empty;
+        return result is not null;
+    }
 
-            return true;
-        }
+    /// <inheritdoc/>
+    public ValueTask<string?> GetTextAsync(CancellationToken cancellationToken = default)
+        => new(Task.Run(() => ReadAsync(cancellationToken), cancellationToken));
+
+    private static async Task<string?> ReadAsync(CancellationToken cancellationToken)
+    {
+        var backend = GetBackend();
+        string? text = backend.Kind != ClipboardBackendKind.None
+            ? await backend.GetTextAsync(cancellationToken).ConfigureAwait(false)
+            : null;
 
         lock (_lock)
         {
-            text = _localText;
-        }
+            if (text is not null)
+            {
+                _localText = text;
+                return text;
+            }
 
-        return !string.IsNullOrEmpty(text);
+            return _localText.Length > 0 ? _localText : null;
+        }
     }
 
     private static ClipboardBackend GetBackend()
@@ -180,92 +197,80 @@ internal sealed class LinuxClipboardService : IClipboardService
             string getArguments)
             => new(kind, setCommand, setArguments, getCommand, getArguments);
 
-        public bool TrySetText(string text)
+        public async Task<bool> SetTextAsync(string text, CancellationToken cancellationToken)
         {
             // Each helper forks a background owner and exits once it holds the selection, so that exit is the result.
+            string? result = await RunAsync(_setCommand, _setArguments, text, cancellationToken).ConfigureAwait(false);
+            return result is not null;
+        }
+
+        public Task<string?> GetTextAsync(CancellationToken cancellationToken)
+            => RunAsync(_getCommand, _getArguments, input: null, cancellationToken);
+
+        /// <summary>
+        /// Runs a helper, feeding it <paramref name="input"/> or collecting its output when that is null; returns null
+        /// when it fails or does not finish in time.
+        /// </summary>
+        private static async Task<string?> RunAsync(string command, string arguments, string? input, CancellationToken cancellationToken)
+        {
+            using var process = new Process
+            {
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = command,
+                    Arguments = arguments,
+                    RedirectStandardInput = input is not null,
+                    RedirectStandardOutput = input is null,
+                    RedirectStandardError = false,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                },
+            };
+
+            bool started = false;
             try
             {
-                using var process = new Process
+                started = process.Start();
+                if (!started)
                 {
-                    StartInfo = new ProcessStartInfo
-                    {
-                        FileName = _setCommand,
-                        Arguments = _setArguments,
-                        RedirectStandardInput = true,
-                        RedirectStandardOutput = false,
-                        RedirectStandardError = false,
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                    },
-                };
-
-                if (!process.Start())
-                {
-                    return false;
+                    return null;
                 }
 
-                process.StandardInput.Write(text);
-                process.StandardInput.Close();
-
-                if (!process.WaitForExit(TimeoutMs))
+                // A read or write on the pipe may ignore cancellation, so the wait is what the limit applies to.
+                return await TransferAsync(process, input)
+                    .WaitAsync(TimeSpan.FromMilliseconds(TimeoutMs), cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                if (started)
                 {
                     TryKill(process);
-                    return false;
                 }
 
-                return process.ExitCode == 0;
-            }
-            catch
-            {
-                return false;
+                if (ex is OperationCanceledException && cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+
+                return null;
             }
         }
 
-        public bool TryGetText(out string text)
+        private static async Task<string?> TransferAsync(Process process, string? input)
         {
-            text = string.Empty;
-
-            try
+            string output = string.Empty;
+            if (input is not null)
             {
-                using var process = new Process
-                {
-                    StartInfo = new ProcessStartInfo
-                    {
-                        FileName = _getCommand,
-                        Arguments = _getArguments,
-                        RedirectStandardInput = false,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = false,
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                    },
-                };
-
-                if (!process.Start())
-                {
-                    return false;
-                }
-
-                string output = process.StandardOutput.ReadToEnd();
-                if (!process.WaitForExit(TimeoutMs))
-                {
-                    TryKill(process);
-                    return false;
-                }
-
-                if (process.ExitCode != 0)
-                {
-                    return false;
-                }
-
-                text = output ?? string.Empty;
-                return true;
+                await process.StandardInput.WriteAsync(input).ConfigureAwait(false);
+                process.StandardInput.Close();
             }
-            catch
+            else
             {
-                text = string.Empty;
-                return false;
+                output = await process.StandardOutput.ReadToEndAsync().ConfigureAwait(false);
             }
+
+            await process.WaitForExitAsync().ConfigureAwait(false);
+            return process.ExitCode == 0 ? output : null;
         }
 
         private static void TryKill(Process process)
