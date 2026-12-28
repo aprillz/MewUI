@@ -39,4 +39,6 @@ A formula that CSharpMath cannot parse shows CSharpMath's error text in its plac
 
 CSharpMath covers the common set: fractions, roots, sums, integrals, limits, Greek letters, `\mathbb`, `\mathcal`, `\mathrm`, `\mathbf`, `\text`, `\left`/`\right`, `\underbrace`, `\not`, and the `aligned`, `cases`, `pmatrix`, `bmatrix`, `vmatrix` and `Vmatrix` environments. The extension rewrites a few commands CSharpMath lacks: `\dfrac` and `\tfrac` become `\frac`, and `\boldsymbol` becomes `\mathbf`. It also adds `\overbrace{...}^{...}`, `\xrightarrow[...]{...}` and `\xleftarrow[...]{...}`.
 
+Characters the math fonts have, including Latin letters inside `\text{...}`, use the math fonts. Characters they lack, such as Chinese, Japanese or Korean, are drawn in the control's `FontFamily`, at the size of the math around them. `\mathbf`, `\mathit` and `\mathbfit` make them bold or italic; the control's own weight and style do not apply to formulas.
+
 Block formulas are not part of the document selection and have no copy button.

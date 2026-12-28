@@ -39,4 +39,6 @@ CSharpMath가 해석하지 못한 수식은 그 자리에 CSharpMath의 오류 �
 
 CSharpMath는 분수, 근호, 합, 적분, 극한, 그리스 문자, `\mathbb`, `\mathcal`, `\mathrm`, `\mathbf`, `\text`, `\left`/`\right`, `\underbrace`, `\not`, 그리고 `aligned`, `cases`, `pmatrix`, `bmatrix`, `vmatrix`, `Vmatrix` 환경을 지원합니다. 확장은 CSharpMath에 없는 명령 몇 가지를 고쳐 씁니다. `\dfrac`과 `\tfrac`은 `\frac`으로, `\boldsymbol`은 `\mathbf`로 바꿉니다. 또한 `\overbrace{...}^{...}`, `\xrightarrow[...]{...}`, `\xleftarrow[...]{...}`를 추가합니다.
 
+`\text{...}` 안의 라틴 문자를 포함해 수식 폰트에 있는 문자는 수식 폰트로 그립니다. 한글, 한자, 가나처럼 수식 폰트에 없는 문자는 컨트롤의 `FontFamily`로, 주변 수식과 같은 크기로 그립니다. `\mathbf`, `\mathit`, `\mathbfit`는 이 문자에도 굵게와 기울임을 적용하며, 컨트롤 자체의 굵기와 기울임은 수식에 적용되지 않습니다.
+
 블록 수식은 문서 선택에 포함되지 않으며 복사 버튼이 없습니다.
