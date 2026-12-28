@@ -10,6 +10,15 @@
     <RootNamespace>Aprillz.MewUI.WindowAutomationTest</RootNamespace>
   </PropertyGroup>
 
+  <!-- Run the allocation probe without test-platform reporting and timer activity in the sampled process. -->
+  <PropertyGroup Condition="'$(FrameAllocationProbe)' == 'true'">
+    <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
+    <StartupObject>MewUI.WindowAutomationTest.FrameAllocationProbe</StartupObject>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(FrameAllocationProbe)' != 'true'">
+    <Compile Remove="FrameAllocationProbe.cs" />
+  </ItemGroup>
+
   <!-- AppKit runs only on the process main thread, so the macOS runner executable uses its own entry point. -->
   <PropertyGroup Condition="'$(UseVSTest)' == 'false' And $(RuntimeIdentifier.StartsWith('osx-'))">
     <UseMacMainThreadEntryPoint>true</UseMacMainThreadEntryPoint>
