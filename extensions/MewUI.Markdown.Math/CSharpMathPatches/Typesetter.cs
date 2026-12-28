@@ -1,4 +1,4 @@
-// Patched copy of CSharpMath 67d5b474 CSharpMath/Display/Typesetter.cs: adds OverAnnotation and ExtensibleArrow, and sizes UnderAnnotation to its brace and label.
+// Patched copy of CSharpMath 67d5b474 CSharpMath/Display/Typesetter.cs: adds OverAnnotation and ExtensibleArrow, sizes UnderAnnotation to its brace and label, and keeps the font style of text drawn by the host.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -146,7 +146,8 @@ namespace CSharpMath.Display {
           };
           // This is Rule 14 to merge ordinary characters.
           // combine ordinary atoms together
-          if (newAtom is Ordinary && prevAtom is Ordinary o && o.Superscript.IsEmpty() && o.Subscript.IsEmpty()) {
+          // Atoms of different font styles stay apart, since text the host draws takes its weight and slant from the atom.
+          if (newAtom is Ordinary && prevAtom is Ordinary o && o.FontStyle == newAtom.FontStyle && o.Superscript.IsEmpty() && o.Subscript.IsEmpty()) {
             prevAtom.Fuse(newAtom);
             // skip the current node as we fused it
             continue;
@@ -366,7 +367,9 @@ namespace CSharpMath.Display {
                 }
               }
               var nucleusText = atom.Nucleus;
-              var glyphs = _context.GlyphFinder.FindGlyphs(_font, nucleusText);
+              var glyphs = _context.GlyphFinder is Rendering.BackEnd.IStyledGlyphFinder<TFont, TGlyph> styledFinder
+                ? styledFinder.FindGlyphs(_font, nucleusText, atom.FontStyle)
+                : _context.GlyphFinder.FindGlyphs(_font, nucleusText);
               var current = new AttributedGlyphRun<TFont, TGlyph>(
                 nucleusText, glyphs, _font, atom is Placeholder, (atom as Placeholder)?.Color);
               _currentLine.AppendGlyphRun(current);

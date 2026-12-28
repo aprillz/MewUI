@@ -1,6 +1,7 @@
 using System.Text;
 using Aprillz.MewUI.Rendering;
 using CSharpMath.Atom;
+using CSharpMath.Rendering.BackEnd;
 using CSharpMath.Rendering.FrontEnd;
 
 namespace Aprillz.MewUI.Markdown;
@@ -8,7 +9,8 @@ namespace Aprillz.MewUI.Markdown;
 /// <summary>
 /// One LaTeX formula typeset by CSharpMath: its size at a font size, and its drawing recorded once per font size
 /// through <see cref="MathCanvas"/> and replayed on every draw. The most recent font sizes are kept, so a formula
-/// shared by a heading and a paragraph does not typeset again on every pass.
+/// shared by a heading and a paragraph does not typeset again on every pass. Text the math fonts lack takes the
+/// caller's font, and only a formula with such text is typeset again for another font.
 /// </summary>
 internal sealed class MathFormula
 {
@@ -20,6 +22,7 @@ internal sealed class MathFormula
     private readonly Painter _painter;
     private readonly List<SizedLayout> _layouts = new();
     private readonly object _gate = new();
+    private MathFallbackText? _fallbackText;
 
     /// <summary>Parses <paramref name="latex"/>; bad LaTeX is kept and draws as CSharpMath's own error text.</summary>
     public MathFormula(string latex, bool display)
@@ -115,37 +118,37 @@ internal sealed class MathFormula
     internal int RecordCount { get; private set; }
 
     /// <summary>Typesets at <paramref name="fontSize"/> DIPs and returns the width, the ascent above the baseline and the descent below it.</summary>
-    public (double Width, double Ascent, double Descent) Measure(double fontSize)
+    public (double Width, double Ascent, double Descent) Measure(double fontSize, MathTextFont? textFont = null)
     {
         lock (_gate)
         {
-            SizedLayout layout = GetLayout(fontSize);
+            SizedLayout layout = GetLayout(fontSize, textFont);
             return (layout.Width, layout.Ascent, layout.Descent);
         }
     }
 
     /// <summary>Draws the formula with its baseline starting at <paramref name="baseline"/>, in <paramref name="color"/>.</summary>
-    public void Draw(IGraphicsContext graphics, Point baseline, Color color, double fontSize)
-        => GetDrawing(fontSize).Draw(graphics, baseline, color);
+    public void Draw(IGraphicsContext graphics, Point baseline, Color color, double fontSize, MathTextFont? textFont = null)
+        => GetDrawing(fontSize, textFont).Draw(graphics, baseline, color);
 
     /// <summary>Returns the recorded drawing at <paramref name="fontSize"/>, recording it the first time.</summary>
-    internal MathDrawing GetDrawing(double fontSize)
+    internal MathDrawing GetDrawing(double fontSize, MathTextFont? textFont = null)
     {
         lock (_gate)
         {
-            SizedLayout layout = GetLayout(fontSize);
+            SizedLayout layout = GetLayout(fontSize, textFont);
             return layout.Drawing ??= Record(layout);
         }
     }
 
-    /// <summary>Returns the layout for a font size, typesetting it when it is not among the kept ones.</summary>
-    private SizedLayout GetLayout(double fontSize)
+    /// <summary>Returns the layout for a font size and text font, typesetting it when it is not among the kept ones.</summary>
+    private SizedLayout GetLayout(double fontSize, MathTextFont? textFont)
     {
         float points = (float)Math.Max(1, fontSize);
         for (int index = _layouts.Count - 1; index >= 0; index--)
         {
             SizedLayout kept = _layouts[index];
-            if (kept.Points == points)
+            if (kept.Points == points && (!kept.UsesFallbackText || kept.FallbackText?.Font == textFont))
             {
                 if (index != _layouts.Count - 1)
                 {
@@ -156,9 +159,11 @@ internal sealed class MathFormula
             }
         }
 
-        SetFontSize(points);
+        // One per layout, so the text layouts of a dropped font size go with it.
+        MathFallbackText? fallbackText = textFont.HasValue ? new MathFallbackText(textFont.Value) : null;
+        SetFont(points, fallbackText);
         System.Drawing.RectangleF bounds = _painter.Measure();
-        SizedLayout layout = new(points, bounds.Width, -bounds.Y, bounds.Height + bounds.Y);
+        SizedLayout layout = new(points, fallbackText, bounds.Width, -bounds.Y, bounds.Height + bounds.Y);
         if (_layouts.Count == MAX_KEPT_SIZES)
         {
             _layouts.RemoveAt(0);
@@ -169,34 +174,41 @@ internal sealed class MathFormula
 
     private MathDrawing Record(SizedLayout layout)
     {
-        SetFontSize(layout.Points);
-        MathCanvas canvas = new((float)layout.Width, (float)(layout.Ascent + layout.Descent));
+        SetFont(layout.Points, layout.FallbackText);
+        MathCanvas canvas = new((float)layout.Width, (float)(layout.Ascent + layout.Descent), layout.FallbackText);
         _painter.Draw(canvas, 0f, 0f);
         RecordCount++;
         return canvas.ToDrawing();
     }
 
-    private void SetFontSize(float points)
+    private void SetFont(float points, MathFallbackText? fallbackText)
     {
-        // Setting the size typesets again even when it is unchanged.
-        if (_painter.FontSize != points)
+        // Setting the fonts typesets again even when they are unchanged.
+        if (_painter.FontSize != points || !ReferenceEquals(_fallbackText, fallbackText))
         {
-            _painter.FontSize = points;
+            _fallbackText = fallbackText;
+            _painter.SetFonts(new Fonts([], points) { HostTextSource = fallbackText });
         }
     }
 
-    /// <summary>The metrics and the recorded drawing at one font size.</summary>
+    /// <summary>The metrics and the recorded drawing at one font size and text font.</summary>
     private sealed class SizedLayout
     {
-        public SizedLayout(float points, double width, double ascent, double descent)
+        public SizedLayout(float points, MathFallbackText? fallbackText, double width, double ascent, double descent)
         {
             Points = points;
+            FallbackText = fallbackText;
             Width = width;
             Ascent = ascent;
             Descent = descent;
         }
 
         public float Points { get; }
+
+        public MathFallbackText? FallbackText { get; }
+
+        /// <summary>Gets whether the layout depends on the text font; without one, a missing character may still be drawn as a box.</summary>
+        public bool UsesFallbackText => FallbackText == null || FallbackText.IsUsed;
 
         public double Width { get; }
 
@@ -210,6 +222,13 @@ internal sealed class MathFormula
     /// <summary>CSharpMath's painter bound to <see cref="MathCanvas"/> and MewUI colors.</summary>
     private sealed class Painter : MathPainter<MathCanvas, Color>
     {
+        /// <summary>Sets the fonts and the size together; the painter copies the size it already has onto assigned typefaces.</summary>
+        public void SetFonts(Fonts fonts)
+        {
+            LocalTypefaces = fonts;
+            FontSize = fonts.PointSize;
+        }
+
         public override System.Drawing.Color WrapColor(Color color) => MathCanvas.FromColor(color);
 
         public override Color UnwrapColor(System.Drawing.Color color) => MathCanvas.ToColor(color);
