@@ -1199,7 +1199,7 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
             var style = GetTextRunStyle();
 
             int count = _itemsSource.Count;
-            int sampleCount = Math.Clamp(count, 32, 256);
+            int sampleCount = Math.Min(count, 256);
             _itemTextWidths.Begin(GetGraphicsFactory(), dpi, in style, LetterSpacing, sampleCount);
 
             double padW = MeasuredItemPadding.HorizontalThickness;

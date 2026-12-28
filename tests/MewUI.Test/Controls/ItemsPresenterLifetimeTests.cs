@@ -42,6 +42,20 @@ public sealed class ItemsPresenterLifetimeTests
     }
 
     [TestMethod]
+    public void TreeView_MeasuresOnlyExistingItemsInASmallSource()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("GDI backend is Windows-only.");
+        }
+
+        var source = new TrackingSelectionView { Count = 1 };
+        using var tree = new TreeView { ItemsSource = source };
+        tree.Measure(new Size(400, 200));
+        Assert.IsGreaterThan(0, source.TextReads);
+    }
+
+    [TestMethod]
     public void TreeView_ReleasesTheSourceOnReplacementAndDisposal()
     {
         var previous = new TrackingSelectionView();
@@ -141,7 +155,8 @@ public sealed class ItemsPresenterLifetimeTests
         private Action<ItemsChange>? _changed;
 
         public int SubscriberCount { get; private set; }
-        public int Count => 0;
+        public int Count { get; init; }
+        public int TextReads { get; private set; }
         public Func<object?, object?>? KeySelector => null;
 
         public event Action<ItemsChange>? Changed
@@ -159,7 +174,14 @@ public sealed class ItemsPresenterLifetimeTests
         }
 
         public object? GetItem(int index) => null;
-        public string GetText(int index) => string.Empty;
+        public string GetText(int index)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(index);
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, Count);
+            TextReads++;
+            return "Item";
+        }
+
         public void Invalidate() => _changed?.Invoke(new ItemsChange(ItemsChangeKind.Reset, 0, 0));
     }
 }
