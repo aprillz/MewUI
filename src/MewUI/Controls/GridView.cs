@@ -1398,6 +1398,20 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
     private void OnPresenterOffsetCorrectionRequested(Point offset)
         => ScrollHost.SetScrollOffsets(ScrollHost.HorizontalOffset, offset.Y);
 
+    protected override void OnDispose()
+    {
+        _core.ReleaseItemsView();
+        _presenter.OffsetCorrectionRequested -= OnPresenterOffsetCorrectionRequested;
+        try
+        {
+            (_presenter as IDisposable)?.Dispose();
+        }
+        finally
+        {
+            base.OnDispose();
+        }
+    }
+
     private void SetPresenter(IItemsPresenter presenter)
     {
         double horizontalOffset = ScrollHost.HorizontalOffset;
@@ -2067,8 +2081,7 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
                 next.SelectedItem = previousSelectedItem;
             }
 
-            UnhookItemsView(old);
-            old.Dispose();
+            ReleaseItemsView();
             _sourceItemsView = itemsView;
             _itemsView = next;
             HookItemsView(_itemsView);
@@ -2524,14 +2537,15 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
             }
         }
 
-        private void UnhookItemsView(ISelectableItemsView view)
+        internal void ReleaseItemsView()
         {
-            view.Changed -= OnItemsChanged;
-            view.SelectionChanged -= OnItemsSelectionChanged;
-            if (view is IMultiSelectableItemsView multi)
+            _itemsView.Changed -= OnItemsChanged;
+            _itemsView.SelectionChanged -= OnItemsSelectionChanged;
+            if (_itemsView is IMultiSelectableItemsView multi)
             {
                 multi.SelectedIndicesChanged -= OnSelectedIndicesChanged;
             }
+            _itemsView.Dispose();
         }
 
         private void OnItemsChanged(ItemsChange change) => ItemsChanged?.Invoke(change);
