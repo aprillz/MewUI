@@ -83,7 +83,26 @@ public sealed class X11PlatformHost : IPlatformHost
 
     public IPlacesProvider PlacesProvider { get; } = new LinuxPlacesProvider();
 
-    public IClipboardService Clipboard { get; } = new LinuxClipboardService();
+    public IClipboardService Clipboard => _clipboard ??= new X11SelectionService(
+        this, static manager => manager.Clipboard, allowCurrentTime: true, _clipboardHelper);
+
+    // Reaches the clipboard through external helpers, for use without a running loop and for the text to outlive the process.
+    private readonly LinuxClipboardService _clipboardHelper = new();
+    private X11SelectionService? _clipboard;
+    private X11SelectionService? _primarySelection;
+
+    IClipboardService? IPlatformHost.PrimarySelection => _primarySelection ??= new X11SelectionService(
+        this, static manager => manager.Primary, allowCurrentTime: false, fallback: null);
+
+    bool IPlatformHost.IsPrimaryPasteEnabled
+        => TryGetXSettingsInt(Display, _xsettingsOwnerWindow, _xsettingsAtom, "Gtk/EnablePrimaryPaste") != 0;
+
+    /// <summary>The selections of the running loop, or null when none runs.</summary>
+    internal X11SelectionManager? Selections { get; private set; }
+
+    internal bool IsOnUIThread => _dispatcher?.IsOnUIThread == true;
+
+    internal void InvokeOnUIThread(Action action) => _dispatcher?.Invoke(action);
 
     public IWindowBackend CreateWindowBackend(Window window) => new X11WindowBackend(this, window);
 
@@ -143,6 +162,8 @@ public sealed class X11PlatformHost : IPlatformHost
             app.Dispatcher = dispatcher;
             SynchronizationContext.SetSynchronizationContext(dispatcher as SynchronizationContext);
             _dispatcher?.SetWake(SignalWake);
+            Selections = new X11SelectionManager(Display, _rootWindow,
+                (dueTime, action) => _dispatcher?.Schedule(dueTime, action), _windows.ContainsKey);
 
             // GNOME/Wayland doesn't provide X11 notifications for theme changes.
             // Best-effort: listen to gsettings notifications and wake the loop.
@@ -173,6 +194,7 @@ public sealed class X11PlatformHost : IPlatformHost
                 try { backend.Dispose(); } catch { }
             }
             _windows.Clear();
+            CloseSelections();
 
             if (Display != 0)
             {
@@ -206,6 +228,46 @@ public sealed class X11PlatformHost : IPlatformHost
             _app = null;
             app.Dispatcher = null;
             SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+    }
+
+    private void CloseSelections()
+    {
+        var selections = Selections;
+        Selections = null;
+        if (selections is null)
+        {
+            return;
+        }
+
+        try
+        {
+            // The offered text goes away with this connection unless something else takes it over.
+            var clipboard = selections.Clipboard;
+            if (clipboard.IsOwned && clipboard.OwnedText.Length > 0)
+            {
+                // Some Wayland compositors answer as the X clipboard manager without keeping the text, so the helper goes first there.
+                bool isWayland = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
+                if (!(isWayland && _clipboardHelper.TrySetText(clipboard.OwnedText)) && !selections.TrySaveClipboard() && !isWayland)
+                {
+                    _clipboardHelper.TrySetText(clipboard.OwnedText);
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            Logger.Write($"keeping the clipboard failed: {exception.Message}");
+        }
+
+        selections.Dispose();
+    }
+
+    private void NoteInputTime(in XEvent ev)
+    {
+        if (Selections is X11SelectionManager selections)
+        {
+            // Key and button events share the layout up to their time.
+            selections.LastInputTime = ev.type is 2 or 3 ? (nint)ev.xkey.time : (nint)ev.xbutton.time;
         }
     }
 
@@ -354,6 +416,10 @@ public sealed class X11PlatformHost : IPlatformHost
         {
             if (ev.xcookie.data == 0) return;
             var xiHeader = Marshal.PtrToStructure<XIDeviceEvent>(ev.xcookie.data);
+            if (xiHeader.time != 0 && Selections is X11SelectionManager selections)
+            {
+                selections.LastInputTime = (nint)xiHeader.time;
+            }
             if (xiHeader.@event != 0 && _windows.TryGetValue(xiHeader.@event, out var backend))
             {
                 backend.ProcessEvent(ref ev);
@@ -382,6 +448,15 @@ public sealed class X11PlatformHost : IPlatformHost
             if (ev.type == X11EventType.GenericEvent)
             {
                 DispatchGenericEvent(ref ev);
+                continue;
+            }
+
+            if (ev.type is >= 2 and <= 5)
+            {
+                NoteInputTime(in ev);
+            }
+            else if (Selections?.ProcessEvent(in ev) == true)
+            {
                 continue;
             }
 
@@ -595,6 +670,14 @@ public sealed class X11PlatformHost : IPlatformHost
                 if (ev.type == X11EventType.GenericEvent)
                 {
                     DispatchGenericEvent(ref ev);
+                    continue;
+                }
+                if (ev.type is >= 2 and <= 5)
+                {
+                    NoteInputTime(in ev);
+                }
+                else if (Selections?.ProcessEvent(in ev) == true)
+                {
                     continue;
                 }
                 var window = GetEventWindow(ev);

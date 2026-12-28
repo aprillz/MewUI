@@ -175,6 +175,28 @@ internal static partial class X11
     public static partial nint XGetSelectionOwner(nint display, nint selection);
 
     [LibraryImport(LibraryName)]
+    public static partial int XSetSelectionOwner(nint display, nint selection, nint owner, nint time);
+
+    // Both sizes count four-byte units.
+    [LibraryImport(LibraryName)]
+    public static partial nint XMaxRequestSize(nint display);
+
+    [LibraryImport(LibraryName)]
+    public static partial nint XExtendedMaxRequestSize(nint display);
+
+    [LibraryImport(LibraryName)]
+    public static partial nint XCreateSimpleWindow(
+        nint display,
+        nint parent,
+        int x,
+        int y,
+        uint width,
+        uint height,
+        uint borderWidth,
+        nuint border,
+        nuint background);
+
+    [LibraryImport(LibraryName)]
     public static partial int XGetWindowProperty(
         nint display,
         nint window,
@@ -530,6 +552,12 @@ internal struct XEvent
     public XSelectionEvent xselection;
 
     [FieldOffset(0)]
+    public XSelectionRequestEvent xselectionrequest;
+
+    [FieldOffset(0)]
+    public XSelectionClearEvent xselectionclear;
+
+    [FieldOffset(0)]
     public XGenericEventCookie xcookie;
 }
 
@@ -672,6 +700,33 @@ internal struct XSelectionEvent
     public nint selection;
     public nint target;
     public nint property;
+    public nint time;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct XSelectionRequestEvent
+{
+    public int type;
+    public nuint serial;
+    public int send_event;
+    public nint display;
+    public nint owner;
+    public nint requestor;
+    public nint selection;
+    public nint target;
+    public nint property;
+    public nint time;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct XSelectionClearEvent
+{
+    public int type;
+    public nuint serial;
+    public int send_event;
+    public nint display;
+    public nint window;
+    public nint selection;
     public nint time;
 }
 
