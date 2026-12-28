@@ -13,8 +13,8 @@ namespace Aprillz.MewUI.Controls;
 /// </remarks>
 public sealed partial class TemplateContext : IDisposable
 {
-    private readonly Dictionary<string, UIElement> _namedElements = new(StringComparer.Ordinal);
-    private readonly List<ICleanup> _cleanup = new();
+    private Dictionary<string, UIElement>? _namedElements;
+    private List<ICleanup>? _cleanup;
     private IDataTemplate? _boundTemplate;
     private object? _boundItem;
     private int _boundIndex = -1;
@@ -34,6 +34,7 @@ public sealed partial class TemplateContext : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(element);
 
+        _namedElements ??= new(StringComparer.Ordinal);
         if (!_namedElements.TryAdd(name, element))
         {
             throw new InvalidOperationException($"An element named '{name}' is already registered.");
@@ -50,7 +51,7 @@ public sealed partial class TemplateContext : IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
 
-        if (!_namedElements.TryGetValue(name, out var element))
+        if (_namedElements is null || !_namedElements.TryGetValue(name, out var element))
         {
             throw new InvalidOperationException($"No element named '{name}' is registered.");
         }
@@ -168,7 +169,7 @@ public sealed partial class TemplateContext : IDisposable
         ArgumentNullException.ThrowIfNull(handler);
 
         add(source, handler);
-        _cleanup.Add(new EventCleanup<TSource, THandler>(source, remove, handler));
+        (_cleanup ??= []).Add(new EventCleanup<TSource, THandler>(source, remove, handler));
     }
 
     /// <inheritdoc cref="Subscribe{TSource, THandler}(TSource, Action{TSource, THandler}, Action{TSource, THandler}, THandler)"/>
@@ -217,7 +218,7 @@ public sealed partial class TemplateContext : IDisposable
     public void Subscribe<T>(MewObject source, MewProperty<T> property, Action<T> changed)
     {
         ArgumentNullException.ThrowIfNull(source);
-        _cleanup.Add(new ObservationCleanup(source.ObserveProperty(property, changed)));
+        (_cleanup ??= []).Add(new ObservationCleanup(source.ObserveProperty(property, changed)));
     }
 
     /// <summary>
@@ -230,6 +231,11 @@ public sealed partial class TemplateContext : IDisposable
     /// </remarks>
     public void Reset()
     {
+        if (_cleanup is null)
+        {
+            return;
+        }
+
         ExceptionDispatchInfo? firstError = null;
 
         for (int i = _cleanup.Count - 1; i >= 0; i--)
@@ -306,6 +312,7 @@ public sealed partial class TemplateContext : IDisposable
 
     private void RegisterPropertyBinding<T>(MewObject target, MewProperty<T> property)
     {
+        _cleanup ??= [];
         for (int i = 0; i < _cleanup.Count; i++)
         {
             if (_cleanup[i] is PropertyBindingCleanup<T> existing &&
