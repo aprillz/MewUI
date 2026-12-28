@@ -44,6 +44,28 @@ public sealed class TabControlOverflowTests
         => overflow.DropDownMenu!.Items.OfType<MenuItem>().ToList();
 
     [TestMethod]
+    public void TheOverflowMenu_IsCreatedOnFirstOpenAndReused()
+    {
+        if (SkipOnNonWindows()) return;
+
+        var (window, tabs, overflow) = Host(width: 1200, tabCount: 6);
+        Assert.IsNull(overflow.DropDownMenu);
+        tabs.Width = 160;
+        window.PerformLayout();
+        Assert.IsGreaterThan(0, overflow.Bounds.Width);
+        Assert.IsNull(overflow.DropDownMenu);
+
+        overflow.IsDropDownOpen = true;
+        var menu = overflow.DropDownMenu;
+        Assert.IsNotNull(menu);
+        Assert.IsNotEmpty(menu.Items);
+        overflow.IsDropDownOpen = false;
+        overflow.IsDropDownOpen = true;
+        Assert.AreSame(menu, overflow.DropDownMenu);
+        window.Close();
+    }
+
+    [TestMethod]
     public void OverflowButton_KeepsItsHeightAndCentresInTheStrip()
     {
         if (SkipOnNonWindows()) return;

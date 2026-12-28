@@ -54,8 +54,8 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
         });
 
     private readonly HashSet<TabHeaderButton> _hiddenHeaders = new();
-    private readonly Menu _overflowMenu = new();
-    private readonly List<CommandRegistration> _overflowRegistrations = new();
+    private Menu? _overflowMenu;
+    private List<CommandRegistration>? _overflowRegistrations;
     private readonly DropDownButton _overflowButton;
     private int _openOverflowSignature;
     private TabItem? _lastTab;
@@ -362,7 +362,6 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
             // The default template adds a content presenter and chrome; the strip wants a bare flat
             // chevron, so the overflow supplies its own face part through the public part contract.
             Template = OverflowButtonTemplate,
-            DropDownMenu = _overflowMenu,
             MinWidth = 18,
             MinHeight = 18,
             // The strip is taller than the chevron, so the button centres itself in the row it is given
@@ -1191,14 +1190,21 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
 
     private void RebuildOverflowMenu()
     {
-        // Each rebuild drops the previous handlers and entries so repeated opens do not accumulate
-        // registrations for tabs that are no longer hidden.
-        for (int i = 0; i < _overflowRegistrations.Count; i++)
+        if (_overflowMenu == null)
         {
-            _overflowRegistrations[i].Dispose();
+            _overflowMenu = new Menu();
+            _overflowButton.DropDownMenu = _overflowMenu;
         }
 
-        _overflowRegistrations.Clear();
+        // Each rebuild drops the previous handlers and entries so repeated opens do not accumulate
+        // registrations for tabs that are no longer hidden.
+        var registrations = _overflowRegistrations ??= new();
+        for (int index = 0; index < registrations.Count; index++)
+        {
+            registrations[index].Dispose();
+        }
+
+        registrations.Clear();
         _overflowMenu.Items.Clear();
 
         for (int i = 0; i < _tabs.Count && i < _headers.Count; i++)
@@ -1211,7 +1217,7 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
             int index = i;
             var tab = _tabs[i];
             var command = new Command($"tab.select.{index}", GetOverflowMenuText(tab, i));
-            _overflowRegistrations.Add(
+            registrations.Add(
                 _overflowButton.Commands.Register(command, () => CommitSelection(index), () => tab.IsEnabled));
             _overflowMenu.Item(command);
         }
