@@ -259,6 +259,17 @@ public sealed partial class TerminalView : ContentControl, ITextInputClient, ITe
         }
     }
 
+    private async ValueTask PasteFromClipboardAsync()
+    {
+        var clipboard = Application.IsRunning ? Application.Current.PlatformServices.Clipboard : null;
+        var connection = Connection;
+        if (clipboard != null && await clipboard.GetTextAsync() is string text && text.Length > 0
+            && ReferenceEquals(connection, Connection))
+        {
+            PasteText(text);
+        }
+    }
+
     /// <summary>Sends <paramref name="text"/> to the connection as pasted text.</summary>
     public void PasteText(string text)
     {
@@ -626,7 +637,7 @@ public sealed partial class TerminalView : ContentControl, ITextInputClient, ITe
     private void RegisterCommands()
     {
         Commands.Register(StandardCommands.Copy, () => Copy(), () => HasSelection());
-        Commands.Register(StandardCommands.Paste, Paste);
+        Commands.Register(StandardCommands.Paste, _ => PasteFromClipboardAsync());
         Commands.Register(StandardCommands.SelectAll, SelectAll);
 
         // Ctrl+C and Ctrl+V belong to the application, so the terminal copies and pastes with Shift added, or with Cmd on macOS.
