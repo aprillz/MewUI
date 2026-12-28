@@ -441,10 +441,8 @@ public abstract class SingleLineTextBase : TextBase, ITextContentAreaOwner
 
     private TextPaintSpan[] CreatePaintSpans(TextLineLayout line, TextRange selection)
     {
-        var spans = new List<TextPaintSpan>(2);
-        int lineStart = line.LogicalLine.Offset;
-        int lineEnd = lineStart + line.LogicalLine.Length;
-        if (TextSelectionPresentation.TryCreateSpan(
+        TextPaintSpan? highlight = null;
+        if (selection.Length > 0 && TextSelectionPresentation.TryCreateSpan(
                 line,
                 selection,
                 Theme.Palette.SelectionText,
@@ -453,22 +451,13 @@ public abstract class SingleLineTextBase : TextBase, ITextContentAreaOwner
         {
             // Recoloring the glyphs re-segments the runs on every drag frame, so the default keeps
             // their colors and only SelectionForeground opts into the cost.
-            spans.Add(selectionSpan with { Foreground = SelectionForeground });
+            highlight = selectionSpan with { Foreground = SelectionForeground };
         }
 
-        if (_editor.IsComposing)
-        {
-            int compositionEnd = _compositionStart + _compositionLength;
-            int start = Math.Max(_compositionStart, lineStart);
-            int end = Math.Min(compositionEnd, lineEnd);
-            if (end > start)
-            {
-                spans.Add(new TextPaintSpan(
-                    new TextRange(start - lineStart, end - start),
-                    Decoration: TextDecoration.Underline));
-            }
-        }
-        return spans.ToArray();
+        return TextSelectionPresentation.CreatePaintSpans(
+            line.LogicalLine,
+            _editor.IsComposing ? new TextRange(_compositionStart, _compositionLength) : default,
+            highlight);
     }
 
     private TextLayoutRequest CreateMeasureRequest(string text)

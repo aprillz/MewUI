@@ -3,6 +3,35 @@ namespace Aprillz.MewUI.Text;
 /// <summary>Converts a document selection into paint-only spans for a laid-out line.</summary>
 public static class TextSelectionPresentation
 {
+    internal static TextPaintSpan[] CreatePaintSpans(
+        LogicalTextLine line,
+        TextRange composition,
+        TextPaintSpan? selection = null)
+    {
+        if (composition.Length > 0)
+        {
+            int start = Math.Max(composition.Start, line.Offset);
+            int end = Math.Min(composition.End, line.Offset + line.Length);
+            if (end > start)
+            {
+                var underline = new TextPaintSpan(
+                    new TextRange(start - line.Offset, end - start),
+                    Decoration: TextDecoration.Underline);
+                if (selection.HasValue)
+                {
+                    return [selection.Value, underline];
+                }
+                return [underline];
+            }
+        }
+
+        if (selection.HasValue)
+        {
+            return [selection.Value];
+        }
+        return [];
+    }
+
     /// <summary>
     /// The span covering the part of the selection that falls on this line, in the line's own
     /// coordinates. False when none of it does.

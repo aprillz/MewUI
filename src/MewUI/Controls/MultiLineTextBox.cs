@@ -482,7 +482,7 @@ public sealed partial class MultiLineTextBox : TextBase, ITextContentAreaOwner, 
     {
         foreach (var line in _view!.MaterializedLines)
         {
-            var options = new TextDrawOptions(Foreground, CreateCompositionSpans(line), Owner: line);
+            var options = new TextDrawOptions(Foreground, CreatePaintSpans(line), Owner: line);
             line.DrawBackground(text, GetLineOrigin(line), in options);
         }
     }
@@ -490,6 +490,11 @@ public sealed partial class MultiLineTextBox : TextBase, ITextContentAreaOwner, 
     private void DrawSelection(ITextRenderContext text)
     {
         var selection = _editor.Selection;
+        if (selection.Length == 0)
+        {
+            return;
+        }
+
         foreach (var line in _view!.MaterializedLines)
         {
             var spans = CreateSelectionSpans(line, selection);
@@ -520,17 +525,13 @@ public sealed partial class MultiLineTextBox : TextBase, ITextContentAreaOwner, 
     /// </summary>
     private TextPaintSpan[] CreateGlyphSpans(TextLineLayout line, TextRange selection)
     {
-        var composition = CreateCompositionSpans(line);
-        if (SelectionForeground is not Color foreground ||
-            !TextSelectionPresentation.TryCreateSpan(
+        if (selection.Length > 0 && SelectionForeground is Color foreground &&
+            TextSelectionPresentation.TryCreateSpan(
                 line, selection, foreground, default, out var span))
         {
-            return composition;
+            return CreatePaintSpans(line, span with { Background = null });
         }
-        var spans = new TextPaintSpan[composition.Length + 1];
-        spans[0] = span with { Background = null };
-        composition.CopyTo(spans, 1);
-        return spans;
+        return CreatePaintSpans(line);
     }
 
     /// <inheritdoc/>
@@ -634,25 +635,11 @@ public sealed partial class MultiLineTextBox : TextBase, ITextContentAreaOwner, 
         return [selectionSpan with { Foreground = null }];
     }
 
-    private TextPaintSpan[] CreateCompositionSpans(TextLineLayout line)
-    {
-        var spans = new List<TextPaintSpan>(1);
-        int lineStart = line.LogicalLine.Offset;
-        int lineEnd = lineStart + line.LogicalLine.Length;
-        if (_editor.IsComposing)
-        {
-            int compositionEnd = _compositionStart + _compositionLength;
-            int start = Math.Max(_compositionStart, lineStart);
-            int end = Math.Min(compositionEnd, lineEnd);
-            if (end > start)
-            {
-                spans.Add(new TextPaintSpan(
-                    new TextRange(start - lineStart, end - start),
-                    Decoration: TextDecoration.Underline));
-            }
-        }
-        return spans.ToArray();
-    }
+    private TextPaintSpan[] CreatePaintSpans(TextLineLayout line, TextPaintSpan? selection = null)
+        => TextSelectionPresentation.CreatePaintSpans(
+            line.LogicalLine,
+            _editor.IsComposing ? new TextRange(_compositionStart, _compositionLength) : default,
+            selection);
 
     private void DrawPlaceholder(IGraphicsContext context)
     {
