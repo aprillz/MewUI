@@ -51,6 +51,19 @@ internal sealed partial class ManagedTextEngine : ITextEngine, IDisposable
         return _cache.GetOrCreate(snapshot, cachePolicy, owner);
     }
 
+    internal ITextLayout GetOrCreateLayout(TextLayoutRequestSnapshot snapshot, TextLayoutCachePolicy policy)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _cache.GetOrCreate(snapshot, policy, null);
+    }
+
+    internal ManagedTextLayout GetOrCreateLabel(string text, uint dpi, in TextRunStyle style, TextParagraphStyle paragraph)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var content = TextLayoutRequestSnapshot.ForLabel(text, dpi, style, paragraph);
+        return _cache.GetOrCreateContent(in content, content.CreateCacheKey(includeText: true));
+    }
+
     internal ManagedTextLayout CreateLayoutCore(TextLayoutRequestSnapshot snapshot)
     {
         bool fastPath = snapshot.Paragraph.Wrapping == TextWrapping.NoWrap &&
@@ -473,47 +486,32 @@ internal sealed class TextLayoutRequestSnapshot
     private ulong? _contentKey;
     private ulong? _ownerKey;
 
-    private TextLayoutRequestSnapshot(
-        string text,
-        uint dpi,
-        TextParagraphStyle paragraph,
-        TextRunStyle defaultStyle,
-        GeometryStyleRun[] runs,
-        InlineRun[] inlines,
-        TextFidelity fidelity,
-        long revision,
-        bool transient,
-        int fontRegistryVersion)
+    internal readonly TextLayoutContent Content;
+
+    internal TextLayoutRequestSnapshot(in TextLayoutContent content, long revision, bool transient, ulong? contentKey = null)
     {
-        Text = text;
-        Dpi = dpi;
-        Paragraph = paragraph;
-        DefaultStyle = defaultStyle;
-        Runs = runs;
-        Inlines = inlines;
-        Fidelity = fidelity;
+        Content = content;
         Revision = revision;
         Transient = transient;
-        FontRegistryVersion = fontRegistryVersion;
+        _contentKey = contentKey;
     }
 
-    public string Text { get; }
-    public uint Dpi { get; }
-    public TextParagraphStyle Paragraph { get; }
-    public TextRunStyle DefaultStyle { get; }
-    public GeometryStyleRun[] Runs { get; }
-    public InlineRun[] Inlines { get; }
-    public TextFidelity Fidelity { get; }
+    public string Text => Content.Text;
+    public uint Dpi => Content.Dpi;
+    public TextParagraphStyle Paragraph => Content.Paragraph;
+    public TextRunStyle DefaultStyle => Content.DefaultStyle;
+    public GeometryStyleRun[] Runs => Content.Runs;
+    public InlineRun[] Inlines => Content.Inlines;
+    public TextFidelity Fidelity => Content.Fidelity;
     public long Revision { get; }
     public bool Transient { get; }
-    /// <summary>The font registry version the request was made under; a later registration can resolve its families to other files.</summary>
-    public int FontRegistryVersion { get; }
+    public int FontRegistryVersion => Content.FontRegistryVersion;
     /// <summary>64-bit hash of every layout input including the text; equal inputs hash equal, so a hit still needs <see cref="ContentEquals"/>.</summary>
     public ulong ContentKey
     {
         get
         {
-            _contentKey ??= CreateCacheKey(includeText: true);
+            _contentKey ??= Content.CreateCacheKey(includeText: true);
             return _contentKey.Value;
         }
     }
@@ -523,7 +521,7 @@ internal sealed class TextLayoutRequestSnapshot
     {
         get
         {
-            _ownerKey ??= CreateCacheKey(includeText: false);
+            _ownerKey ??= Content.CreateCacheKey(includeText: false);
             return _ownerKey.Value;
         }
     }
@@ -573,29 +571,36 @@ internal sealed class TextLayoutRequestSnapshot
             previousEnd = checked(inline.Position + inline.Length);
         }
 
-        var paragraph = request.Paragraph with
-        {
-            TabStops = request.Paragraph.TabStops is null ? [] : ArrayCopy.From(request.Paragraph.TabStops),
-            Culture = request.Paragraph.Culture ?? CultureInfo.CurrentUICulture
-        };
+        var paragraph = SnapshotParagraph(request.Paragraph);
+        var content = new TextLayoutContent(text, dpi, paragraph, request.DefaultStyle, runs, inlines,
+            request.Fidelity, FontRegistry.Version);
+        return new TextLayoutRequestSnapshot(in content, request.Revision, request.Transient);
+    }
+
+    internal static TextLayoutContent ForLabel(string text, uint dpi, in TextRunStyle style, TextParagraphStyle paragraph)
+    {
+        ValidateStyle(style, nameof(TextLayoutRequest.DefaultStyle));
+        return new TextLayoutContent(text, dpi == 0 ? 96 : dpi, SnapshotParagraph(paragraph), style, [], [],
+            TextFidelity.ClusterAdvance, FontRegistry.Version);
+    }
+
+    private static TextParagraphStyle SnapshotParagraph(TextParagraphStyle paragraph)
+    {
         if (paragraph.LineHeight is <= 0 ||
             !double.IsFinite(paragraph.LineSpacing) ||
             double.IsNaN(paragraph.MaxWidth))
         {
-            throw new ArgumentOutOfRangeException(nameof(request), "Paragraph metrics must be finite; the line height must be positive.");
+            throw new ArgumentOutOfRangeException("request", "Paragraph metrics must be finite; the line height must be positive.");
         }
 
-        return new TextLayoutRequestSnapshot(
-            text,
-            dpi,
-            paragraph,
-            request.DefaultStyle,
-            runs,
-            inlines,
-            request.Fidelity,
-            request.Revision,
-            request.Transient,
-            FontRegistry.Version);
+        // Only an empty array is safe to borrow. An empty list can grow after capture.
+        return paragraph.TabStops is double[] { Length: 0 } && paragraph.Culture != null
+            ? paragraph
+            : paragraph with
+            {
+                TabStops = paragraph.TabStops is null ? [] : ArrayCopy.From(paragraph.TabStops),
+                Culture = paragraph.Culture ?? CultureInfo.CurrentUICulture
+            };
     }
 
     /// <summary>Index of the run that styles this position in <see cref="Runs"/>, or -1 for the default style.</summary>
@@ -649,12 +654,63 @@ internal sealed class TextLayoutRequestSnapshot
         return false;
     }
 
+    public bool ContentEquals(TextLayoutRequestSnapshot other) => Content.ContentEquals(in other.Content);
+
+    private static void ValidateStyle(TextRunStyle style, string parameterName)
+    {
+        if (string.IsNullOrWhiteSpace(style.FontFamily) || style.FontSize <= 0 || double.IsNaN(style.FontSize))
+        {
+            throw new ArgumentException("Text styles require a font family and positive font size.", parameterName);
+        }
+        if (!TextLayoutLimits.IsValidBaselineOffset(style.BaselineOffset))
+        {
+            throw new ArgumentOutOfRangeException(parameterName, "The baseline offset must be finite.");
+        }
+    }
+
+    private static void ValidateRange(int start, int length, int textLength, string parameterName)
+    {
+        if (start < 0 || length < 0 || start > textLength - length)
+        {
+            throw new ArgumentOutOfRangeException(parameterName);
+        }
+    }
+
+    private static void ValidateTextElementRange(
+        int start,
+        int length,
+        HashSet<int> boundaries,
+        string parameterName)
+    {
+        if (!boundaries.Contains(start) || !boundaries.Contains(checked(start + length)))
+        {
+            throw new ArgumentException(
+                "Text ranges must start and end at Unicode text-element boundaries.",
+                parameterName);
+        }
+    }
+}
+
+// Cache lookups can borrow immutable inputs on the stack. Only a miss needs a retained snapshot.
+internal readonly struct TextLayoutContent(
+    string text, uint dpi, TextParagraphStyle paragraph, TextRunStyle defaultStyle,
+    GeometryStyleRun[] runs, InlineRun[] inlines, TextFidelity fidelity, int fontRegistryVersion)
+{
+    internal string Text { get; } = text;
+    internal uint Dpi { get; } = dpi;
+    internal TextParagraphStyle Paragraph { get; } = paragraph;
+    internal TextRunStyle DefaultStyle { get; } = defaultStyle;
+    internal GeometryStyleRun[] Runs { get; } = runs;
+    internal InlineRun[] Inlines { get; } = inlines;
+    internal TextFidelity Fidelity { get; } = fidelity;
+    internal int FontRegistryVersion { get; } = fontRegistryVersion;
+
     /// <summary>True when <paramref name="other"/> lays out the same text with the same inputs.</summary>
-    public bool ContentEquals(TextLayoutRequestSnapshot other)
+    internal bool ContentEquals(in TextLayoutContent other)
         => OwnerEquals(other) && string.Equals(Text, other.Text, StringComparison.Ordinal);
 
     /// <summary>True when <paramref name="other"/> shares every layout input except the text itself.</summary>
-    public bool OwnerEquals(TextLayoutRequestSnapshot other)
+    private bool OwnerEquals(in TextLayoutContent other)
     {
         if (Dpi != other.Dpi ||
             FontRegistryVersion != other.FontRegistryVersion ||
@@ -724,7 +780,7 @@ internal sealed class TextLayoutRequestSnapshot
         return true;
     }
 
-    private ulong CreateCacheKey(bool includeText)
+    internal ulong CreateCacheKey(bool includeText)
     {
         var hash = new RapidHashBuilder();
         if (includeText)
@@ -786,40 +842,6 @@ internal sealed class TextLayoutRequestSnapshot
         hash.Add(style.Culture?.Name);
         hash.Add(style.Language);
         hash.Add(style.BaselineOffset);
-    }
-
-    private static void ValidateStyle(TextRunStyle style, string parameterName)
-    {
-        if (string.IsNullOrWhiteSpace(style.FontFamily) || style.FontSize <= 0 || double.IsNaN(style.FontSize))
-        {
-            throw new ArgumentException("Text styles require a font family and positive font size.", parameterName);
-        }
-        if (!TextLayoutLimits.IsValidBaselineOffset(style.BaselineOffset))
-        {
-            throw new ArgumentOutOfRangeException(parameterName, "The baseline offset must be finite.");
-        }
-    }
-
-    private static void ValidateRange(int start, int length, int textLength, string parameterName)
-    {
-        if (start < 0 || length < 0 || start > textLength - length)
-        {
-            throw new ArgumentOutOfRangeException(parameterName);
-        }
-    }
-
-    private static void ValidateTextElementRange(
-        int start,
-        int length,
-        HashSet<int> boundaries,
-        string parameterName)
-    {
-        if (!boundaries.Contains(start) || !boundaries.Contains(checked(start + length)))
-        {
-            throw new ArgumentException(
-                "Text ranges must start and end at Unicode text-element boundaries.",
-                parameterName);
-        }
     }
 }
 
@@ -936,30 +958,32 @@ internal sealed class ManagedTextLayoutCache : ITextLayoutCache, IDisposable
             return layout;
         }
 
-        if (snapshot.Inlines.Length > 0)
+        return GetOrCreateContent(in snapshot.Content, snapshot.ContentKey, snapshot);
+    }
+
+    internal ManagedTextLayout GetOrCreateContent(in TextLayoutContent content, ulong contentKey,
+        TextLayoutRequestSnapshot? snapshot = null)
+    {
+        if (content.Inlines.Length > 0)
         {
             throw new ArgumentException("Layouts containing inline objects require owner caching.", nameof(snapshot));
         }
-        ulong contentKey = snapshot.ContentKey;
-        if (_content.TryGetValue(contentKey, out var cached))
+        bool found = _content.TryGetValue(contentKey, out var cached);
+        if (cached != null && cached.Snapshot.Content.ContentEquals(in content))
         {
-            if (cached.Snapshot.ContentEquals(snapshot))
-            {
-                return cached;
-            }
-
-            // Two different requests hashed alike: the newer one takes the slot.
-            var replacement = _engine.CreateLayoutCore(snapshot);
-            _content[contentKey] = replacement;
-            return replacement;
+            return cached;
         }
 
+        snapshot ??= new TextLayoutRequestSnapshot(in content, 0, false, contentKey);
         var created = _engine.CreateLayoutCore(snapshot);
-        _content.Add(contentKey, created);
-        _contentOrder.Enqueue(contentKey);
-        while (_content.Count > ContentCapacity && _contentOrder.TryDequeue(out ulong oldest))
+        _content[contentKey] = created;
+        if (!found)
         {
-            _content.Remove(oldest);
+            _contentOrder.Enqueue(contentKey);
+            while (_content.Count > ContentCapacity && _contentOrder.TryDequeue(out ulong oldest))
+            {
+                _content.Remove(oldest);
+            }
         }
         return created;
     }

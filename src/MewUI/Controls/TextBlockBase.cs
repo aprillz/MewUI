@@ -1,6 +1,7 @@
 using Aprillz.MewUI.Rendering;
 using Aprillz.MewUI.Diagnostics;
 using Aprillz.MewUI.Text;
+using Aprillz.MewUI.Resources;
 
 namespace Aprillz.MewUI.Controls;
 
@@ -171,53 +172,71 @@ public abstract partial class TextBlockBase : TextElement, IDisposable
         uint dpi = GetDpi();
         double? lineHeight = ResolvedLineHeight;
         double letterSpacing = LetterSpacing;
-        if (slot.Layout is not null &&
-            slot.MaxWidth.Equals(maxWidth) &&
-            slot.MaxHeight.Equals(maxHeight) &&
-            slot.Wrapping == wrapping &&
-            slot.Dpi == dpi &&
-            slot.LineHeight.Equals(lineHeight) &&
-            slot.LetterSpacing.Equals(letterSpacing) &&
-            slot.Style == style)
+        int fontVersion = FontRegistry.Version;
+        var culture = System.Globalization.CultureInfo.CurrentUICulture;
+        var paragraph = slot.Paragraph;
+        bool sameMetrics = paragraph != null &&
+            paragraph.MaxWidth.Equals(maxWidth) &&
+            paragraph.MaxHeight.Equals(maxHeight) &&
+            paragraph.Wrapping == wrapping &&
+            paragraph.LineHeight.Equals(lineHeight) &&
+            paragraph.LetterSpacing.Equals(letterSpacing) &&
+            paragraph.Culture.Name == culture.Name;
+        if (slot.Layout != null && sameMetrics && slot.Dpi == dpi && slot.FontVersion == fontVersion && slot.Style == style)
         {
             return slot.Layout;
         }
 
-        slot.MaxWidth = maxWidth;
-        slot.MaxHeight = maxHeight;
-        slot.Wrapping = wrapping;
-        slot.Dpi = dpi;
-        slot.LineHeight = lineHeight;
-        slot.LetterSpacing = letterSpacing;
-        slot.Style = style;
+        if (!sameMetrics || paragraph == null ||
+            paragraph.Trimming != TextTrimming ||
+            paragraph.Alignment != TextAlignment ||
+            !paragraph.LineSpacing.Equals(LineSpacing) ||
+            paragraph.LineBoxTrim != LineBoxTrim)
+        {
+            paragraph = new TextParagraphStyle
+            {
+                MaxWidth = maxWidth,
+                MaxHeight = maxHeight,
+                Wrapping = wrapping,
+                Trimming = TextTrimming,
+                Alignment = TextAlignment,
+                LineHeight = lineHeight,
+                LetterSpacing = letterSpacing,
+                LineSpacing = LineSpacing,
+                LineBoxTrim = LineBoxTrim,
+                Culture = culture
+            };
+        }
+
         _geometryRuns.Clear();
         OnGetTextGeometryRuns(style, _geometryRuns);
-        // The engine keeps one layout per owner, so the measure slot owns its own and the two do not
-        // push each other out.
-        slot.Layout = GetGraphicsFactory().TextEngine.GetOrCreateLayout(
-            new TextLayoutRequest
-            {
-                Text = DisplayText.AsMemory(),
-                Dpi = dpi,
-                DefaultStyle = style,
-                Runs = _geometryRuns.Count == 0 ? [] : _geometryRuns.ToArray(),
-                Paragraph = new TextParagraphStyle
+        var engine = GetGraphicsFactory().TextEngine;
+        string text = DisplayText;
+        if (engine is ManagedTextEngine managed && _geometryRuns.Count == 0 &&
+            text.Length <= TextLayoutLimits.SHARED_TEXT_LENGTH)
+        {
+            slot.Layout = managed.GetOrCreateLabel(text, dpi, style, paragraph);
+        }
+        else
+        {
+            // Independent owners keep the measured layout alive when render asks for a different box.
+            slot.Layout = engine.GetOrCreateLayout(
+                new TextLayoutRequest
                 {
-                    MaxWidth = maxWidth,
-                    MaxHeight = maxHeight,
-                    Wrapping = wrapping,
-                    Trimming = TextTrimming,
-                    Alignment = TextAlignment,
-                    LineHeight = lineHeight,
-                    LetterSpacing = letterSpacing,
-                    LineSpacing = LineSpacing,
-                    LineBoxTrim = LineBoxTrim,
-                    Culture = System.Globalization.CultureInfo.CurrentUICulture
+                    Text = text.AsMemory(),
+                    Dpi = dpi,
+                    DefaultStyle = style,
+                    Runs = _geometryRuns.Count == 0 ? [] : _geometryRuns.ToArray(),
+                    Paragraph = paragraph,
+                    Revision = _textRevision
                 },
-                Revision = _textRevision
-            },
-            TextLayoutCachePolicy.Owner,
-            ReferenceEquals(slot, _renderLayout) ? this : slot);
+                TextLayoutCachePolicy.Owner,
+                ReferenceEquals(slot, _renderLayout) ? this : slot);
+        }
+        slot.Paragraph = paragraph;
+        slot.Dpi = dpi;
+        slot.FontVersion = fontVersion;
+        slot.Style = style;
         return slot.Layout;
     }
 
@@ -424,13 +443,10 @@ public abstract partial class TextBlockBase : TextElement, IDisposable
     private sealed class LayoutSlot
     {
         public ITextLayout? Layout;
-        public double MaxWidth;
-        public double MaxHeight;
+        public TextParagraphStyle? Paragraph;
         public TextRunStyle Style;
-        public TextWrapping Wrapping;
         public uint Dpi;
-        public double? LineHeight;
-        public double LetterSpacing;
+        public int FontVersion;
     }
 
     internal string DisplayTextInternal => DisplayText;
