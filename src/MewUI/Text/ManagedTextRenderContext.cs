@@ -504,7 +504,12 @@ internal sealed class ManagedTextRenderContext : ITextRenderContext, IDisposable
         double height,
         bool transient)
     {
-        var key = new RunRealizationKey(layout, textStart, textLength, font, Math.Round(width, 6), Math.Round(height, 6));
+        // A changing label can revisit the same text with a fresh layout. Share its
+        // realized run by value, but keep large documents on the constant-time identity path.
+        var request = layout.Snapshot;
+        object source = request.Text.Length <= TextLayoutLimits.SHARED_TEXT_LENGTH ? request.Text : layout;
+        var key = new RunRealizationKey(source, textStart, textLength, font,
+            Math.Round(width, 6), Math.Round(height, 6), request.Paragraph.LetterSpacing, request.FontRegistryVersion);
         if (!transient)
         {
             _runsThisFrame++;
@@ -574,12 +579,14 @@ internal sealed class ManagedTextRenderContext : ITextRenderContext, IDisposable
     public void Dispose() => _runs.Dispose();
 
     private readonly record struct RunRealizationKey(
-        ManagedTextLayout Layout,
+        object Source,
         int TextStart,
         int TextLength,
         IFont Font,
         double Width,
-        double Height);
+        double Height,
+        double LetterSpacing,
+        int FontRegistryVersion);
 
     private sealed class RealizedRun(ITextBackendRun run) : IDisposable
     {

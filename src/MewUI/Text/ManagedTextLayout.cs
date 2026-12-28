@@ -14,9 +14,9 @@ internal sealed class ManagedTextLayout : ITextLayout
     private ManagedTextRun[]? _runs;
     private int _runCount;
     private float[]? _advances;
-    private readonly Dictionary<int, int[]> _runBoundaries = [];
-    private readonly Dictionary<int, FastSegmentMapEntry> _fastSegmentMaps = [];
-    private readonly LinkedList<int> _fastSegmentMapOrder = [];
+    private Dictionary<int, int[]>? _runBoundaries;
+    private Dictionary<int, FastSegmentMapEntry>? _fastSegmentMaps;
+    private LinkedList<int>? _fastSegmentMapOrder;
 
     public ManagedTextLayout(
         ManagedTextEngine engine,
@@ -290,6 +290,7 @@ internal sealed class ManagedTextLayout : ITextLayout
     /// <summary>Text element starts inside a run, kept for as long as the run's line is alive.</summary>
     internal int[] GetRunBoundaries(int runIndex)
     {
+        _runBoundaries ??= [];
         if (_runBoundaries.TryGetValue(runIndex, out var cached))
         {
             return cached;
@@ -603,9 +604,12 @@ internal sealed class ManagedTextLayout : ITextLayout
 
     private FastSegmentMap GetFastSegmentMap(ManagedTextSegment segment)
     {
-        lock (_fastSegmentMaps)
+        // A display-only label never needs caret maps. Keep a stable lock once hit testing starts.
+        var maps = LazyInitializer.EnsureInitialized(ref _fastSegmentMaps, static () => new());
+        lock (maps)
         {
-            if (_fastSegmentMaps.TryGetValue(segment.Start, out var cached))
+            _fastSegmentMapOrder ??= [];
+            if (maps.TryGetValue(segment.Start, out var cached))
             {
                 _fastSegmentMapOrder.Remove(cached.Node);
                 _fastSegmentMapOrder.AddLast(cached.Node);
@@ -627,11 +631,11 @@ internal sealed class ManagedTextLayout : ITextLayout
             double[]? advances = _engine.MeasureFastPathAdvances(Snapshot, segment.Start, segment.Length);
             var map = new FastSegmentMap(segment, boundaries, advances);
             var node = _fastSegmentMapOrder.AddLast(segment.Start);
-            _fastSegmentMaps.Add(segment.Start, new FastSegmentMapEntry(map, node));
-            while (_fastSegmentMaps.Count > FastSegmentMapCapacity && _fastSegmentMapOrder.First is { } oldest)
+            maps.Add(segment.Start, new FastSegmentMapEntry(map, node));
+            while (maps.Count > FastSegmentMapCapacity && _fastSegmentMapOrder.First is { } oldest)
             {
                 _fastSegmentMapOrder.RemoveFirst();
-                _fastSegmentMaps.Remove(oldest.Value);
+                maps.Remove(oldest.Value);
             }
             return map;
         }

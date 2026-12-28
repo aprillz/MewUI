@@ -42,6 +42,45 @@ public sealed class TextEngineTier0Tests
     }
 
     [TestMethod]
+    public void Labels_UseTheContentCacheWithoutBuildingRequestsOnHits()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("GDI is Windows-only.");
+            return;
+        }
+
+        using var factory = new GdiGraphicsFactory();
+        var engine = (ManagedTextEngine)factory.TextEngine;
+        var request = CreateRequest("Status", TextWrapping.NoWrap, double.PositiveInfinity);
+        var style = request.DefaultStyle;
+        var paragraph = request.Paragraph;
+        var expected = engine.GetOrCreateLayout(request, TextLayoutCachePolicy.Content);
+        Assert.AreSame(expected, engine.GetOrCreateLabel("Status", request.Dpi, style, paragraph));
+        Assert.AreNotSame(expected, engine.GetOrCreateLabel("Status", request.Dpi, style,
+            paragraph with { LetterSpacing = 1 }));
+        Assert.AreNotSame(expected, engine.GetOrCreateLabel("Status", 192, style, paragraph));
+        Assert.AreNotSame(expected, engine.GetOrCreateLabel("Status", request.Dpi,
+            style with { FontSize = style.FontSize + 1 }, paragraph));
+
+        string[] labels = ["One", "Two", "Three", "Four", "Five", "Six", "Seven"];
+        foreach (string label in labels)
+        {
+            engine.GetOrCreateLabel(label, request.Dpi, style, paragraph);
+        }
+
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 256; index++)
+        {
+            engine.GetOrCreateLabel(labels[index % labels.Length], request.Dpi, style, paragraph);
+        }
+        Assert.AreEqual(0L, GC.GetAllocatedBytesForCurrentThread() - start);
+
+        engine.ManagedCache.Trim();
+        Assert.AreNotSame(expected, engine.GetOrCreateLabel("Status", request.Dpi, style, paragraph));
+    }
+
+    [TestMethod]
     public void FullPath_WrapsAndPreservesTextElementCaretBoundaries()
     {
         if (!OperatingSystem.IsWindows())
@@ -237,6 +276,33 @@ public sealed class TextEngineTier0Tests
         Assert.IsLessThan(text.Length, nearStart);
         Assert.IsFalse(layout.HasMaterializedColumns,
             "Fast-path end caret and hit-test built columns for the whole line.");
+    }
+
+    [TestMethod]
+    public void RealizationCache_ReusesShortTextAcrossLayoutsWithoutSharingDifferentText()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("GDI is Windows-only.");
+            return;
+        }
+
+        using var factory = new GdiGraphicsFactory();
+        using var surface = factory.CreateSurface(RenderSurfaceDescriptor.CachedImage(320, 48, 1));
+        using var context = factory.CreateContext(surface);
+        var text = (ManagedTextRenderContext)context.Text;
+        context.BeginFrame(surface);
+        var first = factory.TextEngine.CreateLayout(CreateRequest("Item 100", TextWrapping.NoWrap, 300));
+        var again = factory.TextEngine.CreateLayout(CreateRequest(new string("Item 100".AsSpan()), TextWrapping.NoWrap, 300));
+        var next = factory.TextEngine.CreateLayout(CreateRequest("Item 101", TextWrapping.NoWrap, 300));
+        Assert.AreNotSame(first, again);
+        text.Draw(first, Point.Zero, new TextDrawOptions(Color.White));
+        var run = text.CachedRuns.Single();
+        text.Draw(again, Point.Zero, new TextDrawOptions(Color.Black));
+        Assert.AreSame(run, text.CachedRuns.Single());
+        text.Draw(next, Point.Zero, new TextDrawOptions(Color.Black));
+        Assert.AreEqual(2, text.CachedLayoutCount);
+        context.EndFrame();
     }
 
     [TestMethod]
