@@ -725,7 +725,7 @@ public sealed partial class ScrollViewer : ContentControl
     protected override void OnRender(IGraphicsContext context)
     {
         // Optional background/border (thin style defaults to none); a template owns all of it.
-        if (!IsTemplateApplied && Background.A > 0 || BorderThickness > 0)
+        if (!IsTemplateApplied && (Background.A > 0 || BorderThickness > 0))
         {
             DrawBackgroundAndBorder(context, Bounds, Background, BorderBrush, BorderThickness, CornerRadius);
         }
