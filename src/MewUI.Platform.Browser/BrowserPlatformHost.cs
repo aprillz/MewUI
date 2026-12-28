@@ -18,6 +18,7 @@ internal sealed class BrowserPlatformHost : IPlatformHost
 
     // Matches the cap desktop hosts use for their OS wait; a longer sleep is reported as "no timer".
     private const int MAX_WAKE_DELAY_MS = 1000;
+    private const int CLIPBOARD_POLL_MS = 30;
 
     internal static BrowserPlatformHost? Active { get; private set; }
 
@@ -27,7 +28,7 @@ internal sealed class BrowserPlatformHost : IPlatformHost
 
     private readonly BrowserClipboardService _clipboard = new();
 
-    internal void SetClipboardText(string text) => _clipboard.SetCachedText(text);
+    internal void SetClipboardText(string text) => _clipboard.BeginPasteGesture(text);
     public string DefaultFontFamily => "sans-serif";
     public IReadOnlyList<string> DefaultFontFallbacks => Array.Empty<string>();
 
@@ -128,6 +129,12 @@ internal sealed class BrowserPlatformHost : IPlatformHost
         if (_window?.IsScrollCoasting == true)
         {
             return 0;
+        }
+
+        // The page is not told when a clipboard request finishes, and its result waits in the dispatcher for a frame.
+        if (_clipboard.IsWaiting)
+        {
+            return CLIPBOARD_POLL_MS;
         }
 
         int timeout = _dispatcher.GetPollTimeoutMs(MAX_WAKE_DELAY_MS);
@@ -287,7 +294,10 @@ internal sealed class BrowserPlatformHost : IPlatformHost
         => RoutePointer(() => _window?.KeyDown(code, platformKey, modifiers, isRepeat, key) == true);
 
     internal bool KeyUp(string code, int platformKey, ModifierKeys modifiers, string? key)
-        => RoutePointer(() => _window?.KeyUp(code, platformKey, modifiers, key) == true);
+    {
+        _clipboard.EndPasteGesture();
+        return RoutePointer(() => _window?.KeyUp(code, platformKey, modifiers, key) == true);
+    }
 
     internal void CompositionStart() => RoutePointer(() => { _window?.CompositionStart(); return false; });
 
@@ -402,32 +412,5 @@ internal sealed class BrowserPlatformHost : IPlatformHost
             => throw new NotSupportedException("File dialogs are not implemented in Browser First Boot.");
         public string? SelectFolder(FolderDialogOptions options)
             => throw new NotSupportedException("File dialogs are not implemented in Browser First Boot.");
-    }
-
-    /// <summary>
-    /// Reads are answered from what the page last copied or pasted. A browser hands the clipboard over
-    /// only inside a paste gesture, so the host feeds that text in through
-    /// <see cref="BrowserPlatform.SetClipboardText"/> before the paste reaches a control.
-    /// </summary>
-    private sealed class BrowserClipboardService : IClipboardService
-    {
-        private string _text = string.Empty;
-
-        internal void SetCachedText(string text) => _text = text ?? string.Empty;
-
-        public bool TrySetText(string text)
-        {
-            _text = text ?? string.Empty;
-            BrowserPlatform.ClipboardWriter?.Invoke(_text);
-            return true;
-        }
-
-        public bool TryGetText(out string text)
-        {
-            text = _text;
-            return text.Length > 0;
-        }
-
-        public bool HasText() => _text.Length > 0;
     }
 }
