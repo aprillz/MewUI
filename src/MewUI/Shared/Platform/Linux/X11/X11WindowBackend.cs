@@ -2653,7 +2653,7 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
 
     /// <summary>
     /// Converts the drag selection to <paramref name="target"/> and waits for the source's answer, leaving other events
-    /// queued; returns the bytes as sent, or null when the source refuses, times out or answers incrementally.
+    /// queued; returns the bytes as sent, or null when the source refuses or times out.
     /// </summary>
     private unsafe byte[]? ConvertXdndSelection(nint target)
     {
@@ -2703,7 +2703,12 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
 
         try
         {
-            if (status != 0 || data == 0 || actualType == AtomOf("INCR"))
+            if (status == 0 && actualType == AtomOf("INCR"))
+            {
+                return ReceiveXdndParts(ev.xselection.property);
+            }
+
+            if (status != 0 || data == 0)
             {
                 return null;
             }
@@ -2740,6 +2745,62 @@ internal sealed class X11WindowBackend : IWindowBackend, IWindowSystemBackdropBa
             if (data != 0)
             {
                 NativeX11.XFree(data);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Collects a selection the source sends in parts, each announced by a change of <paramref name="property"/>;
+    /// returns null when the source stalls. Formats wider than a byte are not sent this way.
+    /// </summary>
+    private byte[]? ReceiveXdndParts(nint property)
+    {
+        const int PROPERTY_NOTIFY = 28;
+        const int TIMEOUT_MS = 2000;
+
+        var received = new MemoryStream();
+        var deferred = new List<XEvent>();
+        try
+        {
+            NativeX11.XFlush(Display);
+            long deadline = Environment.TickCount64 + TIMEOUT_MS;
+            while (Environment.TickCount64 <= deadline)
+            {
+                if (!NativeX11.XCheckTypedWindowEvent(Display, Handle, PROPERTY_NOTIFY, out var ev))
+                {
+                    Thread.Sleep(1);
+                    continue;
+                }
+
+                if (ev.xproperty.atom != property)
+                {
+                    deferred.Add(ev);
+                    continue;
+                }
+
+                if (ev.xproperty.state != 0 || X11SelectionManager.TakeBytes(Display, Handle, property, out _) is not byte[] part)
+                {
+                    continue;
+                }
+
+                if (part.Length == 0)
+                {
+                    return received.ToArray();
+                }
+
+                received.Write(part);
+                NativeX11.XFlush(Display);
+                deadline = Environment.TickCount64 + TIMEOUT_MS;
+            }
+
+            return null;
+        }
+        finally
+        {
+            foreach (var pending in deferred)
+            {
+                var ev = pending;
+                ProcessEvent(ref ev);
             }
         }
     }
