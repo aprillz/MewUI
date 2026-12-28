@@ -60,6 +60,10 @@ public sealed partial class SplitPanel : Panel
     private double _dragStartFirst;
     private double _dragStartSecond;
 
+    // The pane lengths of the last arrange; a child can be smaller than its pane through alignment, margin or size.
+    private double _firstPaneMain;
+    private double _secondPaneMain;
+
     // Set by the last measure: the main axis had no bound, so arrange must not shrink a star pane below its content.
     private bool _measuredUnconstrained;
 
@@ -402,6 +406,9 @@ public sealed partial class SplitPanel : Panel
             out double firstMain,
             out double secondMain);
 
+        _firstPaneMain = firstMain;
+        _secondPaneMain = secondMain;
+
         if (isHorizontal)
         {
             first.Arrange(new Rect(content.X, content.Y, firstMain, content.Height));
@@ -539,7 +546,7 @@ public sealed partial class SplitPanel : Panel
             return;
         }
 
-        if (First is not { IsVisible: true } first || Second is not { IsVisible: true } second)
+        if (First is not { IsVisible: true } || Second is not { IsVisible: true })
         {
             return;
         }
@@ -547,8 +554,8 @@ public sealed partial class SplitPanel : Panel
         var pos = e.GetPosition(this);
         bool isHorizontal = Orientation == Orientation.Horizontal;
         _dragStartMain = isHorizontal ? pos.X : pos.Y;
-        _dragStartFirst = isHorizontal ? first.RenderSize.Width : first.RenderSize.Height;
-        _dragStartSecond = isHorizontal ? second.RenderSize.Width : second.RenderSize.Height;
+        _dragStartFirst = _firstPaneMain;
+        _dragStartSecond = _secondPaneMain;
 
         var root = FindVisualRoot();
         if (root is Window window)
