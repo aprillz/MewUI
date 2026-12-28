@@ -127,7 +127,7 @@ public sealed class ControlTemplateContext
         Bind(target, Control.CornerRadiusProperty);
     }
 
-    internal void ReleaseBindings()
+    internal void ReleaseBindings(bool rollback)
     {
         if (_bindings == null)
         {
@@ -137,7 +137,15 @@ public sealed class ControlTemplateContext
         for (int index = 0; index < _bindings.Count; index++)
         {
             var (target, property, binding) = _bindings[index];
-            target.ClearTemplateBinding(property, binding);
+            try
+            {
+                target.ClearTemplateBinding(property, binding);
+            }
+            catch (Exception cleanupError) when (rollback)
+            {
+                // A throwing observer must not strand the remaining bindings on a failed build.
+                System.Diagnostics.Debug.WriteLine($"Template binding cleanup failed: {cleanupError}");
+            }
         }
 
         _bindings = null;

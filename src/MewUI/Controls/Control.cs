@@ -348,37 +348,73 @@ public abstract partial class Control : TextElement
             return false;
         }
 
-        var context = new ControlTemplateContext(this);
-        var root = template.Build(this, context)
-            ?? throw new InvalidOperationException("The template build returned no visual root.");
-        if (ReferenceEquals(root, this))
-        {
-            throw new InvalidOperationException("The template visual root cannot be the control itself.");
-        }
-        if (root.Parent != null)
-        {
-            throw new InvalidOperationException("The template visual root already has a visual parent.");
-        }
-
-        // Recorded before the attach, whose style resolution reads it.
-        RecordTemplatedParent(root, this);
-
-        // Attach through the Parent setter so theme/DPI/inherited state fans out into the
-        // template subtree before parts are used.
-        root.Parent = this;
-        var instance = new ControlTemplateInstance { VisualRoot = root, Context = context };
-        _templateInstance = instance;
-
-        // Wire presenters after the root is attached so projected content lands under a
-        // rooted presenter and picks up the correct inherited state.
-        WirePresenters(root, instance);
-
-        // The style resolved before this build, so what it holds for the named elements goes in now.
-        ApplyTargetStyleValuesToNewTemplate();
-
-        ReleaseSlotVisuals();
-        OnApplyTemplate();
+        ApplyTemplateCore(template);
         return true;
+    }
+
+    private void ApplyTemplateCore(ControlTemplate template)
+    {
+        var context = new ControlTemplateContext(this);
+        Element? attachingRoot = null;
+        bool applyStarted = false;
+        try
+        {
+            var root = template.Build(this, context)
+                ?? throw new InvalidOperationException("The template build returned no visual root.");
+            if (ReferenceEquals(root, this))
+            {
+                throw new InvalidOperationException("The template visual root cannot be the control itself.");
+            }
+            if (root.Parent != null)
+            {
+                throw new InvalidOperationException("The template visual root already has a visual parent.");
+            }
+
+            // The parent setter can throw after linking the root. Only a validated root is ours to detach.
+            RecordTemplatedParent(root, this);
+            attachingRoot = root;
+            root.Parent = this;
+            var instance = new ControlTemplateInstance { VisualRoot = root, Context = context };
+            _templateInstance = instance;
+            attachingRoot = null;
+
+            // Projected content inherits from the attached presenter.
+            WirePresenters(root, instance);
+            ApplyTargetStyleValuesToNewTemplate();
+            ReleaseSlotVisuals();
+            applyStarted = true;
+            OnApplyTemplate();
+        }
+        catch
+        {
+            RollbackTemplate(context, attachingRoot, applyStarted);
+            throw;
+        }
+    }
+
+    private void RollbackTemplate(ControlTemplateContext context, Element? attachingRoot, bool applyStarted)
+    {
+        try
+        {
+            // A callback may already have replaced this template.
+            if (ReferenceEquals(_templateInstance?.Context, context))
+            {
+                DetachTemplateInstance(notifyControl: applyStarted, rollback: true);
+            }
+            else
+            {
+                context.ReleaseBindings(rollback: true);
+                if (attachingRoot?.Parent == this)
+                {
+                    attachingRoot.Parent = null;
+                }
+            }
+        }
+        catch (Exception cleanupError)
+        {
+            // Keep the original build or application exception visible to the caller.
+            System.Diagnostics.Debug.WriteLine($"Template rollback failed: {cleanupError}");
+        }
     }
 
     private void WirePresenters(Element root, ControlTemplateInstance instance)
@@ -493,7 +529,7 @@ public abstract partial class Control : TextElement
         DetachTemplateInstance();
     }
 
-    private void DetachTemplateInstance()
+    private void DetachTemplateInstance(bool notifyControl = true, bool rollback = false)
     {
         var instance = _templateInstance;
         if (instance != null)
@@ -506,7 +542,7 @@ public abstract partial class Control : TextElement
                 instance.Presenters[i].DetachFromTemplatedParent();
             }
 
-            instance.Context.ReleaseBindings();
+            instance.Context.ReleaseBindings(rollback);
 
             if (instance.VisualRoot.Parent == this)
             {
@@ -514,7 +550,10 @@ public abstract partial class Control : TextElement
             }
 
             RestoreSlotVisuals();
-            OnTemplateDetached();
+            if (notifyControl)
+            {
+                OnTemplateDetached();
+            }
         }
     }
 
