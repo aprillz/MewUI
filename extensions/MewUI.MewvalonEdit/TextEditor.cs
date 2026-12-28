@@ -35,7 +35,7 @@ public class TextEditor : Control, ITextEditorComponent
     private Grid? _marginHost;
     private Grid? _overlayHost;
     // Overlays in the order they were shown, which is their drawing order.
-    private readonly List<FrameworkElement> _overlays = new();
+    private List<FrameworkElement>? _overlays;
     private Adorner? _pendingAdorner;
     private HighlightingColorizer? _colorizer;
     private readonly LineTransformerAdapter _lineTransformers;
@@ -218,16 +218,22 @@ public class TextEditor : Control, ITextEditorComponent
     protected override void OnApplyTemplate()
     {
         base.OnApplyTemplate();
-        foreach (var element in _overlays)
+        if (_overlays != null)
         {
-            _overlayHost?.Remove(element);
+            foreach (var element in _overlays)
+            {
+                _overlayHost?.Remove(element);
+            }
         }
         _marginHost = GetTemplateChild<Grid>(PART_MARGIN_HOST);
         _overlayHost = GetTemplateChild<Grid>(PART_OVERLAY_HOST);
         OnLeftMarginsChanged();
-        foreach (var element in _overlays)
+        if (_overlays != null)
         {
-            AttachOverlay(element);
+            foreach (var element in _overlays)
+            {
+                AttachOverlay(element);
+            }
         }
     }
 
@@ -242,6 +248,7 @@ public class TextEditor : Control, ITextEditorComponent
     public void ShowOverlay(FrameworkElement element)
     {
         ArgumentNullException.ThrowIfNull(element);
+        _overlays ??= new List<FrameworkElement>();
         if (!_overlays.Contains(element))
         {
             _overlays.Add(element);
@@ -253,7 +260,7 @@ public class TextEditor : Control, ITextEditorComponent
     public void HideOverlay(FrameworkElement element)
     {
         ArgumentNullException.ThrowIfNull(element);
-        _overlays.Remove(element);
+        _overlays?.Remove(element);
         _overlayHost?.Remove(element);
     }
 
