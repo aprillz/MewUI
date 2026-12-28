@@ -15,6 +15,12 @@ public sealed class PlatformServices
     /// <summary>Reads and writes the system clipboard. Null where the platform offers none.</summary>
     public IClipboardService? Clipboard => _host.Clipboard;
 
+    /// <summary>
+    /// The text last selected in any application, which a middle click pastes without a copy command. Null where the
+    /// platform offers none.
+    /// </summary>
+    public IClipboardService? PrimarySelection => _host.PrimarySelection;
+
     /// <summary>Shows the platform's message boxes. Null where the platform offers none.</summary>
     public IMessageBoxService? MessageBox => _host.MessageBox;
 

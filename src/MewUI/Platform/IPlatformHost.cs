@@ -25,6 +25,16 @@ internal interface IPlatformHost : IDisposable
     IClipboardService Clipboard { get; }
 
     /// <summary>
+    /// Gets the selection shared between applications without a copy command, or null where the platform has none.
+    /// </summary>
+    IClipboardService? PrimarySelection => null;
+
+    /// <summary>
+    /// Whether the user's settings let a middle click paste <see cref="PrimarySelection"/>.
+    /// </summary>
+    bool IsPrimaryPasteEnabled => true;
+
+    /// <summary>
     /// Creates a window backend for the specified <see cref="Window"/>.
     /// </summary>
     /// <param name="window">The managed window.</param>

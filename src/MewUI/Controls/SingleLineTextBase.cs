@@ -487,7 +487,7 @@ public abstract class SingleLineTextBase : TextBase, ITextContentAreaOwner
             }
         };
 
-    private void SetCaretFromPoint(Point point, bool extend)
+    private protected override void SetCaretFromPoint(Point point, bool extend)
     {
         EnsureView();
         if (_view is null)

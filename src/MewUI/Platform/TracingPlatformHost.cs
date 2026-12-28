@@ -18,6 +18,8 @@ internal sealed class TracingPlatformHost : IPlatformHost
     public IMessageBoxService MessageBox => _inner.MessageBox;
     public IFileDialogService FileDialog => _inner.FileDialog;
     public IClipboardService Clipboard => _inner.Clipboard;
+    public IClipboardService? PrimarySelection => _inner.PrimarySelection;
+    public bool IsPrimaryPasteEnabled => _inner.IsPrimaryPasteEnabled;
 
     public IWindowBackend CreateWindowBackend(Window window)
     {
