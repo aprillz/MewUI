@@ -508,9 +508,13 @@ internal sealed class PropertyValueStore
     }
 
     /// <summary>Gets what the current source gave for a property, before coercion; null when no source gave a value.</summary>
-    internal object? GetRawValue(MewProperty property)
+    internal object? GetRawValue(MewProperty property) => GetRawValue(property, out _, out _);
+
+    internal object? GetRawValue(MewProperty property, out ValueSource source, out bool isAnimated)
     {
         var entry = GetEntry(property.Id);
+        source = entry.Source;
+        isAnimated = entry.Value is AnimatedEntry;
         return entry.Value is AnimatedEntry animated ? animated.BaseRawValue : entry.RawValue;
     }
 

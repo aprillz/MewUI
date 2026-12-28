@@ -92,7 +92,10 @@ public abstract partial class RangeBase : Control
     private void OnValuePropertyChanged()
     {
         OnValueChanged(Value);
-        ValueChanged?.Invoke(Value);
+        if (!HotReload.HotReloadState.IsRestoring(this))
+        {
+            ValueChanged?.Invoke(Value);
+        }
     }
 
     private void OnMinimumChanged() => CoerceValue(ValueProperty);

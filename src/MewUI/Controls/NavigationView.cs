@@ -265,6 +265,10 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
     /// <summary>Gets the navigation pane list. Prefer the typed <see cref="ControlExtensions.Items{T}(NavigationView, IReadOnlyList{T}, Func{T, string}, Func{T, PathGeometry}, Func{T, Element}, Func{T, NavigationItemKind}, Func{T, object})"/> extension.</summary>
     public NavigationList Pane => _pane;
 
+    internal Element? CurrentPageContent => _contentHost.Content;
+
+    internal Element? GetCachedPage(object item) => _contentCache.GetValueOrDefault(item);
+
     /// <summary>Gets the bottom-pinned footer list. Prefer the typed <see cref="ControlExtensions.FooterItems{T}(NavigationView, IReadOnlyList{T}, Func{T, string}, Func{T, PathGeometry}, Func{T, Element}, Func{T, NavigationItemKind}, Func{T, object})"/> extension.</summary>
     public NavigationList FooterPane => _footerPane;
 
@@ -368,6 +372,7 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         set
         {
             _contentSelector = value;
+            HotReload.HotReloadState.ForgetPages(this);
             _contentCache.Clear();
             UpdateContent();
         }
@@ -387,6 +392,7 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
         set
         {
             _footerContentSelector = value;
+            HotReload.HotReloadState.ForgetPages(this);
             _contentCache.Clear();
             UpdateContent();
         }
@@ -785,20 +791,33 @@ public sealed partial class NavigationView : Control, IVisualTreeHost
 
     private void ReportSelection()
     {
-        if (_effectiveMode == PaneDisplayMode.Overlay && IsPaneOpen)
+        if (_effectiveMode == PaneDisplayMode.Overlay && IsPaneOpen && !HotReload.HotReloadState.IsRestoring(this))
         {
             CommitTargetValue(IsPaneOpenProperty, false);   // dismiss the overlay after a pick
         }
         UpdateContent();
+        if (CurrentPageContent is { } content)
+        {
+            HotReload.HotReloadState.RestorePage(this, content);
+        }
 
         // The selection is settled: one the application makes while it is told of it starts anew.
         var outer = (_syncingItem, _selectionCommits, _suppressSelectionSync);
         (_syncingItem, _selectionCommits, _suppressSelectionSync) = (false, false, false);
         try
         {
-            SelectionChanged?.Invoke(ListItem);
+            if (!HotReload.HotReloadState.IsRestoring(this))
+            {
+                SelectionChanged?.Invoke(ListItem);
+            }
         }
         finally { (_syncingItem, _selectionCommits, _suppressSelectionSync) = outer; }
+
+        // A page first opened after the window build needs a baseline of its own.
+        if (CurrentPageContent is Element page)
+        {
+            HotReload.HotReloadState.RecordPage(page);
+        }
     }
 
     private void UpdateContent()

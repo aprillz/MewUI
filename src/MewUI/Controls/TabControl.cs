@@ -220,7 +220,10 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
         (_syncingSelection, _tellingSelection, _isTakingAnswer) = (false, false, false);
         try
         {
-            SelectionChanged?.Invoke(SelectedTab);
+            if (!HotReload.HotReloadState.IsRestoring(this))
+            {
+                SelectionChanged?.Invoke(SelectedTab);
+            }
         }
         finally { (_syncingSelection, _tellingSelection, _isTakingAnswer) = outer; }
     }
@@ -260,9 +263,9 @@ public partial class TabControl : Control, ISelector, IIndexedSelector, ILogical
 
     private void SyncSelectedItemFromIndex(bool commit)
     {
-        if (!commit && ReferenceEquals(SelectedItem, SelectedTab) && FindAwaited() is TabItem)
+        if (!commit && ReferenceEquals(SelectedItem, SelectedTab))
         {
-            // Setting it again would replace the tab the property waits for.
+            // Echoing the displayed tab could replace a pending request or pin a style as local.
             return;
         }
 

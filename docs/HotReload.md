@@ -38,12 +38,12 @@ What you edit determines **how much is rebuilt** and **which state survives**.
 
 | What you edit | When it shows | Rebuild scope | State preserved |
 | --- | --- | --- | --- |
-| Window `.Build(...)`/`OnBuild()` / UserControl `OnBuild()` body | on save | that one window/control | everything **outside** that node (siblings, other windows) |
-| Code a build runs: helper methods in any type of your app, constructors of controls it creates, overrides it calls | on save | every window/control whose build runs that code | everything outside those nodes |
+| Window `.Build(...)`/`OnBuild()` / UserControl `OnBuild()` body | on save | that one window/control | unaffected nodes and matching control state (section 5) |
+| Code a build runs: helper methods in any type of your app, constructors of controls it creates, overrides it calls | on save | every window/control whose build runs that code | unaffected nodes and matching control state (section 5) |
 | Event handler body (`.OnClick(...)`, `+=`, etc.) and the code only handlers run (view-model methods they call, for example) | on next event | **none** | **all** state |
 | Rendering, layout, or input override of a custom control (`MeasureOverride`, `OnRender`, ...) | on save | none: the live instances of that control are re-measured and re-rendered | **all** state |
-| Item template build function (`ItemTemplate`, etc.) | on save | the window/control whose build sets that template | everything outside that node |
-| Any other app code (a method nothing in the UI calls, a class only startup code uses, ...) | on save | **every** registered build | everything outside the rebuilt nodes |
+| Item template build function (`ItemTemplate`, etc.) | on save | the window/control whose build sets that template | unaffected nodes and matching control state (section 5) |
+| Any other app code (a method nothing in the UI calls, a class only startup code uses, ...) | on save | **every** registered build | unaffected nodes and matching control state (section 5) |
 | Default style definition | on next rebuild | (rides along a rebuild) | — |
 | Signature / structural change (rude edit) | after app restart | everything | none |
 
@@ -63,7 +63,7 @@ An override the framework calls on a live control, such as `MeasureOverride` or 
 
 **4) What cannot be traced re-runs every build.**
 
-A changed method that no registered build and no handler runs (code reached through reflection or a delegate stored for later, a method nothing calls, a class only startup code uses) could still affect what is on screen, and MewUI cannot tell where. In that case it re-runs every registered build, as Blazor and Flutter do for every change, and the console line says which change caused it. Types the change adds never cause this: nothing ran them before, and the edited code that calls them is detected on its own.
+A changed method that no registered build and no handler runs (code reached through reflection or a delegate stored for later, a method nothing calls, a class only startup code uses) could still affect what is on screen, and MewUI cannot tell where. In that case MewUI re-runs every registered build and logs the reason. Types the change adds never cause this: nothing ran them before, and the edited code that calls them is detected on its own.
 
 **5) Only the shallowest affected node is rebuilt.**
 
@@ -165,10 +165,67 @@ Run with `dotnet watch run`, then edit the `TextBlock` text to see the change ap
 
 ---
 
-## 5. Notes
+## 5. State during a rebuild
 
-- **State inside a rebuilt node is reset.** Keep state you need to preserve in a view-model/service
-  outside the build function. (Handler edits do not rebuild, so their state is preserved.)
+Hot Reload and the editor preview capture state before replacing controls. For example, editing
+a button caption keeps the draft and selection in an adjacent unbound `TextBox`. If you change
+the editor's initial text in code, the new text wins. A binding or an application-supplied
+document owns its value.
+
+MewUI compares both builds' defaults with the live value and checks which MewProperty slot
+supplied each value. If a slider's style changes from 10 to 30, an untouched slider displays
+30. A slider edited to 70 keeps its local value of 70. Calling `ClearLocalValue` reveals the
+new style value of 30.
+
+Adding, changing or removing a local initializer in the build takes precedence over a saved
+edit. Numeric controls compare candidates before coercion and apply the new range when
+restoring them. Style changes, trigger values and animation frames do not count as edits.
+A local value written by application code at runtime counts as an edit just like user input.
+
+- `TextBox` and `MultiLineTextBox` can recover editable text, caret and selection. They read
+  drafts from the document even without change listeners. Bound editors recover selection
+  when the text still matches and the caret is unbound.
+- `ListBox`, `GridView`, `ComboBox`, `TabControl` and `NavigationView` can recover selection. Lists use a
+  unique item key or item equality. Tabs use the content's automation ID or the header text.
+  Materialized tabs retain edits even when inactive. A binding or active animation on either
+  the selected index or the selected item prevents selection transfer. Pending requests to
+  select tabs that have yet to be added are preserved.
+- `NavigationView` keeps edits for previously opened pages and restores them on the next visit.
+  Reloading does not invoke factories for hidden pages. If each build creates new menu objects,
+  provide a unique, stable key such as `keySelector: item => item.Id`. Use simple keys such as
+  strings, integers or `Guid` values for inactive pages and their list selections. Arbitrary object
+  keys could keep old views or models alive and are excluded from deferred state. Removed or
+  duplicate keys lose their drafts.
+- Unbound check boxes, toggle buttons, toggle switches, expanders, sliders and numeric inputs
+  can recover their checked, expanded or numeric values.
+- Focus follows a matching visible, enabled control. Scroll viewers, scrollable item controls
+  and multiline editors restore offsets after layout, within the available range.
+
+The match follows the logical parent path. Give same-type siblings distinct, stable automation IDs
+if they can move. Without IDs, controls of the same type match by order when their count stays
+the same. Adding or removing an anonymous sibling of that type prevents an ambiguous transfer.
+Swapping two anonymous inputs can swap their drafts.
+
+When you add or remove anonymous panels or borders in a window or component build, MewUI
+also looks for an input with the same unique ID and type. This fallback stays within the
+current layout and never crosses a named container, another component, a tab or a page.
+
+```csharp
+var editor = new TextBox();
+Aprillz.MewUI.Automation.AutomationProperties.SetAutomationId(editor, "order-notes");
+```
+
+Hot Reload and the preview record each control's initial value once at build time. Typing and
+frame updates do not snapshot the tree. MewUI reads the live values just before rebuilding and
+clears references to the old controls from its temporary buffers on both success and failure.
+Revisiting a cached page keeps its original defaults.
+
+Keep application state outside the build function. Replacing controls does not transfer local
+variables, closures, passwords, undo history, IME composition, private template parts or recycled
+rows. The preview can rebuild its active target even for edits that leave a running window intact.
+
+## 6. Notes
+
 - Hot Reload works only in debug (JIT); it does nothing in release/NativeAOT builds.
 - Changes that arrive before the app starts running need no rebuild: the windows build with the edited code.
 - Each applied change prints a `[MewUI HotReload]` line to the console error stream with the number of changed methods, rebuilt nodes, repainted elements, and handler-only changes, and the reason when every build was re-run. A rebuild that throws is reported there too; the other nodes are still rebuilt, and the failed node keeps its previous content and is retried with the next change.

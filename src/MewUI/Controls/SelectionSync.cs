@@ -367,6 +367,16 @@ internal sealed class SelectionSync
     private void SyncPair(ISelectableItemsView view, Exchange exchange)
     {
         int index = view.SelectedIndex;
+        // Attaching an unselected source must not manufacture Local -1/null slots
+        // before the first style pass. Explicit clears and bindings still synchronize.
+        if (exchange.GivenBy == null && index == -1 && _syncedIndex == -1 && _syncedItem == null &&
+            view.SelectedItem == null && !_isBound() &&
+            !_owner.PropertyStore.HasOwnValue(_indexProperty.Id) && !_owner.PropertyStore.HasOwnValue(_itemProperty.Id) &&
+            _owner.GetValue(_indexProperty) == -1 && _owner.GetValue(_itemProperty) == null)
+        {
+            return;
+        }
+
         if (TellsIndex(exchange, index))
         {
             exchange.HasIndex = true;
@@ -378,8 +388,10 @@ internal sealed class SelectionSync
                 return;
             }
         }
-        else
+        else if (!IsTakingCurrentValue || exchange.GivenBy != _indexProperty || _owner.GetValue(_indexProperty) != index)
         {
+            // Echoing a setter, trigger or animation frame into its own slot would
+            // promote it to a local value. Still reflect a correction by the model.
             _owner.SetCurrentValue(_indexProperty, index);
         }
 
@@ -402,7 +414,7 @@ internal sealed class SelectionSync
                 return;
             }
         }
-        else
+        else if (!IsTakingCurrentValue || exchange.GivenBy != _itemProperty || !Equals(_owner.GetValue(_itemProperty), item))
         {
             _owner.SetCurrentValue(_itemProperty, item);
         }

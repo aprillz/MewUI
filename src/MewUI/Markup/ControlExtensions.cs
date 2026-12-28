@@ -3129,6 +3129,7 @@ public static class ControlExtensions
         window.SetBuildCallback(x => build((TWindow)x), build);
 
         build(window);
+        HotReload.HotReloadState.RecordBuild(window);
 
         return window;
     }

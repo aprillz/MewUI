@@ -3748,6 +3748,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
 
         HotReload.HotReloadRegistry.RegisterWindow(this);
         OnBuild();
+        HotReload.HotReloadState.RecordBuild(this);
     }
 
     /// <summary>Re-runs the virtual build hook for hot reload / preview rebuilds.</summary>

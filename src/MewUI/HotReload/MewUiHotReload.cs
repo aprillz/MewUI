@@ -236,26 +236,29 @@ internal static class MewUiHotReload
         return rebuilt;
     }
 
-    private static void Rebuild(Element target)
+    internal static void Rebuild(Element target)
     {
         if (target is Window window)
         {
-            // Build ownership: the composition-site callback owns the build when set; otherwise
-            // the window's virtual OnBuild hook does.
+            // Runtime and preview use the same build owner and state transfer.
             if (window.BuildCallback is Action<Window> build)
             {
-                build(window);
+                HotReloadState.Rebuild(window, () => build(window));
             }
             else if (window.HasBuildHookRegistered)
             {
-                window.InvokeOnBuildHook();
+                HotReloadState.Rebuild(window, window.InvokeOnBuildHook);
             }
-            return;
         }
-
-        if (target is UserControl control && control.GetBuiltContent() is Element content)
+        else if (target is UserControl control)
         {
-            control.Content = content;
+            HotReloadState.Rebuild(control, () =>
+            {
+                if (control.GetBuiltContent() is Element content)
+                {
+                    control.Content = content;
+                }
+            });
         }
     }
 
@@ -313,7 +316,7 @@ internal static class MewUiHotReload
         return depth;
     }
 
-    private static void Log(string message)
+    internal static void Log(string message)
     {
         try
         {

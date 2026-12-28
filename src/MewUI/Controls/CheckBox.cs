@@ -70,7 +70,10 @@ public partial class CheckBox : CommandSourceControl
 
     protected virtual void OnIsCheckedChanged(bool? oldValue, bool? newValue)
     {
-        CheckedChanged?.Invoke(newValue);
+        if (!HotReload.HotReloadState.IsRestoring(this))
+        {
+            CheckedChanged?.Invoke(newValue);
+        }
     }
 
     /// <summary>

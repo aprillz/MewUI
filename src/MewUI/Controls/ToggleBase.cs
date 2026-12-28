@@ -55,7 +55,10 @@ public abstract partial class ToggleBase : CommandSourceControl
     private void OnIsCheckedPropertyChanged(bool oldValue, bool newValue)
     {
         OnIsCheckedChanged(newValue);
-        CheckedChanged?.Invoke(newValue);
+        if (!HotReload.HotReloadState.IsRestoring(this))
+        {
+            CheckedChanged?.Invoke(newValue);
+        }
     }
 
     /// <summary>

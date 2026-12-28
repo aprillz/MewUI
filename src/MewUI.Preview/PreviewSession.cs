@@ -758,15 +758,9 @@ internal sealed class PreviewSession : IDisposable
 
         try
         {
-            // Build ownership mirrors the framework rule: composition-site callback first,
-            // then the window's virtual OnBuild hook.
-            if (window.BuildCallback is Action<Window> build)
+            if (window.BuildCallback != null || window.HasBuildHookRegistered)
             {
-                build(window);
-            }
-            else if (window.HasBuildHookRegistered)
-            {
-                window.InvokeOnBuildHook();
+                MewUiHotReload.Rebuild(window);
             }
             else if (!string.Equals(_activeTargetId, PreviewTargetScanner.MAIN_WINDOW_ID, StringComparison.Ordinal)
                 && ReferenceEquals(window, _wrapperWindow) && window.Content != null)
@@ -777,9 +771,12 @@ internal sealed class PreviewSession : IDisposable
                 var descriptor = _targets.Find(target => string.Equals(target.Id, _activeTargetId, StringComparison.Ordinal));
                 if (descriptor is { Type: not null, Available: true } && !typeof(Window).IsAssignableFrom(descriptor.Type))
                 {
-                    var instance = PreviewTargetScanner.CreateInstance(descriptor);
-                    window.Content = (Element)instance;
-                    ApplyWrapperWindowSize(window, instance as FrameworkElement);
+                    HotReloadState.Rebuild(window, () =>
+                    {
+                        var instance = PreviewTargetScanner.CreateInstance(descriptor);
+                        window.Content = (Element)instance;
+                        ApplyWrapperWindowSize(window, instance as FrameworkElement);
+                    });
                 }
             }
 
