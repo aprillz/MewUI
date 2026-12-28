@@ -256,7 +256,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
     }
 
     private readonly List<AdornerEntry> _adorners = new();
-    private readonly RadioGroupManager _radioGroups = new();
+    private RadioGroupManager? _radioGroups;
     private readonly List<Window> _ownedChildren = new();
     private readonly List<Window> _modalChildren = new();
     private readonly List<UIElement> _mouseOverOldPath = new(capacity: 16);
@@ -660,10 +660,10 @@ public partial class Window : ContentControl, ILayoutRoundingHost
     }
 
     internal void RadioGroupChecked(RadioButton source, string? groupName, Element? parentScope)
-        => _radioGroups.Checked(source, groupName, parentScope);
+        => (_radioGroups ??= new RadioGroupManager()).Checked(source, groupName, parentScope);
 
     internal void RadioGroupUnchecked(RadioButton source, string? groupName, Element? parentScope)
-        => _radioGroups.Unchecked(source, groupName, parentScope);
+        => _radioGroups?.Unchecked(source, groupName, parentScope);
 
     /// <summary>
     /// Gets the platform window handle.
