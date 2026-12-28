@@ -399,7 +399,7 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
             static (textBase, context) => textBase.PasteAsync(context.CancellationToken),
             static (textBase, _) => !textBase.IsReadOnly && textBase.ClipboardHasText());
         Commands.Register(StandardCommands.SelectAll, this,
-            static textBase => textBase.SelectAll(),
+            static textBase => textBase.SelectAllByUser(),
             static textBase => textBase._document.TextLength > 0);
         Commands.Register(StandardCommands.Undo, this,
             static textBase => textBase.Undo(),
@@ -409,7 +409,11 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
             static textBase => !textBase.IsReadOnly && textBase.CanRedo);
     }
 
-    public void Select(int start, int length) => _editor.SetSelection(start, length);
+    public void Select(int start, int length)
+    {
+        _editor.SetSelection(start, length);
+        ExcludeSelectionFromGesture();
+    }
 
     /// <summary>
     /// Moves the caret, keeping the selection anchor where it is when extending. Extending is what
@@ -422,7 +426,11 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
         EnsureCaretVisible();
     }
 
-    public void SelectAll() => _editor.SelectAll();
+    public void SelectAll()
+    {
+        _editor.SelectAll();
+        ExcludeSelectionFromGesture();
+    }
 
     /// <summary>Scrolls the view so the caret is visible.</summary>
     public void ScrollToCaret() => EnsureCaretVisible();
@@ -891,10 +899,94 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
 
     private ContextMenu? _defaultContextMenu;
 
+    // The selection the current mouse or key gesture started from, null outside one.
+    private TextRange? _gestureStartSelection;
+
+    // Selecting from code is not the user's selection, so the running gesture must not publish it.
+    private void ExcludeSelectionFromGesture()
+    {
+        if (_gestureStartSelection is not null)
+        {
+            _gestureStartSelection = _editor.Selection;
+        }
+    }
+
+    private void SelectAllByUser()
+    {
+        _gestureStartSelection = _editor.Selection;
+        _editor.SelectAll();
+        PublishGestureSelection();
+    }
+
+    private void PublishGestureSelection()
+    {
+        var start = _gestureStartSelection;
+        _gestureStartSelection = null;
+        if (start is not null
+            && start != _editor.Selection
+            && _editor.Selection.Length > 0
+            && SupportsClipboardCopy
+            && PrimarySelection.IsSupported)
+        {
+            PrimarySelection.Publish(GetClipboardCopyText());
+        }
+    }
+
+    /// <summary>Moves the caret to a point in the control's own coordinates.</summary>
+    private protected virtual void SetCaretFromPoint(Point point, bool extend)
+    {
+    }
+
+    private async void PastePrimarySelection(IClipboardService source, Point position)
+    {
+        Focus();
+        SetCaretFromPoint(position, extend: false);
+        await PasteFromAsync(source, CancellationToken.None);
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        // Held keys repeat, so the gesture lasts until a key comes up.
+        _gestureStartSelection ??= _editor.Selection;
+        base.OnKeyDown(e);
+    }
+
+    protected override void OnKeyUp(KeyEventArgs e)
+    {
+        base.OnKeyUp(e);
+        PublishGestureSelection();
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (e.Button == MouseButton.Left)
+        {
+            PublishGestureSelection();
+        }
+    }
+
     protected override void OnMouseDown(MouseEventArgs e)
     {
+        if (e.Button == MouseButton.Left)
+        {
+            _gestureStartSelection = _editor.Selection;
+        }
+
         base.OnMouseDown(e);
-        if (e.Handled || !IsEffectivelyEnabled || e.Button != MouseButton.Right)
+        if (e.Handled || !IsEffectivelyEnabled)
+        {
+            return;
+        }
+
+        if (e.Button == MouseButton.Middle && !IsReadOnly && PrimarySelection.PasteSource is IClipboardService source)
+        {
+            e.Handled = true;
+            PastePrimarySelection(source, TransformFromRoot(e.Position));
+            return;
+        }
+
+        if (e.Button != MouseButton.Right)
         {
             return;
         }

@@ -30,6 +30,8 @@ internal sealed class PreviewPlatformHost : IPlatformHost
     public IFileDialogService FileDialog => _inner.FileDialog;
 
     public IClipboardService Clipboard => _inner.Clipboard;
+    public IClipboardService? PrimarySelection => _inner.PrimarySelection;
+    public bool IsPrimaryPasteEnabled => _inner.IsPrimaryPasteEnabled;
 
     public string DefaultFontFamily => _inner.DefaultFontFamily;
 

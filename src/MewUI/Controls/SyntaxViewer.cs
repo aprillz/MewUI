@@ -61,6 +61,7 @@ public sealed partial class SyntaxViewer : Control, ITextContentAreaOwner, IVisu
     private int _caret;
     private long _documentVersion;
     private bool _dragSelecting;
+    private TextRange _dragStartSelection;
     private readonly ScrollBar _verticalScrollBar;
     private readonly ScrollBar _horizontalScrollBar;
     private bool _syncingScrollBars;
@@ -89,7 +90,11 @@ public sealed partial class SyntaxViewer : Control, ITextContentAreaOwner, IVisu
             static viewer => viewer.Copy(),
             static viewer => viewer.SelectionLength > 0);
         Commands.Register(StandardCommands.SelectAll, this,
-            static viewer => viewer.SelectAll(),
+            static viewer =>
+            {
+                viewer.SelectAll();
+                PrimarySelection.Publish(viewer.SelectedText);
+            },
             static viewer => viewer._document.TextLength > 0);
     }
 
@@ -849,6 +854,7 @@ public sealed partial class SyntaxViewer : Control, ITextContentAreaOwner, IVisu
             return;
         }
         if (e.Button != MouseButton.Left) return;
+        _dragStartSelection = new TextRange(SelectionStart, SelectionLength);
         SetCaretFromPoint(TransformFromRoot(e.Position), e.ShiftKey);
         _dragSelecting = true;
         if (FindVisualRoot() is Window window) window.CaptureMouse(this);
@@ -867,6 +873,11 @@ public sealed partial class SyntaxViewer : Control, ITextContentAreaOwner, IVisu
     {
         base.OnMouseUp(e);
         if (e.Button != MouseButton.Left) return;
+        if (_dragSelecting && PrimarySelection.IsSupported
+            && _dragStartSelection != new TextRange(SelectionStart, SelectionLength))
+        {
+            PrimarySelection.Publish(SelectedText);
+        }
         _dragSelecting = false;
         if (FindVisualRoot() is Window window) window.ReleaseMouseCapture();
     }
