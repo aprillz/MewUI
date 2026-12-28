@@ -91,12 +91,18 @@ public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
 
         int oldIndex = SelectedIndex;
 
-        _itemsSource.Changed -= OnItemsChanged;
-        _itemsSource.SelectionChanged -= OnItemsSelectionChanged;
+        if (!_itemsSource.IsSharedEmpty())
+        {
+            _itemsSource.Changed -= OnItemsChanged;
+            _itemsSource.SelectionChanged -= OnItemsSelectionChanged;
+        }
 
         _itemsSource = value;
-        _itemsSource.SelectionChanged += OnItemsSelectionChanged;
-        _itemsSource.Changed += OnItemsChanged;
+        if (!value.IsSharedEmpty())
+        {
+            value.SelectionChanged += OnItemsSelectionChanged;
+            value.Changed += OnItemsChanged;
+        }
 
         bool pending = _selection.HasPending && value.SelectedIndex < 0;
         if (!pending)
@@ -278,9 +284,6 @@ public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
             value => CommitTargetValue(SelectedIndexProperty, value),
             value => CommitTargetValue(SelectedItemProperty, value),
             item => SelectionChanged?.Invoke(item));
-
-        _itemsSource.SelectionChanged += OnItemsSelectionChanged;
-        _itemsSource.Changed += OnItemsChanged;
     }
 
     private void OnItemsChanged(ItemsChange change)
@@ -590,8 +593,11 @@ public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
             _popupList.Dispose();
             _popupList = null;
         }
-        _itemsSource.Changed -= OnItemsChanged;
-        _itemsSource.SelectionChanged -= OnItemsSelectionChanged;
+        if (!_itemsSource.IsSharedEmpty())
+        {
+            _itemsSource.Changed -= OnItemsChanged;
+            _itemsSource.SelectionChanged -= OnItemsSelectionChanged;
+        }
 
         base.OnDispose();
     }

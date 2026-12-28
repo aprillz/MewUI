@@ -108,9 +108,9 @@ public partial class ItemsControl : ScrollableItemsBase, IOwnerStyleSource
         }
 
         var previous = _itemsSource;
-        previous.Changed -= HandleItemsChanged;
+        if (!previous.IsSharedEmpty()) previous.Changed -= HandleItemsChanged;
         _itemsSource = value;
-        value.Changed += HandleItemsChanged;
+        if (!value.IsSharedEmpty()) value.Changed += HandleItemsChanged;
 
         _presenter.ItemsSource = value;
 
@@ -244,8 +244,6 @@ public partial class ItemsControl : ScrollableItemsBase, IOwnerStyleSource
 
     public ItemsControl()
     {
-        _itemsSource.Changed += HandleItemsChanged;
-
         ScrollHost.SetBinding(PaddingProperty, this, PaddingProperty);
 
         // The scroller clips its content square: the control rounds the items to its own frame.
@@ -711,7 +709,7 @@ public partial class ItemsControl : ScrollableItemsBase, IOwnerStyleSource
 
     protected override void OnDispose()
     {
-        _itemsSource.Changed -= HandleItemsChanged;
+        if (!_itemsSource.IsSharedEmpty()) _itemsSource.Changed -= HandleItemsChanged;
         _presenter.OffsetCorrectionRequested -= OnPresenterOffsetCorrectionRequested;
         if (_presenter is IDisposable dp)
         {

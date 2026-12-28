@@ -35,13 +35,10 @@ internal sealed class StackItemsPresenter : Control, IItemsPresenter
                 return;
             }
 
-            if (_itemsSource != null)
-            {
-                _itemsSource.Changed -= OnItemsChanged;
-            }
+            if (!_itemsSource.IsSharedEmpty()) _itemsSource.Changed -= OnItemsChanged;
 
             _itemsSource = value;
-            _itemsSource.Changed += OnItemsChanged;
+            if (!_itemsSource.IsSharedEmpty()) _itemsSource.Changed += OnItemsChanged;
 
             SyncContainers();
             InvalidateMeasure();
@@ -558,7 +555,7 @@ internal sealed class StackItemsPresenter : Control, IItemsPresenter
 
     protected override void OnDispose()
     {
-        _itemsSource.Changed -= OnItemsChanged;
+        if (!_itemsSource.IsSharedEmpty()) _itemsSource.Changed -= OnItemsChanged;
         RecycleAll();
         _pool.Clear();
         base.OnDispose();

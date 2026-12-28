@@ -38,14 +38,11 @@ internal sealed class FixedHeightItemsPresenter : Control, IItemsPresenter
                 return;
             }
 
-            if (_itemsSource != null)
-            {
-                _itemsSource.Changed -= OnItemsChanged;
-            }
+            if (!_itemsSource.IsSharedEmpty()) _itemsSource.Changed -= OnItemsChanged;
 
             RecycleAll();
             _itemsSource = value;
-            _itemsSource.Changed += OnItemsChanged;
+            if (!_itemsSource.IsSharedEmpty()) _itemsSource.Changed += OnItemsChanged;
 
             ResetRowsWidth();
             InvalidateMeasure();
@@ -620,7 +617,7 @@ internal sealed class FixedHeightItemsPresenter : Control, IItemsPresenter
 
     protected override void OnDispose()
     {
-        _itemsSource.Changed -= OnItemsChanged;
+        if (!_itemsSource.IsSharedEmpty()) _itemsSource.Changed -= OnItemsChanged;
         _itemsHost.Dispose();
         base.OnDispose();
     }

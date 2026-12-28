@@ -118,6 +118,11 @@ public static class ItemsView
     /// </summary>
     public static IItemsView Empty { get; } = EmptySelectable;
 
+    // These two immutable placeholders outlive every window. Subscribing controls here
+    // would root entire replaced trees. A real source with Count == 0 must still be observed.
+    internal static bool IsSharedEmpty(this IItemsView view)
+        => ReferenceEquals(view, Empty) || ReferenceEquals(view, TreeItemsView.Empty);
+
     /// <summary>
     /// Creates an items view for a list of strings.
     /// </summary>
