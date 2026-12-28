@@ -31,6 +31,16 @@ public sealed class ColorPicker : DropDownBase
 
     static ColorPicker() { }
 
+    internal static readonly string PopupStyleName =
+        FrameworkNamedStyles.RegisterName("colorpicker-popup", static () => Style.DeriveFromRegisteredDefault(
+            typeof(ColorEditor),
+            setters:
+            [
+                Setter.Create(Control.BackgroundProperty, theme => theme.Palette.ControlBackground),
+                Setter.Create(Control.BorderBrushProperty, theme => ThemeColors.AccentTintedBorder(theme)),
+            ],
+            triggers: [DefaultStyles.CreateMaterialTintTrigger(theme => theme.Palette.ControlBackground)]));
+
     private static readonly bool _defaultStyleRegistered =
         DefaultStyles.Register<ColorPicker>(DefaultStyles.CreateColorPickerStyle);
 
