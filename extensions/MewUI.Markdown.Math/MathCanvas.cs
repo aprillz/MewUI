@@ -1,21 +1,25 @@
 using System.Numerics;
 using Aprillz.MewUI.Rendering;
+using Aprillz.MewUI.Text;
+using CSharpMath.Rendering.BackEnd;
 using CSharpMath.Rendering.FrontEnd;
 
 namespace Aprillz.MewUI.Markdown;
 
 /// <summary>
-/// The surface CSharpMath typesets onto: glyph outlines, rules and boxes arrive in the formula's own coordinates,
+/// The surface CSharpMath typesets onto: glyph outlines, rules, boxes and fallback text arrive in the formula's own coordinates,
 /// are mapped through a transform kept here and recorded as a <see cref="MathDrawing"/> relative to the baseline origin.
 /// </summary>
-internal sealed class MathCanvas : ICanvas
+internal sealed class MathCanvas : ICanvas, IHostTextCanvas
 {
     private readonly Stack<Matrix3x2> _saved = new();
     private readonly List<MathDrawCommand> _commands = new();
+    private readonly MathFallbackText? _fallbackText;
     private Matrix3x2 _transform = Matrix3x2.Identity;
 
-    public MathCanvas(float width, float height)
+    public MathCanvas(float width, float height, MathFallbackText? fallbackText)
     {
+        _fallbackText = fallbackText;
         Width = width;
         Height = height;
     }
@@ -71,6 +75,14 @@ internal sealed class MathCanvas : ICanvas
             return;
         }
         _commands.Add(MathDrawCommand.Rectangle(MapRect(left, top, width, height), fill: true, color));
+    }
+
+    public void DrawHostText(HostText text, float pointSize)
+    {
+        // Text is recorded upright: only the origin and the size go through the formula's flipped transform.
+        ITextLayout layout = _fallbackText!.GetLayout(text, pointSize * GetScale());
+        Point baseline = Map(0, 0);
+        _commands.Add(MathDrawCommand.Text(layout, new Point(baseline.X, baseline.Y - layout.Lines[0].Baseline), GetOwnColor()));
     }
 
     /// <summary>Freezes and records a finished path, in the path's own color when it has one.</summary>

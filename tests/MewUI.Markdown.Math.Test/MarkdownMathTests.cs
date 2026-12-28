@@ -1,9 +1,11 @@
 using Aprillz.MewUI.Controls;
 using Aprillz.MewUI.Rendering;
 using Aprillz.MewUI.Rendering.Gdi;
+using CSharpMath.Rendering.BackEnd;
 using Markdig;
 using Markdig.Extensions.Mathematics;
 using Markdig.Syntax;
+using Glyph = CSharpMath.Rendering.BackEnd.Glyph;
 
 [assembly: DoNotParallelize]
 
@@ -220,6 +222,54 @@ public sealed class MarkdownMathTests
     }
 
     [TestMethod]
+    [DataRow("\\text{한글}", "한글")]
+    [DataRow("A \\xrightarrow{\\text{反应}} B", "反应")]
+    [DataRow("\\text{数式 x}", "数式")]
+    public void TextTheMathFontsLackIsDrawnInTheTextFont(string latex, string expected)
+    {
+        MathTextFont font = CreateTextFont("Malgun Gothic");
+        MathFormula formula = new(latex, display: true);
+
+        MathDrawCommand[] commands = formula.GetDrawing(16, font).Commands.ToArray();
+
+        Assert.IsNull(formula.ErrorMessage);
+        MathDrawCommand text = commands.Single(command => command.Kind == MathDrawKind.Text);
+        Assert.AreEqual(expected.Length, text.Layout!.Lines[0].TextLength, "neighboring characters were split");
+        Assert.IsNull(text.Color, "the text fixed a color");
+        Assert.IsGreaterThan(text.Layout.MeasuredSize.Width - 0.01, formula.Measure(16, font).Width);
+    }
+
+    [TestMethod]
+    public void MathStyleCommandsApplyToFallbackText()
+    {
+        MathFallbackText fallback = new(CreateTextFont("Malgun Gothic"));
+        string latex = "\\text{가}\\mathbf{나}\\mathit{다}\\mathbfit{라}\\mathbb{마}";
+        Fonts fonts = new([], 16) { HostTextSource = fallback };
+
+        var display = CSharpMath.Display.Typesetter.CreateLine(
+            CSharpMath.Atom.LaTeXParser.MathListFromLaTeX(latex).Match(list => list, error => throw new AssertFailedException(error)),
+            fonts, TypesettingContext.Instance, CSharpMath.Atom.LineStyle.Text);
+        HostText?[] texts = display.Displays.Cast<CSharpMath.Display.Displays.TextLineDisplay<Fonts, Glyph>>()
+            .SelectMany(line => line.Runs).SelectMany(run => run.Run.Glyphs).Select(glyph => glyph.HostText).ToArray();
+
+        CollectionAssert.AreEqual(new HostText[] { new("가", false, false), new("나", true, false), new("다", false, true), new("라", true, true), new("마", false, false) }, texts);
+    }
+
+    [TestMethod]
+    public void TextFontChangeTypesetsOnlyFormulasThatUseIt()
+    {
+        MathTextFont first = CreateTextFont("Malgun Gothic");
+        MathTextFont second = CreateTextFont("Gulim");
+        MathFormula math = new("x + \\text{abc}", display: false);
+        MathFormula mixed = new("x + \\text{한글}", display: false);
+
+        Assert.AreSame(math.GetDrawing(16, first), math.GetDrawing(16, second));
+        Assert.AreNotSame(mixed.GetDrawing(16, first), mixed.GetDrawing(16, second));
+        Assert.AreEqual(1, math.RecordCount);
+        Assert.AreEqual(2, mixed.RecordCount);
+    }
+
+    [TestMethod]
     public void FormulaCacheDropsTheLeastRecentlyUsed()
     {
         MathFormulaCache cache = new(capacity: 2);
@@ -264,6 +314,12 @@ public sealed class MarkdownMathTests
                 }
             }
         }
+    }
+
+    private static MathTextFont CreateTextFont(string family)
+    {
+        EnsureGdi();
+        return new MathTextFont(Application.DefaultGraphicsFactory.TextEngine, family, 96);
     }
 
     private static void EnsureGdi()

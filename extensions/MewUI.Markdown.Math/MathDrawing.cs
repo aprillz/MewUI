@@ -1,9 +1,10 @@
 using Aprillz.MewUI.Rendering;
+using Aprillz.MewUI.Text;
 
 namespace Aprillz.MewUI.Markdown;
 
 /// <summary>
-/// A formula typeset once at one font size and kept as frozen paths, rules and boxes relative to the baseline origin,
+/// A formula typeset once at one font size and kept as frozen paths, rules, boxes and text layouts relative to the baseline origin,
 /// so every draw replays the same geometry objects and a backend can reuse what it built for them.
 /// </summary>
 internal sealed class MathDrawing
@@ -45,6 +46,9 @@ internal sealed class MathDrawing
                     case MathDrawKind.StrokeRectangle:
                         graphics.DrawRectangle(command.Bounds, color, 1);
                         break;
+                    case MathDrawKind.Text:
+                        graphics.Text.Draw(command.Layout!, command.Start, new TextDrawOptions(color));
+                        break;
                 }
             }
         }
@@ -62,12 +66,13 @@ internal enum MathDrawKind
     Line,
     FillRectangle,
     StrokeRectangle,
+    Text,
 }
 
 /// <summary>One recorded primitive; a null <see cref="Color"/> means the foreground at draw time.</summary>
 internal readonly struct MathDrawCommand
 {
-    private MathDrawCommand(MathDrawKind kind, Color? color, PathGeometry? geometry, Point start, Point end, double thickness, Rect bounds)
+    private MathDrawCommand(MathDrawKind kind, Color? color, PathGeometry? geometry, Point start, Point end, double thickness, Rect bounds, ITextLayout? layout = null)
     {
         Kind = kind;
         Color = color;
@@ -76,6 +81,7 @@ internal readonly struct MathDrawCommand
         End = end;
         Thickness = thickness;
         Bounds = bounds;
+        Layout = layout;
     }
 
     public MathDrawKind Kind { get; }
@@ -92,6 +98,8 @@ internal readonly struct MathDrawCommand
 
     public Rect Bounds { get; }
 
+    public ITextLayout? Layout { get; }
+
     public static MathDrawCommand Path(PathGeometry geometry, bool fill, Color? color)
         => new(fill ? MathDrawKind.FillPath : MathDrawKind.StrokePath, color, geometry, default, default, 0, default);
 
@@ -100,4 +108,7 @@ internal readonly struct MathDrawCommand
 
     public static MathDrawCommand Rectangle(Rect bounds, bool fill, Color? color)
         => new(fill ? MathDrawKind.FillRectangle : MathDrawKind.StrokeRectangle, color, null, default, default, 0, bounds);
+
+    public static MathDrawCommand Text(ITextLayout layout, Point origin, Color? color)
+        => new(MathDrawKind.Text, color, null, origin, default, 0, default, layout);
 }

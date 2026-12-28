@@ -31,7 +31,8 @@ public static class MarkdownMathExtensions
 
     /// <summary>
     /// Draws <c>MathInline</c> nodes in the paragraph text and <c>MathBlock</c> nodes as centered display formulas, in
-    /// the presenter's font size and foreground; a formula past CSharpMath's safety limits stays source text.
+    /// the presenter's font size and foreground; characters the math fonts lack take its font family, and a formula
+    /// past CSharpMath's safety limits stays source text.
     /// Typeset formulas are kept with the renderers, so rebuilding a document does not typeset its formulas again.
     /// </summary>
     public static MarkdownRenderers UseMath(this MarkdownRenderers renderers)
