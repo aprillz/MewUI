@@ -8,6 +8,24 @@ internal static partial class User32
 {
     private const string LibraryName = "user32.dll";
 
+    // Keep frame calls bound across tier changes. Resolving imports again can allocate the DLL name.
+    private static unsafe class FrameFunctions
+    {
+        private static readonly nint _library = NativeLibrary.Load(LibraryName, typeof(User32).Assembly, DllImportSearchPath.System32);
+        internal static readonly delegate* unmanaged<nint, nint> GetDC =
+            (delegate* unmanaged<nint, nint>)NativeLibrary.GetExport(_library, nameof(GetDC));
+        internal static readonly delegate* unmanaged<nint, nint, int> ReleaseDC =
+            (delegate* unmanaged<nint, nint, int>)NativeLibrary.GetExport(_library, nameof(ReleaseDC));
+        internal static readonly delegate* unmanaged<MSG*, nint, uint, uint, uint, int> Peek =
+            (delegate* unmanaged<MSG*, nint, uint, uint, uint, int>)NativeLibrary.GetExport(_library, "PeekMessageW");
+        internal static readonly delegate* unmanaged<MSG*, int> Translate =
+            (delegate* unmanaged<MSG*, int>)NativeLibrary.GetExport(_library, "TranslateMessage");
+        internal static readonly delegate* unmanaged<MSG*, nint> Dispatch =
+            (delegate* unmanaged<MSG*, nint>)NativeLibrary.GetExport(_library, "DispatchMessageW");
+        internal static readonly delegate* unmanaged<nint, uint, nint, nint, int> Post =
+            (delegate* unmanaged<nint, uint, nint, nint, int>)NativeLibrary.GetExport(_library, "PostMessageW");
+    }
+
     #region Window Class
 
     [LibraryImport(LibraryName, EntryPoint = "RegisterClassExW", SetLastError = true)]
@@ -190,23 +208,35 @@ internal static partial class User32
     [LibraryImport(LibraryName, EntryPoint = "MsgWaitForMultipleObjectsEx")]
     public static unsafe partial uint MsgWaitForMultipleObjectsEx(uint nCount, nint* pHandles, uint dwMilliseconds, uint dwWakeMask, uint dwFlags);
 
-    [LibraryImport(LibraryName, EntryPoint = "PeekMessageW")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool PeekMessage(out MSG lpMsg, nint hWnd, uint wMsgFilterMin, uint wMsgFilterMax, uint wRemoveMsg);
+    public static unsafe bool PeekMessage(out MSG lpMsg, nint hWnd, uint wMsgFilterMin, uint wMsgFilterMax, uint wRemoveMsg)
+    {
+        fixed (MSG* message = &lpMsg)
+        {
+            return FrameFunctions.Peek(message, hWnd, wMsgFilterMin, wMsgFilterMax, wRemoveMsg) != 0;
+        }
+    }
 
-    [LibraryImport(LibraryName)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool TranslateMessage(ref MSG lpMsg);
+    public static unsafe bool TranslateMessage(ref MSG lpMsg)
+    {
+        fixed (MSG* message = &lpMsg)
+        {
+            return FrameFunctions.Translate(message) != 0;
+        }
+    }
 
-    [LibraryImport(LibraryName, EntryPoint = "DispatchMessageW")]
-    public static partial nint DispatchMessage(ref MSG lpMsg);
+    public static unsafe nint DispatchMessage(ref MSG lpMsg)
+    {
+        fixed (MSG* message = &lpMsg)
+        {
+            return FrameFunctions.Dispatch(message);
+        }
+    }
 
     [LibraryImport(LibraryName, EntryPoint = "SendMessageW")]
     public static partial nint SendMessage(nint hWnd, uint Msg, nint wParam, nint lParam);
 
-    [LibraryImport(LibraryName, EntryPoint = "PostMessageW")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool PostMessage(nint hWnd, uint Msg, nint wParam, nint lParam);
+    public static unsafe bool PostMessage(nint hWnd, uint Msg, nint wParam, nint lParam)
+        => FrameFunctions.Post(hWnd, Msg, wParam, lParam) != 0;
 
     [LibraryImport(LibraryName)]
     public static partial void PostQuitMessage(int nExitCode);
@@ -241,11 +271,9 @@ internal static partial class User32
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool RedrawWindow(nint hWnd, nint lprcUpdate, nint hrgnUpdate, uint flags);
 
-    [LibraryImport(LibraryName)]
-    public static partial nint GetDC(nint hWnd);
+    public static unsafe nint GetDC(nint hWnd) => FrameFunctions.GetDC(hWnd);
 
-    [LibraryImport(LibraryName)]
-    public static partial int ReleaseDC(nint hWnd, nint hDC);
+    public static unsafe int ReleaseDC(nint hWnd, nint hDC) => FrameFunctions.ReleaseDC(hWnd, hDC);
 
     #endregion
 

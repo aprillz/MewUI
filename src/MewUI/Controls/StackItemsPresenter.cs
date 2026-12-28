@@ -232,12 +232,15 @@ internal sealed class StackItemsPresenter : Control, IItemsPresenter
         return true;
     }
 
+    public RealizedItems Realized => new(_containers);
+
+    public FrameworkElement? GetRealized(int index)
+        => (uint)index < (uint)_containers.Count ? _containers[index] : null;
+
     public void VisitRealized(Action<int, FrameworkElement> visitor)
     {
-        for (int i = 0; i < _containers.Count; i++)
-        {
-            visitor(i, _containers[i]);
-        }
+        foreach (var (index, element) in Realized)
+            visitor(index, element);
     }
 
     public bool TryGetItemIndexAtY(double yContent, out int index)

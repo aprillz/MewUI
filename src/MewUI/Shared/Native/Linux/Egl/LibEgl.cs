@@ -74,20 +74,26 @@ internal static partial class LibEgl
     [LibraryImport(LibraryName)]
     public static partial nint eglCreateWindowSurface(nint dpy, nint config, nint win, [MarshalAs(UnmanagedType.LPArray)] int[]? attribList);
 
-    [LibraryImport(LibraryName)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool eglMakeCurrent(nint dpy, nint draw, nint read, nint ctx);
+    private static unsafe class Context
+    {
+        private static readonly nint _library = NativeLibrary.Load(LibraryName, typeof(LibEgl).Assembly, null);
+        internal static readonly delegate* unmanaged<nint> GetCurrent = (delegate* unmanaged<nint>)NativeLibrary.GetExport(_library, nameof(eglGetCurrentContext));
+        internal static readonly delegate* unmanaged<nint, nint, nint, nint, uint> MakeCurrent =
+            (delegate* unmanaged<nint, nint, nint, nint, uint>)NativeLibrary.GetExport(_library, nameof(eglMakeCurrent));
+        internal static readonly delegate* unmanaged<nint, int, uint> SwapInterval =
+            (delegate* unmanaged<nint, int, uint>)NativeLibrary.GetExport(_library, nameof(eglSwapInterval));
+        internal static readonly delegate* unmanaged<nint, nint, uint> SwapBuffers =
+            (delegate* unmanaged<nint, nint, uint>)NativeLibrary.GetExport(_library, nameof(eglSwapBuffers));
+    }
 
-    [LibraryImport(LibraryName)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool eglSwapBuffers(nint dpy, nint surface);
+    public static unsafe bool eglMakeCurrent(nint dpy, nint draw, nint read, nint ctx)
+        => Context.MakeCurrent(dpy, draw, read, ctx) != 0;
 
-    [LibraryImport(LibraryName)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool eglSwapInterval(nint dpy, int interval);
+    public static unsafe bool eglSwapBuffers(nint dpy, nint surface) => Context.SwapBuffers(dpy, surface) != 0;
 
-    [LibraryImport(LibraryName)]
-    public static partial nint eglGetCurrentContext();
+    public static unsafe bool eglSwapInterval(nint dpy, int interval) => Context.SwapInterval(dpy, interval) != 0;
+
+    public static unsafe nint eglGetCurrentContext() => Context.GetCurrent();
 
     [LibraryImport(LibraryName)]
     [return: MarshalAs(UnmanagedType.Bool)]

@@ -11,6 +11,31 @@ namespace MewUI.Test.Controls;
 [DoNotParallelize]
 public sealed class ItemsControlExtensionTests
 {
+    [TestMethod]
+    public void RealizedLookupAndTraversal_DoNotAllocateDuringRepeatedVisits()
+    {
+        var list = new ListBox { ItemsSource = ItemsView.Create(["first", "second", "third"]) };
+        Show(list);
+        Assert.IsTrue(list.TryGetContainer(1, out var expected));
+        Assert.IsFalse(list.TryGetContainer(-1, out _));
+        Assert.IsFalse(list.TryGetContainer(100, out _));
+        int visited = 0;
+        void Count(int index, FrameworkElement element) => visited++;
+        Action<int, FrameworkElement> visitor = Count;
+        list.VisitRealizedContainers(visitor);
+        Assert.AreEqual(3, visited);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 2000; index++)
+        {
+            if (!list.TryGetContainer(1, out var item) || !ReferenceEquals(expected, item))
+                Assert.Fail("The realized row changed.");
+            list.VisitRealizedContainers(visitor);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.AreEqual(6003, visited);
+        Assert.IsLessThan(2000L, allocated);
+    }
+
     private sealed class MessageContainer : ItemContainer
     {
         public bool StartsGroup { get; set; }

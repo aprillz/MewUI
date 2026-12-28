@@ -228,23 +228,23 @@ public sealed partial class NumericUpDown : RangeBase
         UpdateTextBoxFromValue();
     }
 
-    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    private protected override void OnMouseWheelCore(ref PointerInput input)
     {
-        base.OnMouseWheel(e);
-        if (e.Handled || !IsEffectivelyEnabled || !ChangeOnWheel)
+        base.OnMouseWheelCore(ref input);
+        if (input.Handled || !IsEffectivelyEnabled || !ChangeOnWheel)
         {
             return;
         }
 
-        int notches = _wheelAccumulator.TakeY(e.Delta.Y);
+        int notches = _wheelAccumulator.TakeY(input.Delta.Y);
         if (notches == 0)
         {
-            e.Handled = true;
+            input.Handled = true;
             return;
         }
 
         CommitValue(Value + notches * SmallStep);
-        e.Handled = true;
+        input.Handled = true;
     }
 
     protected override void OnMouseDown(MouseEventArgs e)

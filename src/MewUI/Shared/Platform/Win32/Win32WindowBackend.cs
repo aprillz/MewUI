@@ -61,6 +61,13 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
     /// <summary>Whether something asked for a frame that can be seen; the request of any other window waits.</summary>
     internal bool HasFrameDue => NeedsRender && IsOnScreen;
 
+    internal long NextRequestedFrameTicks { get; set; }
+
+    internal bool UseHostFramePacing =>
+        !(_allowsTransparency && ResolveTransparencyMode() == Win32TransparencyMode.Bitmap) &&
+        Window.GraphicsFactory is Rendering.IHostPacedGraphicsFactory factory &&
+        (factory.UseHostFramePacing || Window.UsesDirectRenderThread);
+
     public nint Handle { get; private set; }
 
     private readonly Win32TitleBarThemeSynchronizer _titleBarThemeSync = new();

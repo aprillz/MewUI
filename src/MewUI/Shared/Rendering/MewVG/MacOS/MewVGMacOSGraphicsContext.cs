@@ -153,8 +153,10 @@ internal sealed partial class MewVGMacOSGraphicsContext
         _beganFrame = true;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     partial void EndFramePlatform()
     {
+        // Bind MewVG's inlined Objective-C and semaphore calls on first use to avoid a mid-frame JIT tier change.
         bool didRender = false;
 
         try

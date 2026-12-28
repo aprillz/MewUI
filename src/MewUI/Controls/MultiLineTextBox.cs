@@ -480,8 +480,10 @@ public sealed partial class MultiLineTextBox : TextBase, ITextContentAreaOwner, 
 
     private void DrawLineBackgrounds(ITextRenderContext text)
     {
-        foreach (var line in _view!.MaterializedLines)
+        var lines = _view!.MaterializedLines;
+        for (int index = 0; index < lines.Count; index++)
         {
+            var line = lines[index];
             var options = new TextDrawOptions(Foreground, CreatePaintSpans(line), Owner: line);
             line.DrawBackground(text, GetLineOrigin(line), in options);
         }
@@ -495,8 +497,10 @@ public sealed partial class MultiLineTextBox : TextBase, ITextContentAreaOwner, 
             return;
         }
 
-        foreach (var line in _view!.MaterializedLines)
+        var lines = _view!.MaterializedLines;
+        for (int index = 0; index < lines.Count; index++)
         {
+            var line = lines[index];
             var spans = CreateSelectionSpans(line, selection);
             if (spans.Length == 0)
             {
@@ -511,8 +515,10 @@ public sealed partial class MultiLineTextBox : TextBase, ITextContentAreaOwner, 
     {
         _glyphsShowComposition = _editor.IsComposing;
         var selection = _editor.Selection;
-        foreach (var line in _view!.MaterializedLines)
+        var lines = _view!.MaterializedLines;
+        for (int index = 0; index < lines.Count; index++)
         {
+            var line = lines[index];
             var options = new TextDrawOptions(Foreground, CreateGlyphSpans(line, selection), Owner: line);
             line.DrawForeground(text, GetLineOrigin(line), in options);
         }
@@ -811,7 +817,7 @@ public sealed partial class MultiLineTextBox : TextBase, ITextContentAreaOwner, 
         {
             int lineNumber = _document.LineCount == 0
                 ? 0
-                : _document.GetLineByOffset(Math.Clamp(_scrollAnchorOffset, 0, _document.TextLength)).LineNumber;
+                : _document.GetLogicalLineByOffset(Math.Clamp(_scrollAnchorOffset, 0, _document.TextLength)).LineNumber;
             return _view.GetLineY(lineNumber);
         }
         return _view.GetCaretBounds(_scrollAnchorOffset).Y;
@@ -1030,7 +1036,7 @@ public sealed partial class MultiLineTextBox : TextBase, ITextContentAreaOwner, 
 
     private void MoveToLineEdge(bool start, bool extend)
     {
-        var line = _document.GetLineByOffset(_editor.CaretPosition);
+        var line = _document.GetLogicalLineByOffset(_editor.CaretPosition);
         _editor.SetCaret(start ? line.Offset : line.Offset + line.Length, extend);
     }
 
@@ -1047,7 +1053,7 @@ public sealed partial class MultiLineTextBox : TextBase, ITextContentAreaOwner, 
             _preferredCaretX = caret.X;
         }
         double preferredCaretX = _preferredCaretX;
-        int sourceLine = _document.GetLineByOffset(_editor.CaretPosition).LineNumber;
+        int sourceLine = _document.GetLogicalLineByOffset(_editor.CaretPosition).LineNumber;
         var hit = _view.HitTest(new Point(
             preferredCaretX - _horizontalOffset,
             caret.Y - _verticalOffset + caret.Height / 2 + direction * Math.Max(1, caret.Height)));
@@ -1140,16 +1146,16 @@ public sealed partial class MultiLineTextBox : TextBase, ITextContentAreaOwner, 
         e.Handled = true;
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    private protected override void OnMouseMoveCore(ref PointerInput input)
     {
-        base.OnMouseMove(e);
-        if (!_dragSelecting || !IsMouseCaptured || !e.LeftButton)
+        base.OnMouseMoveCore(ref input);
+        if (!_dragSelecting || !IsMouseCaptured || !input.LeftButton)
         {
             return;
         }
-        AutoScroll(TransformFromRoot(e.Position));
-        SetCaretFromPoint(TransformFromRoot(e.Position), true);
-        e.Handled = true;
+        AutoScroll(TransformFromRoot(input.Position));
+        SetCaretFromPoint(TransformFromRoot(input.Position), true);
+        input.Handled = true;
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -1165,16 +1171,16 @@ public sealed partial class MultiLineTextBox : TextBase, ITextContentAreaOwner, 
         }
     }
 
-    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    private protected override void OnMouseWheelCore(ref PointerInput input)
     {
-        base.OnMouseWheel(e);
+        base.OnMouseWheelCore(ref input);
 
         // A box sized to its text has nowhere to scroll, and consuming the wheel there would stop
         // whatever scrolls around it.
-        if (!e.Handled && e.Delta.Y != 0 && _verticalScrollBar.IsVisible && _verticalScrollBar.IsEnabled)
+        if (!input.Handled && input.Delta.Y != 0 && _verticalScrollBar.IsVisible && _verticalScrollBar.IsEnabled)
         {
-            SetVerticalOffset(_verticalOffset - e.Delta.Y * Theme.Metrics.ScrollWheelStep);
-            e.Handled = true;
+            SetVerticalOffset(_verticalOffset - input.Delta.Y * Theme.Metrics.ScrollWheelStep);
+            input.Handled = true;
         }
     }
 

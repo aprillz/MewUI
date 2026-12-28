@@ -1389,21 +1389,21 @@ public sealed partial class ContextMenu : Control, ICommandSource, IVisualTreeHo
         }
     }
 
-    protected override void OnMouseLeave(MouseEventArgs e)
+    private protected override void OnMouseLeaveCore(ref PointerInput input)
     {
-        base.OnMouseLeave(e);
+        base.OnMouseLeaveCore(ref input);
         SetHotIndex(-1);
     }
 
-    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    private protected override void OnMouseWheelCore(ref PointerInput input)
     {
-        base.OnMouseWheel(e);
-        if (e.Handled || !_vBar.IsVisible)
+        base.OnMouseWheelCore(ref input);
+        if (input.Handled || !_vBar.IsVisible)
         {
             return;
         }
 
-        double scrollDip = -e.Delta.Y * Theme.Metrics.ScrollWheelStep;
+        double scrollDip = -input.Delta.Y * Theme.Metrics.ScrollWheelStep;
         if (Math.Abs(scrollDip) < 0.5)
         {
             return;
@@ -1418,24 +1418,24 @@ public sealed partial class ContextMenu : Control, ICommandSource, IVisualTreeHo
             _vBar.Value = _verticalOffset;
             ArrangeRows();
             CloseSubMenu();
-            e.Handled = true;
+            input.Handled = true;
         }
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    private protected override void OnMouseMoveCore(ref PointerInput input)
     {
         if (Automation.AutomationGate.IsSupported)
         {
-            QueueHotEntryAnnouncement(e);
+            QueueHotEntryAnnouncement(input.Position);
         }
 
-        base.OnMouseMove(e);
-        if (e.Handled)
+        base.OnMouseMoveCore(ref input);
+        if (input.Handled)
         {
             return;
         }
 
-        int index = HitTestEntryIndex(TransformFromRoot(e.Position));
+        int index = HitTestEntryIndex(TransformFromRoot(input.Position));
 
         // The menu under the pointer takes the keys, except over the row whose submenu is open, so the
         // pointer passing back over that row leaves the submenu open.

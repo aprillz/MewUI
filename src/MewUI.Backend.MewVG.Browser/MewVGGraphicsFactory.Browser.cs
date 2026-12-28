@@ -51,7 +51,7 @@ public sealed partial class MewVGWin32GraphicsFactory : IPersistentFrameGraphics
     bool IPersistentFrameGraphicsFactory.IsPersistentFrameRenderingVerified => true;
 
     // The page has one context, and it is always current.
-    IDisposable IPersistentFrameGraphicsFactory.AcquirePersistentFrameRenderScope() => PersistentFrameRenderScope.Instance;
+    PersistentFrameRenderScope IPersistentFrameGraphicsFactory.AcquirePersistentFrameRenderScope() => default;
 
     partial void TryCreatePixelSurface(int pixelWidth, int pixelHeight, double dpiScale, bool hasAlpha, ref bool handled, ref IRenderSurface? renderTarget)
     {

@@ -40,6 +40,356 @@ public sealed class HeadlessInputTests
         Assert.AreEqual(1, window.HitTestCount, "mouse button");
     }
 
+    private class PointerObserver : ContentControl
+    {
+        internal MouseEventArgs? LastMove;
+        internal MouseWheelEventArgs? LastWheel;
+        internal SizeChangedEventArgs? LastSize;
+
+        protected override void OnMouseMove(MouseEventArgs args)
+        {
+            LastMove = args;
+            base.OnMouseMove(args);
+        }
+
+        protected override void OnMouseWheel(MouseWheelEventArgs args)
+        {
+            LastWheel = args;
+            base.OnMouseWheel(args);
+        }
+
+        protected override void OnSizeChanged(SizeChangedEventArgs args)
+        {
+            LastSize = args;
+            base.OnSizeChanged(args);
+        }
+    }
+
+    private sealed class InheritedObserver : PointerObserver { }
+
+    [TestMethod]
+    public void PointerAndSizeOverrides_KeepIndependentArgumentsAcrossRoutes()
+    {
+        if (!OperatingSystem.IsWindows())
+            Assert.Inconclusive("Requires a headless window.");
+
+        var window = HeadlessWindow.Create(320, 240);
+        var leaf = new Border { Background = NORMAL_COLOR };
+        var observer = new InheritedObserver { Content = leaf };
+        window.Content = observer;
+        window.PerformLayout();
+        var firstSize = observer.LastSize;
+        Assert.IsNotNull(firstSize);
+        var point = new Point(16, 18);
+        window.SendMouseMove(point);
+        window.SendMouseWheel(point, 1);
+        var move = observer.LastMove;
+        var wheel = observer.LastWheel;
+        Assert.IsNotNull(move);
+        Assert.IsNotNull(wheel);
+        Assert.AreSame(leaf, move.OriginalSource);
+        Assert.AreSame(leaf, wheel.OriginalSource);
+        window.SendMouseMove(new Point(20, 22));
+        window.SendMouseWheel(point, -1);
+        Assert.AreNotSame(move, observer.LastMove);
+        Assert.AreNotSame(wheel, observer.LastWheel);
+        Assert.AreEqual(point, move.Position);
+        Assert.AreEqual(1d, wheel.Delta.Y);
+        window.SetClientSizeDip(400, 300);
+        window.PerformLayout();
+        Assert.AreNotSame(firstSize, observer.LastSize);
+    }
+
+    [TestMethod]
+    public void PointerRoute_LateSubscriptionAndNestedDispatchDoNotReuseArguments()
+    {
+        if (!OperatingSystem.IsWindows())
+            Assert.Inconclusive("Requires a headless window.");
+
+        var window = HeadlessWindow.Create(240, 180);
+        var leaf = new Border { Background = NORMAL_COLOR };
+        var parent = new Border { Child = leaf };
+        window.Content = parent;
+        window.PerformLayout();
+        var point = new Point(17, 14);
+        window.SendMouseMove(point);
+        window.SendMouseWheel(point, 1);
+        var moves = new List<MouseEventArgs>();
+        int bubbled = 0;
+        window.MouseMove += _ => bubbled++;
+        parent.MouseMove += args =>
+        {
+            Assert.AreSame(leaf, args.OriginalSource);
+            Assert.AreSame(parent, args.Source);
+            moves.Add(args);
+            if (moves.Count == 1)
+                window.SendMouseMove(new Point(22, 15));
+            args.Handled = true;
+        };
+        window.SendMouseMove(point);
+        Assert.HasCount(2, moves);
+        Assert.AreNotSame(moves[0], moves[1]);
+        Assert.AreEqual(point, moves[0].Position);
+        Assert.AreEqual(0, bubbled);
+        MouseWheelEventArgs? first = null;
+        leaf.MouseWheel += args => first = args;
+        parent.MouseWheel += args =>
+        {
+            Assert.AreSame(first, args);
+            Assert.AreSame(leaf, args.OriginalSource);
+            Assert.AreSame(parent, args.Source);
+            args.Handled = true;
+        };
+        window.SendMouseWheel(point, 2);
+        Assert.IsNotNull(first);
+        Assert.IsTrue(first.Handled);
+        Assert.AreSame(parent, first.Source);
+    }
+
+    [TestMethod]
+    public void UnobservedPointerAndSizeChanges_DoNotAllocatePerEvent()
+    {
+        if (!OperatingSystem.IsWindows())
+            Assert.Inconclusive("Requires a headless window.");
+
+        var window = HeadlessWindow.Create(240, 180);
+        var target = new Border { Background = NORMAL_COLOR };
+        window.Content = target;
+        window.PerformLayout();
+        var detached = new Border();
+        void Exercise(int index)
+        {
+            var point = new Point(10 + index % 2, 15);
+            window.SendMouseMove(point);
+            window.SendMouseWheel(point, 1);
+            int width = 50 + index % 2;
+            detached.Measure(new Size(width, 60));
+            detached.Arrange(new Rect(0, 0, width, 60));
+        }
+
+        for (int index = 0; index < 100; index++)
+            Exercise(index);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 2000; index++)
+            Exercise(index);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.IsLessThan(2000L, allocated);
+        SizeChangedEventArgs? last = null;
+        detached.SizeChanged += args => last = args;
+        Exercise(0);
+        Assert.IsNotNull(last);
+    }
+
+    [TestMethod]
+    public void ScrollViewer_WheelHonorsSubscriptionsAndStopsBubbling()
+    {
+        if (!OperatingSystem.IsWindows())
+            Assert.Inconclusive("Requires a headless window.");
+
+        var window = HeadlessWindow.Create(240, 180);
+        var viewer = new ScrollViewer
+        {
+            VerticalScroll = ScrollMode.Visible,
+            Content = new Border { Background = NORMAL_COLOR, Height = 1200 }
+        };
+        window.Content = viewer;
+        window.PerformLayout();
+        int bubbled = 0;
+        window.MouseWheel += _ => bubbled++;
+        var point = new Point(18, 20);
+        window.SendMouseWheel(point, -1);
+        double offset = viewer.VerticalOffset;
+        Assert.IsGreaterThan(0d, offset);
+        MouseWheelEventArgs? retained = null;
+        void Consume(MouseWheelEventArgs args)
+        {
+            retained = args;
+            args.Handled = true;
+        }
+
+        viewer.MouseWheel += Consume;
+        window.SendMouseWheel(point, -1);
+        Assert.IsNotNull(retained);
+        Assert.AreSame(viewer, retained.Source);
+        Assert.AreEqual(offset, viewer.VerticalOffset);
+        viewer.MouseWheel -= Consume;
+        window.SendMouseWheel(point, -1);
+        Assert.IsGreaterThan(offset, viewer.VerticalOffset);
+        Assert.AreEqual(0, bubbled);
+    }
+
+    [TestMethod]
+    public void HoverTransitions_AllocateOnlyWhenObservedAndPreserveSources()
+    {
+        var first = new Border();
+        var second = new Border();
+        void Cross()
+        {
+            first.SetMouseOver(true);
+            first.SetMouseOver(false);
+            second.SetMouseOver(true);
+            second.SetMouseOver(false);
+        }
+
+        for (int index = 0; index < 100; index++)
+            Cross();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 2000; index++)
+            Cross();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.IsLessThan(2000L, allocated);
+
+        MouseEventArgs? enter = null;
+        MouseEventArgs? leave = null;
+        first.MouseEnter += args => enter = args;
+        first.MouseLeave += args => leave = args;
+        Cross();
+        Assert.IsNotNull(enter);
+        Assert.IsNotNull(leave);
+        Assert.AreNotSame(enter, leave);
+        Assert.AreSame(first, enter.OriginalSource);
+        Assert.AreSame(first, leave.Source);
+    }
+
+    private sealed class CustomButton : Button
+    {
+        internal MouseEventArgs? Enter;
+        internal MouseEventArgs? Leave;
+        internal MouseEventArgs? Move;
+        internal bool Forward;
+
+        protected override void OnMouseEnter(MouseEventArgs args)
+        {
+            Enter = args;
+            base.OnMouseEnter(args);
+        }
+
+        protected override void OnMouseLeave(MouseEventArgs args)
+        {
+            Leave = args;
+            base.OnMouseLeave(args);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs args)
+        {
+            Move = args;
+            if (Forward)
+                base.OnMouseMove(args);
+        }
+    }
+
+    [TestMethod]
+    public void DerivedButton_ControlsBaseDispatchAndSharesArgumentsWithSubscribers()
+    {
+        if (!OperatingSystem.IsWindows())
+            Assert.Inconclusive("Requires a headless window.");
+
+        var window = HeadlessWindow.Create(240, 180);
+        var button = new CustomButton { Width = 100, Height = 80 };
+        window.Content = button;
+        window.PerformLayout();
+        MouseEventArgs? entered = null;
+        MouseEventArgs? left = null;
+        MouseEventArgs? moved = null;
+        button.MouseEnter += args => entered = args;
+        button.MouseLeave += args => left = args;
+        button.MouseMove += args => moved = args;
+        var point = new Point(button.Bounds.X + 12, button.Bounds.Y + 15);
+        window.SendMouseMove(point);
+        Assert.IsNotNull(entered);
+        Assert.AreSame(button.Enter, entered);
+        var first = button.Move;
+        Assert.IsNotNull(first);
+        Assert.IsNull(moved);
+        button.Forward = true;
+        window.SendMouseMove(new Point(point.X + 1, point.Y));
+        Assert.IsNotNull(moved);
+        Assert.AreSame(button.Move, moved);
+        Assert.AreNotSame(first, moved);
+        Assert.AreEqual(point, first.Position);
+        window.SendMouseMove(new Point(235, 175));
+        Assert.IsNotNull(left);
+        Assert.AreSame(button.Leave, left);
+        Assert.AreNotSame(entered, left);
+    }
+
+    [TestMethod]
+    public void Slider_WheelHandlerObservesSubscriberAndUpdatesRetainedArguments()
+    {
+        if (!OperatingSystem.IsWindows())
+            Assert.Inconclusive("Requires a headless window.");
+
+        var window = HeadlessWindow.Create(240, 180);
+        var slider = new Slider { Minimum = 0, Maximum = 100, Value = 50 };
+        window.Content = slider;
+        window.PerformLayout();
+        var point = new Point(slider.Bounds.X + 6, slider.Bounds.Y + 6);
+        int bubbled = 0;
+        window.MouseWheel += _ => bubbled++;
+        MouseWheelEventArgs? observed = null;
+        bool intercept = true;
+        void Observe(MouseWheelEventArgs args)
+        {
+            observed = args;
+            args.Handled = intercept;
+        }
+
+        slider.MouseWheel += Observe;
+        window.SendMouseWheel(point, 1);
+        Assert.AreEqual(50d, slider.Value);
+        var original = observed;
+        Assert.IsNotNull(original);
+        Assert.IsTrue(original.Handled);
+        intercept = false;
+        window.SendMouseWheel(point, 1);
+        Assert.IsNotNull(observed);
+        Assert.AreNotSame(original, observed);
+        Assert.IsTrue(observed.Handled);
+        Assert.AreSame(slider, observed.Source);
+        Assert.IsTrue(slider.Value > 50);
+        Assert.AreEqual(0, bubbled);
+        slider.MouseWheel -= Observe;
+        slider.ChangeOnWheel = false;
+        window.SendMouseWheel(point, 1);
+        Assert.AreEqual(1, bubbled);
+    }
+
+    [TestMethod]
+    public void UnobservedSlider_MoveAndDisabledWheelDoNotAllocateAfterUnsubscribe()
+    {
+        if (!OperatingSystem.IsWindows())
+            Assert.Inconclusive("Requires a headless window.");
+
+        var window = HeadlessWindow.Create(240, 180);
+        var slider = new Slider { ChangeOnWheel = false };
+        window.Content = slider;
+        window.PerformLayout();
+        var point = new Point(slider.Bounds.X + 8, slider.Bounds.Y + 8);
+        int hits = 0;
+        void Observe(MouseEventArgs args) => hits++;
+        slider.MouseMove += Observe;
+        slider.MouseWheel += Observe;
+        window.SendMouseMove(point);
+        window.SendMouseWheel(point, 1);
+        Assert.AreEqual(2, hits);
+        slider.MouseMove -= Observe;
+        slider.MouseWheel -= Observe;
+        for (int index = 0; index < 128; index++)
+        {
+            window.SendMouseMove(point);
+            window.SendMouseWheel(point, 1);
+        }
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 2048; index++)
+        {
+            window.SendMouseMove(point);
+            window.SendMouseWheel(point, 1);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.AreEqual(0L, allocated);
+        Assert.AreEqual(2, hits);
+    }
+
     private sealed class CountingWindow : Window
     {
         public int HitTestCount { get; set; }

@@ -83,4 +83,60 @@ public sealed class InheritedPropertyBindingTests
         parent.Foreground = Color.FromRgb(200, 0, 0);
         Assert.AreEqual(local, child.BorderBrush, "local override is unaffected by parent change");
     }
+
+    [TestMethod]
+    public void ForegroundPropagation_AllocationsDoNotGrowWithTheTree()
+    {
+        var empty = new StackPanel();
+        var populated = new StackPanel();
+        for (int index = 0; index < 100; index++)
+        {
+            populated.Children(new Border { Child = new Border() });
+        }
+
+        _ = Measure(empty);
+        _ = Measure(populated);
+        Assert.AreEqual(Measure(empty), Measure(populated));
+
+        static long Measure(StackPanel parent)
+        {
+            var first = Color.FromRgb(12, 34, 56);
+            var second = Color.FromRgb(78, 90, 123);
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int index = 0; index < 128; index++)
+            {
+                parent.SetValue(Control.ForegroundProperty, (index & 1) == 0 ? first : second);
+            }
+            return GC.GetAllocatedBytesForCurrentThread() - start;
+        }
+    }
+
+    [TestMethod]
+    public void InheritedForeground_NestedChangePreservesSiblingWalkAndLocalOverride()
+    {
+        var panel = new StackPanel();
+        var root = new Border { Child = panel };
+        var observed = new Border();
+        var sibling = new Border();
+        var leaf = new Border();
+        var local = Color.FromRgb(14, 25, 36);
+        var changed = Color.FromRgb(111, 122, 133);
+        panel.Children(observed, new Border { Child = leaf, Foreground = local }, sibling);
+        _ = sibling.Foreground;
+        _ = leaf.Foreground;
+        observed.Bind(Control.BorderBrushProperty, observed, Control.ForegroundProperty, (Color color) =>
+        {
+            if (color == changed)
+            {
+                root.FontSize = 27;
+            }
+            return color;
+        });
+
+        root.Foreground = changed;
+        Assert.AreEqual(changed, observed.BorderBrush);
+        Assert.AreEqual(changed, sibling.Foreground);
+        Assert.AreEqual(local, leaf.Foreground);
+        Assert.AreEqual(27d, sibling.FontSize);
+    }
 }

@@ -156,6 +156,106 @@ public sealed class ManagedUiDispatcherTests
         Assert.IsFalse(dispatcher.HasDeferredWork);
     }
 
+    [TestMethod]
+    public void FrameCallbacks_PreserveSequenceAndReuseStorage()
+    {
+        var dispatcher = new TestDispatcher();
+        IDispatcherCore queue = dispatcher;
+        int expected = 0;
+        int delivered = 0;
+        bool ordered = true;
+        Action<int> callback = sequence =>
+        {
+            ordered &= sequence == expected++;
+            delivered++;
+        };
+        var key = new DispatcherMergeKey(DispatcherPriority.Render);
+        Action merged = () => delivered++;
+        void Pump(int first)
+        {
+            queue.Post(DispatcherPriority.Render, callback, first);
+            queue.Post(DispatcherPriority.Render, callback, first + 1);
+            queue.PostMerged(key, merged, DispatcherPriority.Render);
+            queue.PostMerged(key, merged, DispatcherPriority.Render);
+            dispatcher.ProcessWorkItems();
+        }
+
+        Pump(0);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int frame = 1; frame <= 256; frame++)
+        {
+            Pump(frame * 2);
+        }
+
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.IsTrue(ordered);
+        Assert.AreEqual(257 * 3, delivered);
+        Assert.AreEqual(0L, allocated);
+    }
+
+    [TestMethod]
+    public void RearmedTimer_CanBeCanceledWithoutAStaleCallback()
+    {
+        var dispatcher = new TestDispatcher();
+        int calls = 0;
+        Action callback = () => calls++;
+        var timer = (IRearmableTimer)dispatcher.Schedule(TimeSpan.Zero, callback);
+        dispatcher.ProcessWorkItems();
+        timer.Rearm(TimeSpan.Zero, callback);
+        dispatcher.ProcessWorkItems();
+        timer.Rearm(TimeSpan.Zero, callback);
+        timer.Dispose();
+        dispatcher.ProcessWorkItems();
+        Assert.AreEqual(2, calls);
+    }
+
+    [TestMethod]
+    public void FirstSimultaneousTimers_DispatchWithoutAllocating()
+    {
+        var dispatcher = new TestDispatcher();
+        dispatcher.Schedule(TimeSpan.Zero, static () => { });
+        dispatcher.ProcessWorkItems();
+
+        int calls = 0;
+        Action callback = () => calls++;
+        for (int index = 0; index < 4; index++)
+            dispatcher.Schedule(TimeSpan.Zero, callback);
+
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        dispatcher.ProcessWorkItems();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+
+        Assert.AreEqual(4, calls);
+        Assert.AreEqual(0L, allocated);
+    }
+
+    [TestMethod]
+    [DataRow(2, 1)]
+    [DataRow(8, 5)]
+    public void NestedDueTimerBatch_DoesNotOverwriteOuterCallbacks(int batchSize, int nestedAt)
+    {
+        var dispatcher = new TestDispatcher();
+        var order = new List<int>();
+        void ScheduleNumber(int number) => dispatcher.Schedule(TimeSpan.Zero, () => order.Add(number));
+
+        for (int number = batchSize * 2; number > batchSize + nestedAt; number--)
+            ScheduleNumber(number);
+
+        dispatcher.Schedule(TimeSpan.Zero, () =>
+        {
+            order.Add(nestedAt);
+            for (int number = batchSize + nestedAt; number > nestedAt; number--)
+                ScheduleNumber(number);
+            dispatcher.ProcessWorkItems();
+        });
+        for (int number = nestedAt - 1; number > 0; number--)
+            ScheduleNumber(number);
+
+        dispatcher.ProcessWorkItems();
+
+        CollectionAssert.AreEqual(Enumerable.Range(1, batchSize * 2).ToArray(), order);
+    }
+
     private sealed class TestDispatcher : ManagedUiDispatcher
     {
         protected override int MaxPumpIterations => 8;

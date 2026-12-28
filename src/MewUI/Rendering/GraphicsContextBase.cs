@@ -401,9 +401,14 @@ internal abstract partial class GraphicsContextBase : IGraphicsContext, ITextBac
 
     public void FillRectangle(Rect rect, Color color)
     {
-        _fillRectangleCount++;
-        if (IsCulled(rect)) return;
+        if (CullFillRectangle(rect)) return;
         FillRectangleCore(rect, color);
+    }
+
+    internal bool CullFillRectangle(Rect rect)
+    {
+        _fillRectangleCount++;
+        return IsCulled(rect);
     }
 
     public void DrawRoundedRectangle(Rect rect, double radiusX, double radiusY, Color color, double thickness = 1)

@@ -91,6 +91,12 @@ internal interface IFrameFailureContext
     bool HasFrameFailed { get; set; }
 }
 
+/// <summary>A factory that can delegate the timing of requested frames to the platform message loop.</summary>
+internal interface IHostPacedGraphicsFactory
+{
+    bool UseHostFramePacing { get; }
+}
+
 /// <summary>A factory whose rendering depends on the platform host's display connection.</summary>
 internal interface IDisplayBoundGraphicsFactory
 {
@@ -108,6 +114,12 @@ internal interface IPersistentFrameGraphicsFactory
     bool IsPersistentFrameRenderingVerified { get; }
 
     /// <summary>
+    /// Conservative estimate of the fixed cost of one clipped replay in equivalent extra device
+    /// pixels. Zero keeps the common area policy when no additional saving has been measured.
+    /// </summary>
+    int ReplayCostInPixels => 0;
+
+    /// <summary>
     /// True when a window target still holds the frame presented to it when the next frame begins, so
     /// only the areas that changed need to be copied onto it. A target whose buffer is swapped or
     /// discarded on present does not.
@@ -121,16 +133,31 @@ internal interface IPersistentFrameGraphicsFactory
     bool DrawsWindowFramesInPlace => false;
 
     /// <summary>Makes the backend ready to render into a persistent surface; disposing restores the caller's state.</summary>
-    IDisposable AcquirePersistentFrameRenderScope();
+    PersistentFrameRenderScope AcquirePersistentFrameRenderScope();
+
+    /// <summary>Restores the state captured when this thread entered a persistent frame.</summary>
+    void ReleasePersistentFrameRenderScope(nint previousTarget, nint previousContext) { }
 }
 
-/// <summary>Scope for the backends whose persistent-frame rendering needs no extra setup.</summary>
-internal sealed class PersistentFrameRenderScope : IDisposable
+/// <summary>Restores the caller's rendering state on the same thread at the end of a frame.</summary>
+internal ref struct PersistentFrameRenderScope(
+    IPersistentFrameGraphicsFactory factory, nint previousTarget = 0, nint previousContext = 0)
 {
-    internal static PersistentFrameRenderScope Instance { get; } = new();
+    private IPersistentFrameGraphicsFactory? _factory = factory;
+    private IDisposable? _owned;
+
+    internal static PersistentFrameRenderScope Wrap(IDisposable owned)
+    {
+        return new PersistentFrameRenderScope { _owned = owned };
+    }
 
     public void Dispose()
     {
+        _owned?.Dispose();
+        _owned = null;
+        var owner = _factory;
+        _factory = null;
+        owner?.ReleasePersistentFrameRenderScope(previousTarget, previousContext);
     }
 }
 

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 
 namespace Aprillz.MewUI.Platform;
 
@@ -16,6 +17,7 @@ internal abstract class ManagedUiDispatcher : SynchronizationContext, IDispatche
     private readonly object _timersGate = new();
     private readonly List<ScheduledTimer> _timers = new();
     private long _nextTimerId;
+    private List<Action>? _dueTimerOverflow;
     private Action? _wake;
     private int _wakeRequested;
 
@@ -40,6 +42,13 @@ internal abstract class ManagedUiDispatcher : SynchronizationContext, IDispatche
     /// </summary>
     protected virtual long GetTimestamp() => Stopwatch.GetTimestamp();
 
+    void IDispatcherCore.Post(DispatcherPriority priority, Action<int> callback, int sequence)
+    {
+        _queue.Enqueue(priority, callback, sequence);
+        RequestWake();
+    }
+
+    /// <inheritdoc/>
     public DispatcherOperation BeginInvoke(Action action)
         => BeginInvoke(DispatcherPriority.Normal, action);
 
@@ -74,6 +83,11 @@ internal abstract class ManagedUiDispatcher : SynchronizationContext, IDispatche
             return;
         }
 
+        InvokeFromWorker(action);
+    }
+
+    private void InvokeFromWorker(Action action)
+    {
         using var gate = new ManualResetEventSlim(false);
         Exception? error = null;
         _queue.Enqueue(DispatcherPriority.Input, () =>
@@ -99,8 +113,12 @@ internal abstract class ManagedUiDispatcher : SynchronizationContext, IDispatche
             throw new ArgumentOutOfRangeException(nameof(dueTime), dueTime, "DueTime must be non-negative.");
         }
 
+        return new TimerHandle(this, ScheduleTimer(dueTime, action));
+    }
+
+    private long ScheduleTimer(TimeSpan dueTime, Action action)
+    {
         var id = Interlocked.Increment(ref _nextTimerId);
-        var handle = new TimerHandle(this, id);
 
         var dueAt = dueTime == TimeSpan.Zero
             ? GetTimestamp()
@@ -112,7 +130,7 @@ internal abstract class ManagedUiDispatcher : SynchronizationContext, IDispatche
         }
 
         RequestWake();
-        return handle;
+        return id;
     }
 
     public void ProcessWorkItems()
@@ -248,39 +266,69 @@ internal abstract class ManagedUiDispatcher : SynchronizationContext, IDispatche
         totalTimers = total;
     }
 
+    private const int INLINE_TIMER_COUNT = 4;
+
+    [InlineArray(INLINE_TIMER_COUNT)]
+    private struct DueTimerBuffer
+    {
+        private Action _first;
+    }
+
     private void ProcessDueTimers()
     {
-        List<Action>? dueActions = null;
-        var now = GetTimestamp();
+        DueTimerBuffer callbacks = default;
+        int count = 0;
+        List<Action>? overflow = null;
+        int overflowStart = 0;
+        long now = GetTimestamp();
 
         lock (_timersGate)
         {
-            for (int i = _timers.Count - 1; i >= 0; i--)
+            for (int index = _timers.Count - 1; index >= 0; index--)
             {
-                var timer = _timers[i];
+                var timer = _timers[index];
                 if (timer.Canceled)
                 {
-                    _timers.RemoveAt(i);
+                    _timers.RemoveAt(index);
                     continue;
                 }
 
                 if (timer.DueAtTicks <= now)
                 {
-                    dueActions ??= new List<Action>();
-                    dueActions.Add(timer.Action);
-                    _timers.RemoveAt(i);
+                    if (count < INLINE_TIMER_COUNT)
+                    {
+                        callbacks[count++] = timer.Action;
+                    }
+                    else
+                    {
+                        if (overflow == null)
+                        {
+                            // A nested pump appends its own batch after the pending outer callbacks.
+                            overflow = _dueTimerOverflow ??= [];
+                            overflowStart = overflow.Count;
+                        }
+                        overflow.Add(timer.Action);
+                    }
+                    _timers.RemoveAt(index);
                 }
             }
         }
 
-        if (dueActions == null)
+        try
         {
-            return;
-        }
+            for (int index = 0; index < count; index++)
+                DispatchDueTimer(callbacks[index]);
 
-        for (int i = 0; i < dueActions.Count; i++)
+            if (overflow != null)
+            {
+                for (int index = overflowStart; index < overflow.Count; index++)
+                    DispatchDueTimer(overflow[index]);
+            }
+        }
+        finally
         {
-            DispatchDueTimer(dueActions[i]);
+            if (overflow != null)
+                overflow.RemoveRange(overflowStart, overflow.Count - overflowStart);
         }
     }
 
@@ -322,14 +370,25 @@ internal abstract class ManagedUiDispatcher : SynchronizationContext, IDispatche
     }
 
     public override void Post(SendOrPostCallback d, object? state)
-        => BeginInvoke(() => d(state));
+    {
+        _queue.EnqueueCallback(DispatcherPriority.Normal, d, state);
+        RequestWake();
+    }
 
     public override void Send(SendOrPostCallback d, object? state)
-        => Invoke(() => d(state));
+    {
+        if (IsOnUIThread)
+            d(state);
+        else
+            SendFromWorker(d, state);
+    }
+
+    private void SendFromWorker(SendOrPostCallback callback, object? state)
+        => InvokeFromWorker(() => callback(state));
 
     private readonly record struct ScheduledTimer(long Id, long DueAtTicks, Action Action, bool Canceled = false);
 
-    private sealed class TimerHandle : IDisposable
+    private sealed class TimerHandle : IRearmableTimer
     {
         private ManagedUiDispatcher? _dispatcher;
         private long _id;
@@ -338,6 +397,14 @@ internal abstract class ManagedUiDispatcher : SynchronizationContext, IDispatche
         {
             _dispatcher = dispatcher;
             _id = id;
+        }
+
+        public void Rearm(TimeSpan dueTime, Action action)
+        {
+            if (_dispatcher != null)
+            {
+                _id = _dispatcher.ScheduleTimer(dueTime, action);
+            }
         }
 
         public void Dispose()

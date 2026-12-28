@@ -122,6 +122,10 @@ internal sealed class WrapItemsPresenter : Control, IItemsPresenter
     public void HoldRealizedForReset() => _itemsHost.HoldRealizedForReset();
     public void VisitRealized(Action<Element> visitor) => _itemsHost.VisitRealized(visitor);
     public bool VisitRealized(Func<Element, bool> visitor) => _itemsHost.VisitRealized(visitor);
+    public RealizedItems Realized => _itemsHost.Realized;
+
+    public FrameworkElement? GetRealized(int index) => _itemsHost.GetRealized(index);
+
     public void VisitRealized(Action<int, FrameworkElement> visitor) => _itemsHost.VisitRealized(visitor);
 
     public WrapItemsPresenter()

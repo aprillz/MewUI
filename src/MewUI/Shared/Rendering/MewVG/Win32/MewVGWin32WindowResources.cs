@@ -100,6 +100,25 @@ internal sealed class MewVGWin32WindowResources : IDisposable, IMewVGWindowCache
         }
     }
 
+    internal bool IsWindowWorker { get; private set; }
+    internal WglSwapChain? SwapChain { get; private set; }
+
+    internal void EnableDirectPresentation(nint hdc, int width, int height)
+    {
+        if (!_gl.TryMakeCurrent(hdc))
+        {
+            throw new InvalidOperationException("The window context could not be made current on the render thread.");
+        }
+
+        IsWindowWorker = true;
+        // Sharing a swap chain can serialize on the compositor even with a zero present interval.
+        if (AppContext.TryGetSwitch("Aprillz.MewUI.MewVG.Win32.UseDxInterop", out bool useInterop) &&
+            useInterop && WglSwapChain.IsSupported(hdc))
+        {
+            SwapChain = new WglSwapChain(_hwnd, width, height);
+        }
+    }
+
     public void MakeCurrent(nint hdc) => _gl.MakeCurrent(hdc);
 
     public void ReleaseCurrent() => _gl.ReleaseCurrent();
@@ -163,6 +182,9 @@ internal sealed class MewVGWin32WindowResources : IDisposable, IMewVGWindowCache
                     elsewhere = _makeCurrentElsewhere(_gl.Hglrc);
                     current = elsewhere != null;
                 }
+
+                SwapChain?.Dispose();
+                SwapChain = null;
 
                 // Queued targets made under this context are only released under it, and it goes away here.
                 if (current)

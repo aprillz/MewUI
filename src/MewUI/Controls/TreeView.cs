@@ -698,13 +698,13 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
     public IEnumerable<TreeRowContainer> GetRealizedContainers()
     {
         var rows = new List<TreeRowContainer>();
-        _presenter.VisitRealized((int _, FrameworkElement element) =>
+        foreach (var (_, element) in _presenter.Realized)
         {
             if (element is TreeRowContainer row)
             {
                 rows.Add(row);
             }
-        });
+        }
         return rows;
     }
 
@@ -717,34 +717,38 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
         }
 
         _hoverVisibleIndex = index;
-        _presenter.VisitRealized((visibleIndex, element) =>
+        foreach (var (visibleIndex, element) in _presenter.Realized)
         {
             if (element is ItemContainer container)
             {
                 container.SetIsHovered(visibleIndex == index);
             }
-        });
+        }
     }
 
     private void RefreshContainerSelection()
-        => _presenter.VisitRealized((index, element) =>
+    {
+        foreach (var (index, element) in _presenter.Realized)
         {
             if (element is TreeRowContainer container)
             {
                 container.SetIsSelected(IsItemSelected(index));
                 PrepareContainerForItem(container, container.Item, index);
             }
-        });
+        }
+    }
 
     /// <summary>Re-applies the row state to every realized row container.</summary>
     private void RefreshRowContainerConfiguration()
-        => _presenter.VisitRealized((index, element) =>
+    {
+        foreach (var (index, element) in _presenter.Realized)
         {
             if (element is TreeRowContainer container)
             {
                 PrepareContainerForItem(container, container.Item, index);
             }
-        });
+        }
+    }
 
     internal void VisitRealizedContainers(Action<int, FrameworkElement> visitor)
         => _presenter.VisitRealized(visitor);
@@ -842,12 +846,7 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
 
         _tabFocusHelper = new PendingTabFocusHelper(
             getWindow: () => FindVisualRoot() as Window,
-            getContainer: idx =>
-            {
-                FrameworkElement? container = null;
-                _presenter.VisitRealized((i, el) => { if (i == idx) container = el; });
-                return container;
-            });
+            getContainer: index => _presenter.GetRealized(index));
     }
 
     protected override void OnDispose()
@@ -1354,9 +1353,13 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
                 return padding;
             }
 
-            Thickness? realized = null;
-            _presenter.VisitRealized((int _, FrameworkElement element) => realized ??= (element as ItemContainer)?.Padding);
-            return realized ?? Theme.Metrics.ItemPadding;
+            foreach (var (_, element) in _presenter.Realized)
+            {
+                if (element is ItemContainer container)
+                    return container.Padding;
+            }
+
+            return Theme.Metrics.ItemPadding;
         }
     }
 
@@ -1364,13 +1367,13 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
     private void InvalidateItemStyles()
     {
         _itemStyles.Clear();
-        _presenter.VisitRealized((int _, FrameworkElement element) =>
+        foreach (var (_, element) in _presenter.Realized)
         {
             if (element is ItemContainer container && ReferenceEquals(container.StyleSource, this))
             {
                 container.ResolveAndApplyStyle();
             }
-        });
+        }
     }
 
     protected override void OnMewPropertyChanged(MewProperty property)
@@ -1405,37 +1408,37 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
         }
 
         double max = _observedExtentWidth;
-        _presenter.VisitRealized((index, element) =>
+        foreach (var (index, element) in _presenter.Realized)
         {
             if (index < 0 || index >= _itemsSource.Count)
             {
-                return;
+                continue;
             }
 
             // Use the element's already-measured DesiredSize and Bounds.
             // No re-measurement - the item was measured during the prior layout pass.
-            double w = Math.Max(0, element.DesiredSize.Width);
-            if (w <= 0 && element.Bounds.IsEmpty)
+            double width = Math.Max(0, element.DesiredSize.Width);
+            if (width <= 0 && element.Bounds.IsEmpty)
             {
-                return;
+                continue;
             }
 
             // A row carries the indent and the item padding in its own padding.
-            double rowW = w;
+            double rowWidth = width;
 
-            if (w <= 0)
+            if (width <= 0)
             {
                 // Arranged width is a last resort only: rows stretch to the viewport, so feeding it
                 // back would make the extent track the viewport and grow by the snapping error
                 // every pass.
-                rowW = Math.Max(0, element.Bounds.Width);
+                rowWidth = Math.Max(0, element.Bounds.Width);
             }
 
-            if (rowW > max)
+            if (rowWidth > max)
             {
-                max = rowW;
+                max = rowWidth;
             }
-        });
+        }
 
         _observedExtentWidth = max;
     }
@@ -1575,9 +1578,9 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
         SetHoverVisibleIndex(_hasLastMousePosition && TryHitRow(_lastMousePosition, out int hover, out _) ? hover : -1);
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    private protected override void OnMouseMoveCore(ref PointerInput input)
     {
-        base.OnMouseMove(e);
+        base.OnMouseMoveCore(ref input);
 
         if (!IsEffectivelyEnabled)
         {
@@ -1585,10 +1588,10 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
         }
 
         _hasLastMousePosition = true;
-        _lastMousePosition = e.GetPosition(this);
+        _lastMousePosition = input.GetPosition(this);
 
         int newHover = -1;
-        if (TryHitRow(e.GetPosition(this), out int index, out _))
+        if (TryHitRow(input.GetPosition(this), out int index, out _))
         {
             newHover = index;
         }
@@ -1596,9 +1599,9 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
         SetHoverVisibleIndex(newHover);
     }
 
-    protected override void OnMouseLeave(MouseEventArgs e)
+    private protected override void OnMouseLeaveCore(ref PointerInput input)
     {
-        base.OnMouseLeave(e);
+        base.OnMouseLeaveCore(ref input);
 
         _hasLastMousePosition = false;
         SetHoverVisibleIndex(-1);

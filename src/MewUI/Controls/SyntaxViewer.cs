@@ -551,7 +551,7 @@ public sealed partial class SyntaxViewer : Control, ITextContentAreaOwner, IVisu
         {
             int lineNumber = _document.LineCount == 0
                 ? 0
-                : _document.GetLineByOffset(Math.Clamp(_scrollAnchorOffset, 0, _document.TextLength)).LineNumber;
+                : _document.GetLogicalLineByOffset(Math.Clamp(_scrollAnchorOffset, 0, _document.TextLength)).LineNumber;
             return _view.GetLineY(lineNumber);
         }
         return _view.GetCaretBounds(_scrollAnchorOffset).Y;
@@ -861,12 +861,12 @@ public sealed partial class SyntaxViewer : Control, ITextContentAreaOwner, IVisu
         e.Handled = true;
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    private protected override void OnMouseMoveCore(ref PointerInput input)
     {
-        base.OnMouseMove(e);
-        if (!_dragSelecting || !IsMouseCaptured || !e.LeftButton) return;
-        SetCaretFromPoint(TransformFromRoot(e.Position), true);
-        e.Handled = true;
+        base.OnMouseMoveCore(ref input);
+        if (!_dragSelecting || !IsMouseCaptured || !input.LeftButton) return;
+        SetCaretFromPoint(TransformFromRoot(input.Position), true);
+        input.Handled = true;
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -882,10 +882,10 @@ public sealed partial class SyntaxViewer : Control, ITextContentAreaOwner, IVisu
         if (FindVisualRoot() is Window window) window.ReleaseMouseCapture();
     }
 
-    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    private protected override void OnMouseWheelCore(ref PointerInput input)
     {
-        base.OnMouseWheel(e);
-        if (e.Handled || e.Delta.Y == 0 || _view is null) return;
+        base.OnMouseWheelCore(ref input);
+        if (input.Handled || input.Delta.Y == 0 || _view is null) return;
         double maximum = Math.Max(0, _view.ExtentHeight - _contentBounds.Height);
         // Content that fits has nowhere to scroll, and consuming the wheel there would stop
         // whatever scrolls around it.
@@ -893,10 +893,10 @@ public sealed partial class SyntaxViewer : Control, ITextContentAreaOwner, IVisu
 
         SetVerticalOffset(
             Math.Clamp(
-                _verticalOffset - e.Delta.Y * Theme.Metrics.ScrollWheelStep,
+                _verticalOffset - input.Delta.Y * Theme.Metrics.ScrollWheelStep,
                 0,
                 maximum));
-        e.Handled = true;
+        input.Handled = true;
     }
 
     private void SetCaretFromPoint(Point point, bool extend)

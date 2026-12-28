@@ -75,7 +75,14 @@ internal sealed unsafe class WglOpenGLWindowResources : IOpenGLWindowResources
             throw new InvalidOperationException($"ChoosePixelFormat failed: {Marshal.GetLastWin32Error()}");
         }
 
-        if (!Gdi32.SetPixelFormat(hdc, pixelFormat, ref pfd))
+        // A replacement rendering context inherits the window's immutable pixel format.
+        int existing = Gdi32.GetPixelFormat(hdc);
+        if (existing != 0 && existing != pixelFormat)
+        {
+            throw new InvalidOperationException($"Incompatible window pixel format: {existing}, expected {pixelFormat}.");
+        }
+
+        if (existing == 0 && !Gdi32.SetPixelFormat(hdc, pixelFormat, ref pfd))
         {
             throw new InvalidOperationException($"SetPixelFormat failed: {Marshal.GetLastWin32Error()}");
         }
@@ -261,7 +268,10 @@ internal sealed unsafe class WglOpenGLWindowResources : IOpenGLWindowResources
 
     public void SwapBuffers(nint deviceOrDisplay, nint nativeWindow)
     {
-        _ = Gdi32.SwapBuffers(deviceOrDisplay);
+        if (!Gdi32.SwapBuffers(deviceOrDisplay))
+        {
+            throw new InvalidOperationException($"SwapBuffers failed: {Marshal.GetLastWin32Error()}");
+        }
     }
 
     public void SetSwapInterval(int interval)

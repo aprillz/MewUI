@@ -576,10 +576,10 @@ public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
         base.OnKeyDown(e);
     }
 
-    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    private protected override void OnMouseWheelCore(ref PointerInput input)
     {
-        base.OnMouseWheel(e);
-        if (e.Handled || !IsEffectivelyEnabled || !ChangeOnWheel /*|| IsDropDownOpen*/)
+        base.OnMouseWheelCore(ref input);
+        if (input.Handled || !IsEffectivelyEnabled || !ChangeOnWheel /*|| IsDropDownOpen*/)
         {
             return;
         }
@@ -591,10 +591,10 @@ public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
         }
 
         // Accumulate so trackpad sub-notch swipes don't advance an item per micro-event.
-        int notches = _wheelAccumulator.TakeY(e.Delta.Y);
+        int notches = _wheelAccumulator.TakeY(input.Delta.Y);
         if (notches == 0)
         {
-            e.Handled = true;
+            input.Handled = true;
             return;
         }
 
@@ -605,7 +605,7 @@ public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
             CommitTargetValue(SelectedIndexProperty, next);
         }
 
-        e.Handled = true;
+        input.Handled = true;
     }
 
     protected override void OnDispose()

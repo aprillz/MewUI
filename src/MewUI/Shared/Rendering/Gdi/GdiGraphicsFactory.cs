@@ -1,6 +1,7 @@
 using System.Runtime.Intrinsics;
 
 using Aprillz.MewUI.Native;
+using Aprillz.MewUI.Native.Constants;
 using Aprillz.MewUI.Native.Structs;
 using Aprillz.MewUI.Platform;
 using Aprillz.MewUI.Platform.Win32;
@@ -17,8 +18,35 @@ namespace Aprillz.MewUI.Rendering.Gdi;
 /// by DirectWrite.
 /// </summary>
 public sealed class GdiGraphicsFactory : IGraphicsFactory, ITextBackendFactory, IRenderDevice, IWindowResourceReleaser, IWindowSurfacePresenter,
-    IBackendRenderCacheMaintenance, IPersistentFrameGraphicsFactory, IDisposable
+    IBackendRenderCacheMaintenance, IPersistentFrameGraphicsFactory, Retained.IFrameDevice, IDisposable
 {
+    private bool _offscreenWorker;
+    private IDisposable? _workerFonts;
+
+    Func<IGraphicsFactory> Retained.IFrameDevice.CreateWorkerFactory()
+    {
+        var quality = ImageScaleQuality;
+        var curves = CurveQuality;
+        return () => new GdiGraphicsFactory { _offscreenWorker = true, ImageScaleQuality = quality, CurveQuality = curves };
+    }
+
+    void Retained.IFrameDevice.FlushFrame() => Gdi32.GdiFlush();
+
+    bool Retained.IFrameDevice.TryPresent(WindowRenderTarget target, IRenderSurface surface)
+    {
+        if (target.Surface is not IWin32HdcWindowSurface destination || destination.Hdc == 0 ||
+            destination.TransparentComposition || destination.FrameCompositedTopPixels > 0 ||
+            surface is not GdiPixelRenderSurface frame)
+        {
+            return false;
+        }
+
+        return Gdi32.BitBlt(destination.Hdc, 0, 0, frame.PixelWidth, frame.PixelHeight,
+            frame.Hdc, 0, 0, GdiConstants.SRCCOPY);
+    }
+
+    IImage Retained.IFrameDevice.CreateFrameImage(Retained.FramePixels pixels) => new GdiImage(pixels);
+
     /// <summary>The identifier the backend registers under.</summary>
     public const string BackendIdentifier = "Gdi";
 
@@ -45,8 +73,8 @@ public sealed class GdiGraphicsFactory : IGraphicsFactory, ITextBackendFactory, 
     // instead of through a second surface of the same size.
     bool IPersistentFrameGraphicsFactory.DrawsWindowFramesInPlace => IsDoubleBuffered;
 
-    IDisposable IPersistentFrameGraphicsFactory.AcquirePersistentFrameRenderScope()
-        => PersistentFrameRenderScope.Instance;
+    PersistentFrameRenderScope IPersistentFrameGraphicsFactory.AcquirePersistentFrameRenderScope()
+        => default;
 
     /// <summary>Gets or sets whether windows are drawn through a per-window back buffer; the default is <see langword="true"/>.</summary>
     public bool IsDoubleBuffered { get; set; } = true;
@@ -77,6 +105,13 @@ public sealed class GdiGraphicsFactory : IGraphicsFactory, ITextBackendFactory, 
     {
         if (DirectWriteTextGate.IsSupported)
         {
+            if (_offscreenWorker)
+            {
+                _workerFonts ??= new DirectWriteFontFactory();
+                return ((DirectWriteFontFactory)_workerFonts).CreateFont(family, size, weight, italic, underline,
+                    strikethrough, dpi, gridFitMetrics: true);
+            }
+
             return Win32DirectWriteFonts.CreateFont(family, size, weight, italic, underline, strikethrough, dpi);
         }
 
@@ -293,6 +328,15 @@ public sealed class GdiGraphicsFactory : IGraphicsFactory, ITextBackendFactory, 
     /// <summary>Releases every window's back buffer and the resource cache.</summary>
     public void Dispose()
     {
+        if (_offscreenWorker)
+        {
+            // Window buffers and the shared font factory belong to the UI thread.
+            TextServices.ReleaseIfCreated(this);
+            _renderResourceCache.Dispose();
+            _workerFonts?.Dispose();
+            return;
+        }
+
         ImageSource.RetireRealizationsForFactory(this);
         TextServices.ReleaseIfCreated(this);
         _renderResourceCache.Dispose();

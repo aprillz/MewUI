@@ -8,8 +8,31 @@ namespace Aprillz.MewUI.Rendering.Gdi;
 /// <summary>
 /// GDI bitmap image implementation.
 /// </summary>
-internal sealed class GdiImage : IImage
+internal sealed class GdiImage : IImage, Retained.IFrameImageSource
 {
+    unsafe Retained.FramePixels? Retained.IFrameImageSource.CapturePixels()
+    {
+        if (_disposed || _bits == 0)
+        {
+            return null;
+        }
+
+        EnsureUpToDate();
+        Gdi32.GdiFlush();
+        var bytes = new ReadOnlySpan<byte>((void*)_bits, checked(PixelWidth * PixelHeight * 4));
+        return new Retained.FramePixels(PixelWidth, PixelHeight, bytes.ToArray(), IsOpaque);
+    }
+
+    IImage Retained.IFrameImageSource.CopyForRecording()
+        => new GdiImage(((Retained.IFrameImageSource)this).CapturePixels()
+            ?? throw new ObjectDisposedException(nameof(GdiImage)));
+
+    internal GdiImage(Retained.FramePixels pixels) : this(pixels.Width, pixels.Height)
+    {
+        CopyToDibPremultiplied(pixels.Premultiplied, sourceIsPremultiplied: true);
+        IsOpaque = pixels.Opaque;
+    }
+
     private readonly IPixelBufferSource? _source;
     private nint _bits;
     private bool _disposed;

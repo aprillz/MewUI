@@ -21,11 +21,13 @@ internal struct MONITORINFO
 [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
 internal unsafe struct MONITORINFOEX
 {
+    internal const int DEVICE_NAME_CAPACITY = 32;
+
     public int cbSize;
     public RECT rcMonitor;
     public RECT rcWork;
     public uint dwFlags;
-    public fixed char szDevice[32];
+    public fixed char szDevice[DEVICE_NAME_CAPACITY];
 
     public static MONITORINFOEX Create()
         => new()

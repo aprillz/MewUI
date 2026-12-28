@@ -560,7 +560,7 @@ public sealed partial class SplitPanel : Panel
         _splitter.IsDragging = _splitter.IsMouseCaptured;
     }
 
-    private void Drag(MouseEventArgs e)
+    private void Drag(ref PointerInput input)
     {
         if (!_splitter.IsDragging)
         {
@@ -572,7 +572,7 @@ public sealed partial class SplitPanel : Panel
             return;
         }
 
-        var pos = e.GetPosition(this);
+        var pos = input.GetPosition(this);
         bool isHorizontal = Orientation == Orientation.Horizontal;
         double main = isHorizontal ? pos.X : pos.Y;
 
@@ -665,13 +665,13 @@ public sealed partial class SplitPanel : Panel
             }
         }
 
-        protected override void OnMouseMove(MouseEventArgs e)
+        private protected override void OnMouseMoveCore(ref PointerInput input)
         {
-            base.OnMouseMove(e);
-            if (IsDragging && IsMouseCaptured && e.LeftButton)
+            base.OnMouseMoveCore(ref input);
+            if (IsDragging && IsMouseCaptured && input.LeftButton)
             {
-                _owner.Drag(e);
-                e.Handled = true;
+                _owner.Drag(ref input);
+                input.Handled = true;
             }
         }
 

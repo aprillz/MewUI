@@ -415,9 +415,9 @@ public sealed partial class MenuBar : Control, IVisualTreeHost
         }
     }
 
-    protected override void OnMouseLeave(MouseEventArgs e)
+    private protected override void OnMouseLeaveCore(ref PointerInput input)
     {
-        base.OnMouseLeave(e);
+        base.OnMouseLeaveCore(ref input);
 
         // While the bar has the keys, the highlight is the key selection and stays.
         if (!IsFocused)
@@ -426,20 +426,20 @@ public sealed partial class MenuBar : Control, IVisualTreeHost
         }
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    private protected override void OnMouseMoveCore(ref PointerInput input)
     {
         if (Automation.AutomationGate.IsSupported)
         {
-            QueueHotEntryAnnouncement(e);
+            QueueHotEntryAnnouncement(input.Position);
         }
 
-        base.OnMouseMove(e);
-        if (e.Handled)
+        base.OnMouseMoveCore(ref input);
+        if (input.Handled)
         {
             return;
         }
 
-        int index = HitTestItemIndex(TransformFromRoot(e.Position));
+        int index = HitTestItemIndex(TransformFromRoot(input.Position));
         SetHotIndex(index);
 
         if (_openIndex != -1 && index != -1 && index != _openIndex)

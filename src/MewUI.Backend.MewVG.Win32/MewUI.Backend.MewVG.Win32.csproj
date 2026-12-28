@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <Import Project="..\..\build\MewUI.Common.props" />
 
@@ -65,6 +65,7 @@
     <Compile Include="..\MewUI\Shared\Native\Win32\Gdi32.cs" LinkBase="Native" />
     <Compile Include="..\MewUI\Shared\Native\Win32\Win32Fonts.cs" LinkBase="Native" />
     <Compile Include="..\MewUI\Shared\Native\Win32\OpenGL32.cs" LinkBase="Native" />
+    <Compile Include="..\MewUI\Shared\Native\Win32\Dxgi.cs" LinkBase="Native" />
     <Compile Include="..\MewUI\Shared\Native\Win32\WglDxInterop.cs" LinkBase="Native" />
     <Compile Include="..\MewUI\Shared\Native\Win32\OpenGLExt.Win32.cs" LinkBase="Native" />
     <Compile Include="..\MewUI\Shared\Native\Win32\Kernel32.cs" LinkBase="Native" />

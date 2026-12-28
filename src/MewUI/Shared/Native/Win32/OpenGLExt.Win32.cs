@@ -1,12 +1,7 @@
-using System.Runtime.InteropServices;
-
 namespace Aprillz.MewUI.Native;
 
 internal static unsafe partial class OpenGLExt
 {
-    // opengl32.dll, loaded the first time the driver lookup misses.
-    private static nint _openglLibrary;
-
     private static partial void LoadFunctionPointers()
     {
         _glGenFramebuffers = (delegate* unmanaged<int, uint*, void>)Resolve("glGenFramebuffers");
@@ -64,11 +59,6 @@ internal static unsafe partial class OpenGLExt
         }
 
         // Some drivers leave what opengl32.dll exports itself (glDrawArrays here) out of their own lookup.
-        if (_openglLibrary == 0 && !NativeLibrary.TryLoad("opengl32.dll", out _openglLibrary))
-        {
-            return 0;
-        }
-
-        return NativeLibrary.TryGetExport(_openglLibrary, name, out proc) ? proc : 0;
+        return OpenGL32.TryGetExport(name, out proc) ? proc : 0;
     }
 }

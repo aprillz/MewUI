@@ -54,11 +54,12 @@ internal sealed class CaptureScene
     }
 
     /// <summary>Shows a window with the content, places it beside the scene's other windows and makes it active.</summary>
-    public async Task<Window> ShowAsync(UIElement content)
+    public async Task<Window> ShowAsync(UIElement content, bool activate = true)
     {
         var window = new Window
         {
             Title = "WindowAutomationTest capture",
+            Topmost = !activate,
             StartupLocation = WindowStartupLocation.Manual,
             WindowSize = WindowSize.Fixed(WINDOW_WIDTH, WINDOW_HEIGHT),
             Content = content,
@@ -68,7 +69,16 @@ internal sealed class CaptureScene
         window.MoveTo(60 + _windows.Count * (WINDOW_WIDTH + 40), 80);
         _windows.Add(window);
         await Task.Delay(250);
-        await Input.ActivateAsync(window);
+        if (activate)
+        {
+            await Input.ActivateAsync(window);
+        }
+        else
+        {
+            // Rendering tests sample pixels without moving the pointer or clicking another application.
+            window.Activate();
+            await Task.Delay(150);
+        }
         return window;
     }
 

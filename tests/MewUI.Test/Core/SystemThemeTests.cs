@@ -50,6 +50,25 @@ public sealed class SystemThemeTests
         });
     }
 
+    [TestMethod]
+    public void RepeatedNotificationsWithoutAChange_DoNotAllocatePerPoll()
+    {
+        Run((app, host) =>
+        {
+            app.SetTheme(ThemeVariant.System);
+            for (int index = 0; index < 200; index++)
+                host.Change(ThemeVariant.Light);
+
+            const int POLLS = 2048;
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int index = 0; index < POLLS; index++)
+                host.Change(ThemeVariant.Light);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+            Assert.IsLessThan(POLLS, allocated, $"Allocated {allocated} bytes over {POLLS} unchanged theme notifications.");
+        });
+    }
+
     private static void Run(Action<Application, SystemHost> body)
     {
         TestPlatformHosts.EnsureRegistered();

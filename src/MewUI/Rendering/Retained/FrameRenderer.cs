@@ -562,7 +562,7 @@ internal static class FrameRenderer
     }
 
     /// <summary>Applies a scope as the plan holds it, moved by <paramref name="planShift"/> when its node's frame moved since the plan was built.</summary>
-    private static void ApplyScope(IGraphicsContext context, in CompositionEntry entry, Vector planShift)
+    internal static void ApplyScope(IGraphicsContext context, in CompositionEntry entry, Vector planShift)
     {
         switch (entry.Kind)
         {

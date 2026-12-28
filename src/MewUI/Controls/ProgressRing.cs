@@ -38,6 +38,8 @@ public sealed partial class ProgressRing : RangeBase
     private static readonly StrokeStyle _roundedStroke = new() { LineCap = StrokeLineCap.Round };
 
     private AnimationClock? _clock;
+    private PathGeometry? _arc;
+    private Pen? _arcPen;
 
     static ProgressRing()
     {
@@ -147,10 +149,17 @@ public sealed partial class ProgressRing : RangeBase
         {
             double startRadians = startDegrees * (Math.PI / 180.0);
             double endRadians = (startDegrees + sweepDegrees) * (Math.PI / 180.0);
-            var arc = new PathGeometry();
+            // The recorder snapshots mutable geometry before the next render can edit it.
+            var arc = _arc ??= new PathGeometry();
+            arc.Reset();
             arc.MoveTo(centerX + radius * Math.Cos(startRadians), centerY + radius * Math.Sin(startRadians));
             arc.Arc(centerX, centerY, radius, radius, startRadians, endRadians);
-            context.DrawPath(arc, new Pen(indicator, thickness, _roundedStroke));
+            if (_arcPen == null || _arcPen.Thickness != thickness ||
+                _arcPen.Brush is not SolidColorBrush brush || brush.Color != indicator)
+            {
+                _arcPen = new Pen(indicator, thickness, _roundedStroke);
+            }
+            context.DrawPath(arc, _arcPen);
         }
     }
 

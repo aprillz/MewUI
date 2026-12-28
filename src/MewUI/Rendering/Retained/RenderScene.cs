@@ -436,6 +436,66 @@ internal sealed class RenderScene : IDisposable
         return hasOwn || below;
     }
 
+    /// <summary>Only trade empty space for fewer clips after capture, with all subtree bounds current.</summary>
+    internal void OptimizeDirtyRegion(int replayCostInPixels, double scale, double wholeFrameArea)
+    {
+        // A larger clip can touch another backdrop and invalidate the closure computed for this frame.
+        if (replayCostInPixels > 0 && _backdropsInPaintOrder.Count == 0)
+        {
+            _dirtyRegion.Optimize(this, replayCostInPixels, scale, wholeFrameArea);
+        }
+    }
+
+    internal bool AddsReplayWork(Rect first, Rect second, Rect union)
+    {
+        if (Root != null && FindNode(Root) is VisualNode root && AddsReplayWork(root, first, second, union))
+        {
+            return true;
+        }
+
+        for (int i = 0; i < LayerRoots.Count; i++)
+        {
+            if (FindNode(LayerRoots[i]) is VisualNode layer && AddsReplayWork(layer, first, second, union))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool AddsReplayWork(VisualNode node, Rect first, Rect second, Rect union)
+    {
+        // Use the same visible, shifted subtree bounds as FrameRenderer.ReplayNode. A subtree
+        // entirely inside either old clip cannot introduce any new draws.
+        var bounds = node.ShiftedSurfaceSubtreeBounds;
+        if (!node.State.IsVisible || bounds.Width <= 0 || bounds.Height <= 0 || !bounds.IntersectsWith(union) ||
+            first.Contains(bounds) || second.Contains(bounds))
+        {
+            return false;
+        }
+
+        if (!bounds.IntersectsWith(first) && !bounds.IntersectsWith(second))
+        {
+            return true;
+        }
+
+        if (!node.StateBakedIntoContent)
+        {
+            var entries = node.Plan.Entries;
+            for (int i = 0; i < entries.Length; i++)
+            {
+                if (entries[i].Kind == CompositionEntryKind.Child && entries[i].Child is UIElement child &&
+                    node.FindChildNode(this, i, child) is VisualNode next && AddsReplayWork(next, first, second, union))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     internal void ResetDirtyRegion()
     {
         _dirtyBounds = default;

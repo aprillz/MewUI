@@ -14,7 +14,7 @@ namespace Aprillz.MewUI.Rendering.Gdi;
 /// <summary>
 /// GDI+ graphics context (vector/clip quality), while keeping GDI text measurement/rendering.
 /// </summary>
-internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, IPartialPresentContext, ITargetSnapshotContext
+internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, IPartialPresentContext, ITargetSnapshotContext, Retained.IRectangleBatch
 {
     private readonly nint _hwnd;
     private readonly bool _ownsDc;
@@ -38,6 +38,8 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
     private nint _graphics;
     private nint _gpBitmap;
     private bool _pixelSurfaceDirtied;
+    private RECT _pixelClip;
+    private bool _complexClip;
     private readonly Stack<GraphicsStateSnapshot> _states = CollectionPool<Stack<GraphicsStateSnapshot>>.Rent();
     private readonly double _dpiScale;
 
@@ -164,6 +166,7 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
     protected override void OnBeginFrame(IRenderTarget target)
     {
         _opaqueBackdropDepth = 0;
+        ResetPixelClip();
         if (_pixelSurface != null &&
             _pixelSurface.DibBits != 0 &&
             !_pixelSurface.PreserveContentsOnBeginFrame)
@@ -293,6 +296,8 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
         _states.Push(new GraphicsStateSnapshot
         {
             GdiPlusState = state,
+            PixelClip = _pixelClip,
+            ComplexClip = _complexClip,
         });
     }
 
@@ -306,6 +311,8 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
         }
 
         var state = _states.Pop();
+        _pixelClip = state.PixelClip;
+        _complexClip = state.ComplexClip;
 
         if (_graphics != 0 && state.GdiPlusState != 0)
         {
@@ -326,7 +333,10 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
         }
 
         var r = ToDeviceRect(rect);
-        GdiPlusInterop.GdipSetClipRectI(_graphics, r.left, r.top, r.Width, r.Height, GdiPlusInterop.CombineMode.Intersect);
+        int status = GdiPlusInterop.GdipSetClipRectI(_graphics, r.left, r.top, r.Width, r.Height, GdiPlusInterop.CombineMode.Intersect);
+        _complexClip |= status != 0 || !_stateManager.Transform.IsIdentity;
+        _pixelClip = new RECT(Math.Max(_pixelClip.left, r.left), Math.Max(_pixelClip.top, r.top),
+            Math.Min(_pixelClip.right, r.right), Math.Min(_pixelClip.bottom, r.bottom));
     }
 
     protected override void SetClipRoundedRectCore(Rect rect, double radiusX, double radiusY)
@@ -358,6 +368,7 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
         {
             AddRoundedRectPathI(path, r.left, r.top, r.Width, r.Height, ellipseW, ellipseH);
             GdiPlusInterop.GdipClosePathFigure(path);
+            _complexClip = true;
             GdiPlusInterop.GdipSetClipPath(_graphics, path, GdiPlusInterop.CombineMode.Intersect);
         }
         finally
@@ -390,6 +401,7 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
         try
         {
             BuildGdipPath(gdipPath, path);
+            _complexClip = true;
             GdiPlusInterop.GdipSetClipPath(_graphics, gdipPath, GdiPlusInterop.CombineMode.Intersect);
         }
         finally
@@ -449,8 +461,15 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
         }
     }
 
+    private void ResetPixelClip()
+    {
+        _pixelClip = new RECT(0, 0, _pixelWidth, _pixelHeight);
+        _complexClip = false;
+    }
+
     protected override void ResetClipCore()
     {
+        ResetPixelClip();
         if (EnsureGraphics())
         {
             GdiPlusInterop.GdipResetClip(_graphics);
@@ -673,6 +692,47 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
                 ReleasePen(pen, ownsPen);
             }
         }
+    }
+
+    unsafe bool Retained.IRectangleBatch.TryFillRectangles(ReadOnlySpan<Retained.RenderCommand> commands, ReadOnlySpan<Color> colors)
+    {
+        if (_complexClip || !_stateManager.Transform.IsIdentity || HasOpacityLayer || GlobalAlpha != 1f || _transparentComposition ||
+            !TryGetTargetBits(out var bits, out int width, out int height, out _) ||
+            width != _pixelWidth || height != _pixelHeight)
+        {
+            return false;
+        }
+
+        // Finish native writes once for the whole run before touching the shared bitmap.
+        Gdi32.GdiFlush();
+        var pixels = new Span<uint>((void*)bits, checked(width * height));
+        for (int index = 0; index < commands.Length; index++)
+        {
+            ref readonly var command = ref commands[index];
+            if (CullFillRectangle(command.Bounds))
+            {
+                continue;
+            }
+
+            var area = ToDeviceRect(command.Bounds);
+            int left = Math.Max(_pixelClip.left, area.left);
+            int right = Math.Min(_pixelClip.right, area.right);
+            int top = Math.Max(_pixelClip.top, area.top);
+            int bottom = Math.Min(_pixelClip.bottom, area.bottom);
+            if (left >= right || top >= bottom)
+            {
+                continue;
+            }
+
+            uint color = ToArgb(colors.IsEmpty ? command.Color : colors[index]);
+            for (int row = top; row < bottom; row++)
+            {
+                pixels.Slice(row * _pixelWidth + left, right - left).Fill(color);
+            }
+        }
+
+        _pixelSurfaceDirtied |= _pixelSurface != null;
+        return true;
     }
 
     protected override void FillRectangleCore(Rect rect, Color color)
@@ -3264,6 +3324,8 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
     private readonly struct GraphicsStateSnapshot
     {
         public required uint GdiPlusState { get; init; }
+        public required RECT PixelClip { get; init; }
+        public required bool ComplexClip { get; init; }
     }
 
     #region BackBuffer (double-buffering)
@@ -3506,12 +3568,14 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
                 return cached.Handle;
             }
 
+            CachedHandle? spare = null;
             while (_pens.Count >= GdiRenderingConstants.MaxCachedPens && _penLru.Last != null)
             {
                 var oldKey = _penLru.Last.Value;
                 if (_pens.Remove(oldKey, out var old) && old.Handle != 0)
                 {
                     GdiPlusInterop.GdipDeletePen(old.Handle);
+                    spare = old;
                 }
                 _penLru.RemoveLast();
             }
@@ -3521,8 +3585,18 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
                 return 0;
             }
 
-            var node = _penLru.AddFirst(key);
-            _pens[key] = new CachedHandle { Handle = handle, PenNode = node };
+            if (spare != null)
+            {
+                spare.Handle = handle;
+                spare.PenNode!.Value = key;
+                _penLru.AddFirst(spare.PenNode);
+                _pens[key] = spare;
+            }
+            else
+            {
+                var node = _penLru.AddFirst(key);
+                _pens[key] = new CachedHandle { Handle = handle, PenNode = node };
+            }
             return handle;
         }
 
@@ -3540,12 +3614,14 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
                 return cached.Handle;
             }
 
+            CachedHandle? spare = null;
             while (_brushes.Count >= GdiRenderingConstants.MaxCachedBrushes && _brushLru.Last != null)
             {
                 var oldKey = _brushLru.Last.Value;
                 if (_brushes.Remove(oldKey, out var old) && old.Handle != 0)
                 {
                     GdiPlusInterop.GdipDeleteBrush(old.Handle);
+                    spare = old;
                 }
                 _brushLru.RemoveLast();
             }
@@ -3555,8 +3631,18 @@ internal sealed class GdiPlusGraphicsContext : GraphicsContextBase, ITransparent
                 return 0;
             }
 
-            var node = _brushLru.AddFirst(argb);
-            _brushes[argb] = new CachedHandle { Handle = handle, BrushNode = node };
+            if (spare != null)
+            {
+                spare.Handle = handle;
+                spare.BrushNode!.Value = argb;
+                _brushLru.AddFirst(spare.BrushNode);
+                _brushes[argb] = spare;
+            }
+            else
+            {
+                var node = _brushLru.AddFirst(argb);
+                _brushes[argb] = new CachedHandle { Handle = handle, BrushNode = node };
+            }
             return handle;
         }
 

@@ -290,16 +290,16 @@ public abstract class SingleLineTextBase : TextBase, ITextContentAreaOwner
         e.Handled = true;
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    private protected override void OnMouseMoveCore(ref PointerInput input)
     {
-        base.OnMouseMove(e);
-        if (!_dragSelecting || !IsMouseCaptured || !e.LeftButton)
+        base.OnMouseMoveCore(ref input);
+        if (!_dragSelecting || !IsMouseCaptured || !input.LeftButton)
         {
             return;
         }
-        AutoScroll(TransformFromRoot(e.Position));
-        SetCaretFromPoint(TransformFromRoot(e.Position), true);
-        e.Handled = true;
+        AutoScroll(TransformFromRoot(input.Position));
+        SetCaretFromPoint(TransformFromRoot(input.Position), true);
+        input.Handled = true;
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -417,8 +417,10 @@ public abstract class SingleLineTextBase : TextBase, ITextContentAreaOwner
             return;
         }
         var selection = _editor.Selection;
-        foreach (var line in _view.MaterializedLines)
+        var lines = _view.MaterializedLines;
+        for (int index = 0; index < lines.Count; index++)
         {
+            var line = lines[index];
             TextPaintSpan[] paint = CreatePaintSpans(line, selection);
             double lineHeight = line.VisualLines.Count == 0 ? 0 : line.VisualLines[0].Bounds.Height;
             double top = _contentBounds.Y + Math.Max(0, (_contentBounds.Height - lineHeight) / 2);

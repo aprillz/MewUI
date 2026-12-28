@@ -246,21 +246,33 @@ public sealed partial class Win32PlatformHost : IPlatformHost
         {
             if (scheduler.RunsContinuously(AnyWindowOnScreen()))
             {
+                bool anyWindowOnScreen;
                 try
                 {
                     ProcessMessages();
+                    if (!_running) break;
+
+                    // Dispatch may have ended continuous rendering. Hand pending invalidations
+                    // back to the request-driven path before choosing who paces the next frame.
+                    anyWindowOnScreen = AnyWindowOnScreen();
+                    if (!scheduler.RunsContinuously(anyWindowOnScreen))
+                    {
+                        SchedulePendingFrames(scheduler);
+                        continue;
+                    }
                 }
                 catch (Exception ex)
                 {
                     if (!HandleLoopException(app, ex)) break;
+                    continue;
                 }
-                if (!_running) break;
 
-                int fps = scheduler.EffectiveFrameCap(GetDisplayRefreshHz(), AnyWindowOnScreen());
+                int fps = GetFrameCap(scheduler, anyWindowOnScreen);
+                bool canWait = false;
                 try
                 {
                     scheduler.LoopPacesFrames = fps > 0;
-                    RenderContinuousWindows(scheduler);
+                    canWait = RenderContinuousWindows(scheduler);
                 }
                 catch (Exception ex)
                 {
@@ -295,31 +307,32 @@ public sealed partial class Win32PlatformHost : IPlatformHost
                 }
                 else
                 {
-                    // No cap means VSync was turned off, which asks for every frame the machine can
-                    // produce. Every window renders on every pass in that mode, so this does not idle.
-                    WaitForMessagesOrRender(0, renderOnSignal: false);
+                    // Input, worker completion and render requests all wake this wait.
+                    uint timeout = canWait && _running && _dispatcher?.HasDeferredWork != true ? uint.MaxValue : 0;
+                    WaitForMessagesOrRender(timeout, renderOnSignal: false);
                 }
             }
             else
             {
-                WaitForMessagesOrRender(_dispatcher?.HasDeferredWork == true ? 0 : 0xFFFFFFFF, renderOnSignal: true);
-
                 try
                 {
-                    ProcessMessages();
+                    WaitForMessagesOrRender(_dispatcher?.HasDeferredWork == true ? 0 : 0xFFFFFFFF, renderOnSignal: true);
+                    if (_running)
+                    {
+                        ProcessMessages();
+                    }
                     if (_running && _dispatcher?.HasDeferredWork == true)
                     {
                         _dispatcher.ResumeDeferredWork();
+                    }
+                    if (_running)
+                    {
+                        SchedulePendingFrames(scheduler);
                     }
                 }
                 catch (Exception ex)
                 {
                     if (!HandleLoopException(app, ex)) break;
-                }
-
-                if (_running && AnyWindowNeedsRender())
-                {
-                    RequestRender();
                 }
             }
         }
@@ -560,17 +573,28 @@ public sealed partial class Win32PlatformHost : IPlatformHost
         return false;
     }
 
-    private bool AnyWindowNeedsRender()
+    private void SchedulePendingFrames(RenderLoopSettings settings)
     {
+        long earliest = long.MaxValue;
         foreach (var backend in _windows.Values)
         {
             if (backend.HasFrameDue)
             {
-                return true;
+                earliest = Math.Min(earliest, backend.NextRequestedFrameTicks);
             }
         }
 
-        return false;
+        if (earliest == long.MaxValue)
+        {
+            return;
+        }
+
+        RequestRender();
+        // Leave the request signaled while waiting. A message can make another window ready sooner.
+        if (earliest > 0 && !settings.IsContinuous)
+        {
+            WaitForFrameBudget(earliest, Stopwatch.Frequency, returnOnMessage: true);
+        }
     }
 
     private void RenderInvalidatedWindows()
@@ -596,7 +620,27 @@ public sealed partial class Win32PlatformHost : IPlatformHost
 
         for (int i = 0; i < _renderBackends.Count; i++)
         {
-            _renderBackends[i].RenderIfNeeded();
+            var backend = _renderBackends[i];
+            if (backend.UseHostFramePacing)
+            {
+                long now = Stopwatch.GetTimestamp();
+                long deadline = backend.NextRequestedFrameTicks;
+                int fps = GetFrameCap(_app!.RenderLoopSettings, anyWindowOnScreen: true);
+                long interval = fps > 0 ? Stopwatch.Frequency / fps : 0;
+                if (deadline > now && deadline - now <= interval)
+                {
+                    continue;
+                }
+
+                // Keep a steady cadence across timer jitter, but never catch up after an idle period.
+                backend.NextRequestedFrameTicks = (deadline <= now && now - deadline < interval / 2 ? deadline : now) + interval;
+            }
+            else
+            {
+                backend.NextRequestedFrameTicks = 0;
+            }
+
+            backend.RenderIfNeeded();
         }
     }
 
@@ -623,23 +667,45 @@ public sealed partial class Win32PlatformHost : IPlatformHost
     /// Advances the shared animation pulse and renders every window that it or an invalidation asks to draw.
     /// A window's native move or size loop calls this from its timer, since the loop keeps this host's pump from running.
     /// </summary>
-    internal void RenderContinuousWindows(RenderLoopSettings settings)
+    /// <returns>Whether every window can wait for a message or an invalidation.</returns>
+    internal bool RenderContinuousWindows(RenderLoopSettings settings)
     {
         using var pulse = AnimationManager.Instance.BeginPulse(settings);
 
+        // VSync off removes the frame cap. It does not require recapturing an unchanged
+        // worker scene. Explicit continuous rendering and animation still own their pulses.
+        bool uncappedOnly = !settings.VSyncEnabled && settings.TargetFps <= 0 &&
+            !settings.Continuous && !settings.AnimationActive && !pulse.HasApplicationRenderDemand;
         _renderBackends.Clear();
         foreach (var backend in _windows.Values)
         {
-            if (backend.IsOnScreen && pulse.ShouldRender(backend.Window, backend.NeedsRender))
+            if (!backend.IsOnScreen)
+            {
+                continue;
+            }
+
+            if (uncappedOnly && !backend.NeedsRender && backend.Window.CanWaitForWindowInvalidation)
+            {
+                continue;
+            }
+
+            if (pulse.ShouldRender(backend.Window, backend.NeedsRender))
             {
                 _renderBackends.Add(backend);
             }
+        }
+
+        if (uncappedOnly && _windows.Count != 0 && _renderBackends.Count == 0)
+        {
+            return true;
         }
 
         for (int i = 0; i < _renderBackends.Count; i++)
         {
             _renderBackends[i].RenderNow();
         }
+
+        return false;
     }
 
     /// <summary>
@@ -647,7 +713,7 @@ public sealed partial class Win32PlatformHost : IPlatformHost
     /// to well under a millisecond; where the system has none the wait falls back to the millisecond
     /// timeout, whose ~15.6 ms granularity is the historical behaviour.
     /// </summary>
-    private void WaitForFrameBudget(long deadlineTicks, long ticksPerSecond)
+    private void WaitForFrameBudget(long deadlineTicks, long ticksPerSecond, bool returnOnMessage = false)
     {
         nint timer = EnsureFrameBudgetTimer();
 
@@ -698,6 +764,10 @@ public sealed partial class Win32PlatformHost : IPlatformHost
                 // untouched would wake this wait again at once and spend the rest of the budget spinning.
                 // The dispatcher posts one wake message per animated frame, which is exactly that case.
                 ProcessMessages();
+                if (returnOnMessage)
+                {
+                    return;
+                }
             }
         }
     }
@@ -716,6 +786,11 @@ public sealed partial class Win32PlatformHost : IPlatformHost
             return User32.MsgWaitForMultipleObjectsEx(1, handles, timeoutMs, WaitConstants.QS_ALLINPUT, WaitConstants.MWMO_INPUTAVAILABLE);
         }
     }
+
+    private int GetFrameCap(RenderLoopSettings settings, bool anyWindowOnScreen)
+        => settings.EffectiveFrameCap(
+            (settings.VSyncEnabled || !anyWindowOnScreen) && settings.TargetFps <= 0 ? GetDisplayRefreshHz() : 0,
+            anyWindowOnScreen);
 
     /// <summary>
     /// Returns the refresh rate the loop should hold itself to: the fastest among the monitors currently
@@ -746,8 +821,11 @@ public sealed partial class Win32PlatformHost : IPlatformHost
                 continue;
             }
 
-            string device = new string(info.szDevice, 0, 32).TrimEnd('\0');
-            best = Math.Max(best, ReadRefreshHz(device));
+            // CreateDCW reads a null-terminated name without a length parameter.
+            if (new ReadOnlySpan<char>(info.szDevice, MONITORINFOEX.DEVICE_NAME_CAPACITY).Contains('\0'))
+            {
+                best = Math.Max(best, ReadRefreshHz(info.szDevice));
+            }
         }
 
         if (best == 0)
@@ -760,7 +838,7 @@ public sealed partial class Win32PlatformHost : IPlatformHost
     }
 
     /// <summary>Reads one display device's refresh rate, or the primary monitor's when the name is null.</summary>
-    private static int ReadRefreshHz(string? deviceName)
+    private static unsafe int ReadRefreshHz(char* deviceName)
     {
         nint hdc = deviceName == null ? User32.GetDC(0) : Gdi32.CreateDC(deviceName, deviceName, null, 0);
         if (hdc == 0)
@@ -853,10 +931,6 @@ public sealed partial class Win32PlatformHost : IPlatformHost
                 if (renderOnSignal)
                 {
                     RenderInvalidatedWindows();
-                    if (AnyWindowNeedsRender())
-                    {
-                        RequestRender();
-                    }
                 }
             }
         }

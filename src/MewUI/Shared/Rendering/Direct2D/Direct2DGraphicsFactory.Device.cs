@@ -217,21 +217,27 @@ public sealed unsafe partial class Direct2DGraphicsFactory : ID3D11RenderTargetD
     /// offscreen surface inside the scope); it no longer picks between two different contexts -
     /// every thread's context is created the same way whether or not a scope is active.</summary>
     public IDisposable AcquireBackgroundRenderScope()
+        => EnterBackgroundRenderScope() ? new BackgroundRenderScope(this) : Direct2DNoOpRenderScope.Instance;
+
+    private bool EnterBackgroundRenderScope()
+    {
+        var state = GetThreadState();
+        if (state.BackgroundScopeDepth == 0 && GetOrCreateCurrentThreadDeviceContext() == 0)
+        {
+            return false;
+        }
+
+        state.BackgroundScopeDepth++;
+        return true;
+    }
+
+    private void LeaveBackgroundRenderScope()
     {
         var state = GetThreadState();
         if (state.BackgroundScopeDepth > 0)
         {
-            state.BackgroundScopeDepth++;
-            return new BackgroundRenderScope(this);
+            state.BackgroundScopeDepth--;
         }
-
-        if (GetOrCreateCurrentThreadDeviceContext() == 0)
-        {
-            return Direct2DNoOpRenderScope.Instance;
-        }
-
-        state.BackgroundScopeDepth = 1;
-        return new BackgroundRenderScope(this);
     }
 
     private sealed class BackgroundRenderScope : IDisposable
@@ -245,11 +251,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : ID3D11RenderTargetD
         {
             if (_disposed) return;
             _disposed = true;
-            var state = _factory.GetThreadState();
-            if (state.BackgroundScopeDepth > 0)
-            {
-                state.BackgroundScopeDepth--;
-            }
+            _factory.LeaveBackgroundRenderScope();
             // Device context stays cached for reuse by the next scope on this thread.
         }
     }

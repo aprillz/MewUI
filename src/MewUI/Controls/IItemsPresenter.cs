@@ -84,7 +84,54 @@ internal interface IItemsPresenter : IScrollContent, IVisualTreeHost
 
     bool VisitRealized(Func<Element, bool> visitor);
 
+    RealizedItems Realized { get; }
+
+    FrameworkElement? GetRealized(int index);
+
     void VisitRealized(Action<int, FrameworkElement> visitor);
 
     event Action<Point>? OffsetCorrectionRequested;
+}
+
+/// <summary>Enumerates the current containers in item order, borrowing the presenter's sorted indices during the walk.</summary>
+internal ref struct RealizedItems
+{
+    private readonly List<FrameworkElement>? _containers;
+    private readonly Dictionary<int, FrameworkElement>? _realized;
+    private readonly ReadOnlySpan<int> _indices;
+    private int _next;
+
+    internal RealizedItems(List<FrameworkElement> containers) => _containers = containers;
+
+    internal RealizedItems(Dictionary<int, FrameworkElement> realized, ReadOnlySpan<int> indices)
+    {
+        _realized = realized;
+        _indices = indices;
+    }
+
+    public readonly RealizedItems GetEnumerator() => this;
+
+    public (int Index, FrameworkElement Element) Current { get; private set; }
+
+    public bool MoveNext()
+    {
+        if (_containers != null)
+        {
+            if (_next >= _containers.Count)
+                return false;
+
+            Current = (_next, _containers[_next]);
+        }
+        else
+        {
+            if (_next >= _indices.Length)
+                return false;
+
+            int index = _indices[_next];
+            Current = (index, _realized![index]);
+        }
+
+        _next++;
+        return true;
+    }
 }

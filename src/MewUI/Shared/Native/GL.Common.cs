@@ -146,3 +146,73 @@ internal static class GL
         return p == 0 ? null : Marshal.PtrToStringAnsi(p);
     }
 }
+
+#if MEWUI_OPENGL_WIN32 || MEWUI_OPENGL_X11
+// The desktop ABI exports these core operations directly. Keep one binding per library across
+// contexts and threads, including when a caller is recompiled during presentation.
+internal static unsafe partial class GLNative
+{
+    private static class Frame
+    {
+        internal static readonly delegate* unmanaged<int, int, int, int, void> Viewport =
+            (delegate* unmanaged<int, int, int, int, void>)GetFrameProc("glViewport");
+        internal static readonly delegate* unmanaged<int, int, int, int, void> Scissor =
+            (delegate* unmanaged<int, int, int, int, void>)GetFrameProc("glScissor");
+        internal static readonly delegate* unmanaged<uint, void> Enable =
+            (delegate* unmanaged<uint, void>)GetFrameProc("glEnable");
+        internal static readonly delegate* unmanaged<uint, void> Disable =
+            (delegate* unmanaged<uint, void>)GetFrameProc("glDisable");
+        internal static readonly delegate* unmanaged<byte, byte, byte, byte, void> ColorMask =
+            (delegate* unmanaged<byte, byte, byte, byte, void>)GetFrameProc("glColorMask");
+        internal static readonly delegate* unmanaged<float, float, float, float, void> ClearColor =
+            (delegate* unmanaged<float, float, float, float, void>)GetFrameProc("glClearColor");
+        internal static readonly delegate* unmanaged<uint, void> Clear =
+            (delegate* unmanaged<uint, void>)GetFrameProc("glClear");
+        internal static readonly delegate* unmanaged<uint, int*, void> GetIntegerv =
+            (delegate* unmanaged<uint, int*, void>)GetFrameProc("glGetIntegerv");
+        internal static readonly delegate* unmanaged<uint, uint, void> BindTexture =
+            (delegate* unmanaged<uint, uint, void>)GetFrameProc("glBindTexture");
+        internal static readonly delegate* unmanaged<uint, uint, int, void> TexParameteri =
+            (delegate* unmanaged<uint, uint, int, void>)GetFrameProc("glTexParameteri");
+        internal static readonly delegate* unmanaged<int, uint*, void> GenTextures =
+            (delegate* unmanaged<int, uint*, void>)GetFrameProc("glGenTextures");
+        internal static readonly delegate* unmanaged<int, uint*, void> DeleteTextures =
+            (delegate* unmanaged<int, uint*, void>)GetFrameProc("glDeleteTextures");
+        internal static readonly delegate* unmanaged<void> Flush =
+            (delegate* unmanaged<void>)GetFrameProc("glFlush");
+    }
+
+    public static void Viewport(int x, int y, int width, int height) => Frame.Viewport(x, y, width, height);
+    public static void Scissor(int x, int y, int width, int height) => Frame.Scissor(x, y, width, height);
+    public static void Enable(uint cap) => Frame.Enable(cap);
+    public static void Disable(uint cap) => Frame.Disable(cap);
+    public static void ClearColor(float red, float green, float blue, float alpha) => Frame.ClearColor(red, green, blue, alpha);
+    public static void Clear(uint mask) => Frame.Clear(mask);
+    public static void Flush() => Frame.Flush();
+    public static void GetIntegerv(uint pname, int* data) => Frame.GetIntegerv(pname, data);
+
+    public static void BindTexture(uint target, uint texture) => Frame.BindTexture(target, texture);
+    public static void TexParameteri(uint target, uint pname, int param) => Frame.TexParameteri(target, pname, param);
+
+    public static void GenTextures(int count, out uint textures)
+    {
+        fixed (uint* pointer = &textures)
+            Frame.GenTextures(count, pointer);
+    }
+
+    public static void DeleteTextures(int count, ref uint textures)
+    {
+        fixed (uint* pointer = &textures)
+            Frame.DeleteTextures(count, pointer);
+    }
+
+    public static void GetIntegerv(uint pname, out int data)
+    {
+        fixed (int* pointer = &data)
+            Frame.GetIntegerv(pname, pointer);
+    }
+
+    public static void ColorMask(bool red, bool green, bool blue, bool alpha)
+        => Frame.ColorMask((byte)(red ? 1 : 0), (byte)(green ? 1 : 0), (byte)(blue ? 1 : 0), (byte)(alpha ? 1 : 0));
+}
+#endif

@@ -283,17 +283,17 @@ public sealed partial class Slider : RangeBase
         e.Handled = true;
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    private protected override void OnMouseMoveCore(ref PointerInput input)
     {
-        base.OnMouseMove(e);
+        base.OnMouseMoveCore(ref input);
 
-        if (!IsEffectivelyEnabled || !_isDragging || !IsMouseCaptured || !e.LeftButton)
+        if (!IsEffectivelyEnabled || !_isDragging || !IsMouseCaptured || !input.LeftButton)
         {
             return;
         }
 
-        SetValueFromPosition(TransformFromRoot(e.Position));
-        e.Handled = true;
+        SetValueFromPosition(TransformFromRoot(input.Position));
+        input.Handled = true;
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -329,21 +329,21 @@ public sealed partial class Slider : RangeBase
         }
     }
 
-    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    private protected override void OnMouseWheelCore(ref PointerInput input)
     {
-        base.OnMouseWheel(e);
-        if (e.Handled || !IsEffectivelyEnabled || e.Delta.Y == 0 || !ChangeOnWheel)
+        base.OnMouseWheelCore(ref input);
+        if (input.Handled || !IsEffectivelyEnabled || input.Delta.Y == 0 || !ChangeOnWheel)
         {
             return;
         }
 
-        int notches = _wheelAccumulator.TakeY(e.Delta.Y);
+        int notches = _wheelAccumulator.TakeY(input.Delta.Y);
         if (notches != 0)
         {
             SetValueInternal(Value + notches * GetKeyboardSmallStep(), true);
         }
 
-        e.Handled = true;
+        input.Handled = true;
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -449,9 +449,9 @@ public sealed partial class Slider : RangeBase
         base.OnDispose();
     }
 
-    protected override void OnMouseLeave(MouseEventArgs e)
+    private protected override void OnMouseLeaveCore(ref PointerInput input)
     {
-        base.OnMouseLeave(e);
+        base.OnMouseLeaveCore(ref input);
         if (!_isDragging)
         {
             SetPressed(false);

@@ -336,23 +336,23 @@ public sealed class ColorWheel : FrameworkElement
         }
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    private protected override void OnMouseMoveCore(ref PointerInput input)
     {
-        base.OnMouseMove(e);
-        if (!IsEffectivelyEnabled || !IsMouseCaptured || !e.LeftButton)
+        base.OnMouseMoveCore(ref input);
+        if (!IsEffectivelyEnabled || !IsMouseCaptured || !input.LeftButton)
             return;
 
-        var (px, py) = ToPixelPosition(TransformFromRoot(e.Position));
+        var (px, py) = ToPixelPosition(TransformFromRoot(input.Position));
 
         if (_isDraggingHue)
         {
             UpdateHueFromPixel(px, py);
-            e.Handled = true;
+            input.Handled = true;
         }
         else if (_isDraggingTriangle)
         {
             UpdateTriangleFromPixel(px, py);
-            e.Handled = true;
+            input.Handled = true;
         }
     }
 

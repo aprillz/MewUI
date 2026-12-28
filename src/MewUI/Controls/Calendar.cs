@@ -816,15 +816,15 @@ public sealed partial class Calendar : Control, IVisualTreeHost
 
     #region Mouse
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    private protected override void OnMouseMoveCore(ref PointerInput input)
     {
-        base.OnMouseMove(e);
-        SetHotCell(HitTestCell(TransformFromRoot(e.Position)));
+        base.OnMouseMoveCore(ref input);
+        SetHotCell(HitTestCell(TransformFromRoot(input.Position)));
     }
 
-    protected override void OnMouseLeave(MouseEventArgs e)
+    private protected override void OnMouseLeaveCore(ref PointerInput input)
     {
-        base.OnMouseLeave(e);
+        base.OnMouseLeaveCore(ref input);
         SetHotCell(-1);
     }
 

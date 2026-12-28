@@ -56,10 +56,6 @@ internal static unsafe class OpenGLPboExt
     // Optional: a driver without it leaves HasServerWait false.
     private static delegate* unmanaged[Stdcall]<nint, uint, ulong, void> _glWaitSync;
 
-    // GL 1.1 functions (texture management) are NOT loaded here - wglGetProcAddress
-    // on Win32 explicitly returns 0 for the GL 1.1 ABI. They're routed through the
-    // existing OpenGL32 / LibGL DllImport wrappers via the platform helpers below.
-
     private static bool _loaded;
     private static bool _available;
 
@@ -144,63 +140,16 @@ internal static unsafe class OpenGLPboExt
     /// <summary>Makes the commands that follow on the current context run after <paramref name="sync"/> is signaled.</summary>
     public static void WaitSync(nint sync) => _glWaitSync(sync, 0, GL_TIMEOUT_IGNORED);
 
-    // GL 1.1 functions go through the platform's existing DllImport wrappers - these
-    // are exported directly from opengl32.dll / libGL.so.1 and never returned by
-    // wglGetProcAddress (per Win32 GL spec).
-    public static void GenTextures(int n, uint* textures)
-    {
-#if MEWUI_OPENGL_WIN32
-        OpenGL32.glGenTextures(n, out *textures);
-#elif MEWUI_OPENGL_X11
-        LibGL.glGenTextures(n, out *textures);
-#elif MEWUI_OPENGL_EGL
-        GLNative.GenTextures(n, out *textures);
-#endif
-    }
+    public static void GenTextures(int count, uint* textures) => GLNative.GenTextures(count, out *textures);
 
-    public static void DeleteTextures(int n, uint* textures)
-    {
-#if MEWUI_OPENGL_WIN32
-        OpenGL32.glDeleteTextures(n, ref *textures);
-#elif MEWUI_OPENGL_X11
-        LibGL.glDeleteTextures(n, ref *textures);
-#elif MEWUI_OPENGL_EGL
-        GLNative.DeleteTextures(n, ref *textures);
-#endif
-    }
+    public static void DeleteTextures(int count, uint* textures) => GLNative.DeleteTextures(count, ref *textures);
 
-    public static void BindTexture(uint target, uint texture)
-    {
-#if MEWUI_OPENGL_WIN32
-        OpenGL32.glBindTexture(target, texture);
-#elif MEWUI_OPENGL_X11
-        LibGL.glBindTexture(target, texture);
-#elif MEWUI_OPENGL_EGL
-        GLNative.BindTexture(target, texture);
-#endif
-    }
+    public static void BindTexture(uint target, uint texture) => GLNative.BindTexture(target, texture);
 
     public static void TexImage2D(uint target, int level, int internalFormat, int width, int height, int border, uint format, uint type, void* pixels)
-    {
-#if MEWUI_OPENGL_WIN32
-        OpenGL32.glTexImage2D(target, level, internalFormat, width, height, border, format, type, (nint)pixels);
-#elif MEWUI_OPENGL_X11
-        LibGL.glTexImage2D(target, level, internalFormat, width, height, border, format, type, (nint)pixels);
-#elif MEWUI_OPENGL_EGL
-        GLNative.TexImage2D(target, level, internalFormat, width, height, border, format, type, (nint)pixels);
-#endif
-    }
+        => GLNative.TexImage2D(target, level, internalFormat, width, height, border, format, type, (nint)pixels);
 
-    public static void TexParameteri(uint target, uint pname, int param)
-    {
-#if MEWUI_OPENGL_WIN32
-        OpenGL32.glTexParameteri(target, pname, param);
-#elif MEWUI_OPENGL_X11
-        LibGL.glTexParameteri(target, pname, param);
-#elif MEWUI_OPENGL_EGL
-        GLNative.TexParameteri(target, pname, param);
-#endif
-    }
+    public static void TexParameteri(uint target, uint pname, int param) => GLNative.TexParameteri(target, pname, param);
 
     public static void PixelStorei(uint pname, int param)
     {

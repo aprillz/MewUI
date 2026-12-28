@@ -130,7 +130,7 @@ public sealed unsafe class WglDxInteropTexture : IExternalRasterSource
         // Allocate an empty GL texture object - wglDXRegisterObjectNV binds the D3D11
         // texture to this name. After registration, GL_TEXTURE_2D operations on the
         // name (other than Lock/Unlock + sample) are undefined.
-        OpenGL32.glGenTextures(1, out _glTextureId);
+        GLNative.GenTextures(1, out _glTextureId);
         if (_glTextureId == 0)
         {
             ReleaseSharedDeviceHandle();
@@ -141,7 +141,7 @@ public sealed unsafe class WglDxInteropTexture : IExternalRasterSource
             WglDxInterop.GL_TEXTURE_2D, WglDxInterop.WGL_ACCESS_READ_ONLY_NV);
         if (_wglObject == 0)
         {
-            OpenGL32.glDeleteTextures(1, ref _glTextureId);
+            GLNative.DeleteTextures(1, ref _glTextureId);
             _glTextureId = 0;
             ReleaseSharedDeviceHandle();
             throw new InvalidOperationException("wglDXRegisterObjectNV failed.");
@@ -212,7 +212,7 @@ public sealed unsafe class WglDxInteropTexture : IExternalRasterSource
 
         if (_glTextureId != 0)
         {
-            OpenGL32.glDeleteTextures(1, ref _glTextureId);
+            GLNative.DeleteTextures(1, ref _glTextureId);
             _glTextureId = 0;
         }
 

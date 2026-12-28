@@ -6,7 +6,41 @@ namespace Aprillz.MewUI;
 public sealed class DispatcherTimer : IDisposable
 {
     private readonly object _gate = new();
-    private IDisposable? _scheduled;
+    private Registration? _scheduled;
+
+    private sealed class Registration
+    {
+        private readonly DispatcherTimer _timer;
+        private readonly Action _callback;
+        internal readonly IDispatcherCore Dispatcher;
+        internal IDisposable? Handle;
+        internal bool Firing;
+
+        internal Registration(DispatcherTimer timer, IDispatcherCore dispatcher)
+        {
+            Dispatcher = dispatcher;
+            _timer = timer;
+            _callback = Fire;
+        }
+
+        private void Fire() => _timer.OnTick(this);
+
+        internal void Arm(TimeSpan delay)
+        {
+            if (Handle is IRearmableTimer timer)
+            {
+                timer.Rearm(delay, _callback);
+            }
+            else
+            {
+                Handle?.Dispose();
+                Handle = Dispatcher.Schedule(delay, _callback);
+            }
+        }
+
+        internal void Dispose() => Handle?.Dispose();
+    }
+
     private TimeSpan _interval = TimeSpan.FromMilliseconds(1000);
     private bool _isEnabled;
     private bool _subscribedToDispatcherChanged;
@@ -65,10 +99,20 @@ public sealed class DispatcherTimer : IDisposable
             lock (_gate)
             {
                 _interval = value;
-                if (_isEnabled)
+                if (!_isEnabled || _scheduled?.Firing == true)
                 {
-                    Reschedule();
+                    return;
                 }
+            }
+
+            // The dispatcher may be waiting for this lock when a background caller changes the interval.
+            var dispatcher = TryGetDispatcher();
+            if (dispatcher != null)
+            {
+                if (dispatcher.IsOnUIThread)
+                    Reschedule();
+                else
+                    dispatcher.Invoke(Reschedule);
             }
         }
     }
@@ -79,137 +123,111 @@ public sealed class DispatcherTimer : IDisposable
     public void Start()
     {
         var dispatcher = TryGetDispatcher();
-        if (dispatcher == null)
-        {
-            lock (_gate)
-            {
-                if (_isEnabled)
-                {
-                    return;
-                }
-
-                _isEnabled = true;
-                SubscribeToDispatcherChanged();
-            }
-
-            return;
-        }
-
-        dispatcher.Invoke(() =>
-        {
-            lock (_gate)
-            {
-                if (_isEnabled)
-                {
-                    return;
-                }
-
-                _isEnabled = true;
-                UnsubscribeFromDispatcherChanged();
-                _scheduled?.Dispose();
-                _scheduled = (dispatcher as IDispatcherCore)!.Schedule(_interval, OnTick);
-            }
-        });
+        if (dispatcher == null || dispatcher.IsOnUIThread)
+            StartOnDispatcher();
+        else
+            dispatcher.Invoke(StartOnDispatcher);
     }
 
-    /// <summary>
-    /// Stops the timer and cancels any scheduled tick.
-    /// </summary>
+    private void StartOnDispatcher()
+    {
+        lock (_gate)
+        {
+            if (_isEnabled)
+                return;
+
+            _isEnabled = true;
+            if (TryGetDispatcher() is IDispatcherCore dispatcher)
+            {
+                UnsubscribeFromDispatcherChanged();
+                Schedule(dispatcher);
+            }
+            else
+            {
+                SubscribeToDispatcherChanged();
+            }
+        }
+    }
+
+    /// <summary>Stops the timer and cancels any scheduled tick.</summary>
     public void Stop()
     {
         var dispatcher = TryGetDispatcher();
-        if (dispatcher == null)
-        {
-            lock (_gate)
-            {
-                _isEnabled = false;
-                UnsubscribeFromDispatcherChanged();
-                _scheduled?.Dispose();
-                _scheduled = null;
-            }
-            return;
-        }
-
-        dispatcher.Invoke(() =>
-        {
-            lock (_gate)
-            {
-                if (!_isEnabled)
-                {
-                    return;
-                }
-
-                _isEnabled = false;
-                UnsubscribeFromDispatcherChanged();
-                _scheduled?.Dispose();
-                _scheduled = null;
-            }
-        });
+        if (dispatcher == null || dispatcher.IsOnUIThread)
+            StopOnDispatcher();
+        else
+            dispatcher.Invoke(StopOnDispatcher);
     }
 
-    private void OnTick()
+    private void StopOnDispatcher()
     {
-        var dispatcher = TryGetDispatcher();
-        if (dispatcher == null)
-        {
-            Stop();
-            return;
-        }
-
         lock (_gate)
         {
-            if (!_isEnabled)
-            {
-                return;
-            }
-
-            // One-shot schedule; re-arm after firing (WPF-style).
+            _isEnabled = false;
+            UnsubscribeFromDispatcherChanged();
             _scheduled?.Dispose();
             _scheduled = null;
         }
+    }
 
-        Tick?.Invoke();
+    private void Schedule(IDispatcherCore dispatcher)
+    {
+        // A callback already dequeued by the dispatcher can outlive cancellation.
+        _scheduled?.Dispose();
+        _scheduled = new Registration(this, dispatcher);
+        _scheduled.Arm(_interval);
+    }
 
+    private void OnTick(Registration registration)
+    {
         lock (_gate)
         {
-            if (!_isEnabled)
+            if (!_isEnabled || _scheduled != registration || registration.Firing)
+                return;
+
+            if (!ReferenceEquals(TryGetDispatcher(), registration.Dispatcher))
             {
+                StopOnDispatcher();
                 return;
             }
 
-            // The handler may have re-armed us (e.g. Stop()+Start() inside Tick): in that case _scheduled
-            // is already a fresh tick, so re-arming again here would leak it and double-fire. Only schedule
-            // when the handler left us without a pending tick.
-            if (_scheduled != null)
-            {
-                return;
-            }
+            registration.Firing = true;
+        }
 
-            _scheduled = (dispatcher as IDispatcherCore)!.Schedule(_interval, OnTick);
+        bool completed = false;
+        try
+        {
+            Tick?.Invoke();
+            completed = true;
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                registration.Firing = false;
+                // Stop followed by Start in the handler already installed the next registration.
+                if (_scheduled == registration)
+                {
+                    if (completed && _isEnabled)
+                    {
+                        registration.Arm(_interval);
+                    }
+                    else
+                    {
+                        StopOnDispatcher();
+                    }
+                }
+            }
         }
     }
 
     private void Reschedule()
     {
-        var dispatcher = TryGetDispatcher();
-        if (dispatcher == null)
+        lock (_gate)
         {
-            return;
+            if (_isEnabled && _scheduled?.Firing != true && TryGetDispatcher() is IDispatcherCore dispatcher)
+                Schedule(dispatcher);
         }
-
-        dispatcher.Invoke(() =>
-        {
-            lock (_gate)
-            {
-                if (!_isEnabled)
-                {
-                    return;
-                }
-
-                _scheduled?.Dispose();
-                _scheduled = (dispatcher as IDispatcherCore)!.Schedule(_interval, OnTick);
-            }
-        });
     }
 
     private void SubscribeToDispatcherChanged()
@@ -238,32 +256,29 @@ public sealed class DispatcherTimer : IDisposable
     {
         if (dispatcher == null)
         {
-            lock (_gate)
-            {
-                // Runtime shutdown also covers hosts that failed before installing a dispatcher.
-                // Disable the timer so it neither retains this instance through the static event
-                // nor silently resumes in a later Application.Run.
-                _isEnabled = false;
-                _scheduled?.Dispose();
-                _scheduled = null;
-                UnsubscribeFromDispatcherChanged();
-            }
-            return;
+            // A failed startup must not leave this subscription active for a later runtime.
+            StopOnDispatcher();
         }
-
-        dispatcher.Invoke(() =>
+        else if (dispatcher.IsOnUIThread)
         {
-            lock (_gate)
-            {
-                if (!_isEnabled || _scheduled != null)
-                {
-                    return;
-                }
+            StartPendingTimer();
+        }
+        else
+        {
+            dispatcher.Invoke(StartPendingTimer);
+        }
+    }
 
-                UnsubscribeFromDispatcherChanged();
-                _scheduled = (dispatcher as IDispatcherCore)!.Schedule(_interval, OnTick);
-            }
-        });
+    private void StartPendingTimer()
+    {
+        lock (_gate)
+        {
+            if (!_isEnabled || _scheduled != null || TryGetDispatcher() is not IDispatcherCore dispatcher)
+                return;
+
+            UnsubscribeFromDispatcherChanged();
+            Schedule(dispatcher);
+        }
     }
 
     private static IDispatcher? TryGetDispatcher()

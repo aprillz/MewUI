@@ -17,7 +17,7 @@ public abstract partial class UIElement
     private static Stack<ChildPlanner>? _childPlanners;
 
     [ThreadStatic]
-    private static Stack<List<UIElement>>? _hitTestBuffers;
+    private static Stack<HitTestBuffer>? _hitTestBuffers;
 
     private int _renderContentVersion;
     private int _subtreeContentVersion;
@@ -350,21 +350,32 @@ public abstract partial class UIElement
     }
 
     /// <summary>Hit tests the drawn children from the topmost down, as the base hit test does.</summary>
+    private sealed class HitTestBuffer
+    {
+        internal readonly List<UIElement> Children = [];
+        internal readonly Func<Element, bool> Visitor;
+        internal UIElement? Host;
+
+        internal HitTestBuffer() => Visitor = Visit;
+
+        private bool Visit(Element child)
+        {
+            if (child is UIElement visual && visual.IsDrawnBy(Host!))
+                Children.Add(visual);
+
+            return true;
+        }
+    }
+
     private UIElement? HitTestChildren(IVisualTreeHost host, Point point)
     {
-        var buffers = _hitTestBuffers ??= new Stack<List<UIElement>>();
-        var children = buffers.Count > 0 ? buffers.Pop() : [];
+        var buffers = _hitTestBuffers ??= new Stack<HitTestBuffer>();
+        var buffer = buffers.Count > 0 ? buffers.Pop() : new HitTestBuffer();
+        var children = buffer.Children;
         try
         {
-            host.VisitChildren(child =>
-            {
-                if (child is UIElement visual && visual.IsDrawnBy(this))
-                {
-                    children.Add(visual);
-                }
-
-                return true;
-            });
+            buffer.Host = this;
+            host.VisitChildren(buffer.Visitor);
 
             for (int index = children.Count - 1; index >= 0; index--)
             {
@@ -379,7 +390,8 @@ public abstract partial class UIElement
         finally
         {
             children.Clear();
-            buffers.Push(children);
+            buffer.Host = null;
+            buffers.Push(buffer);
         }
     }
 

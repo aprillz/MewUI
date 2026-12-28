@@ -55,16 +55,16 @@ public sealed partial class ToolBar
 
     private ToolBarDropIndicator DropIndicator => _dropIndicator ??= new ToolBarDropIndicator(this);
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    private protected override void OnMouseMoveCore(ref PointerInput input)
     {
-        base.OnMouseMove(e);
+        base.OnMouseMoveCore(ref input);
 
         if (_pressedGroup == null)
         {
             return;
         }
 
-        var local = e.GetPosition(this);
+        var local = input.GetPosition(this);
         var pointer = new Point(Bounds.X + local.X, Bounds.Y + local.Y);
 
         if (_drag.Group == null)

@@ -176,6 +176,8 @@ public abstract partial class ScrollableItemsBase : Control, ISubtreeInvalidatio
     /// <summary>The presenter realizing this control's items; null when the items are not held by containers.</summary>
     private protected virtual IItemsPresenter? ContainerPresenter => null;
 
+    private protected RealizedItems RealizedRows => ContainerPresenter is IItemsPresenter presenter ? presenter.Realized : default;
+
     /// <summary>
     /// Creates a container for an item. Containers are recycled across items, so one is not tied to the item it is
     /// created for.
@@ -259,13 +261,13 @@ public abstract partial class ScrollableItemsBase : Control, ISubtreeInvalidatio
     public IEnumerable<ItemContainer> GetRealizedContainers()
     {
         var containers = new List<ItemContainer>();
-        ContainerPresenter?.VisitRealized((int _, FrameworkElement element) =>
+        foreach (var (_, element) in RealizedRows)
         {
             if (element is ItemContainer container)
             {
                 containers.Add(container);
             }
-        });
+        }
         return containers;
     }
 
@@ -286,23 +288,27 @@ public abstract partial class ScrollableItemsBase : Control, ISubtreeInvalidatio
 
     /// <summary>Prepares every realized container again.</summary>
     private protected void RefreshContainerConfiguration()
-        => ContainerPresenter?.VisitRealized((index, element) =>
+    {
+        foreach (var (index, element) in RealizedRows)
         {
             if (element is ItemContainer container)
             {
                 PrepareContainerForItem(container, container.Item, index);
             }
-        });
+        }
+    }
 
     /// <summary>Points the hover state at one item, or at none when the index is negative.</summary>
     private protected static void RefreshContainerHover(IItemsPresenter presenter, int hoverIndex)
-        => presenter.VisitRealized((index, element) =>
+    {
+        foreach (var (index, element) in presenter.Realized)
         {
             if (element is ItemContainer container)
             {
                 container.SetIsHovered(index == hoverIndex);
             }
-        });
+        }
+    }
 
     /// <summary>Re-pushes the effective item template to the presenter. Override where hooks are supported.</summary>
     private protected virtual void ReapplyItemTemplate()
@@ -314,13 +320,15 @@ public abstract partial class ScrollableItemsBase : Control, ISubtreeInvalidatio
     /// from a selection change; it costs one pass over the containers on screen.
     /// </summary>
     private protected void RefreshContainerSelection()
-        => ContainerPresenter?.VisitRealized((index, element) =>
+    {
+        foreach (var (index, element) in RealizedRows)
         {
             if (element is ItemContainer container)
             {
                 container.SetIsSelected(IsItemSelected(index));
             }
-        });
+        }
+    }
 
     private protected void RequestScrollIntoView(ScrollIntoViewRequest request)
         => _scrollIntoViewRequest = request;
@@ -431,17 +439,8 @@ public abstract partial class ScrollableItemsBase : Control, ISubtreeInvalidatio
         [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out TContainer? container)
         where TContainer : FrameworkElement
     {
-        TContainer? found = null;
-        presenter.VisitRealized((realizedIndex, element) =>
-        {
-            if (realizedIndex == index && element is TContainer typed)
-            {
-                found = typed;
-            }
-        });
-
-        container = found;
-        return found != null;
+        container = presenter.GetRealized(index) as TContainer;
+        return container != null;
     }
 
     /// <summary>
@@ -452,25 +451,19 @@ public abstract partial class ScrollableItemsBase : Control, ISubtreeInvalidatio
     /// </summary>
     internal static bool TryFindRealizedIndex(IItemsPresenter presenter, UIElement focusedElement, out int index, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out FrameworkElement? container)
     {
-        int foundIndex = -1;
-        FrameworkElement? foundContainer = null;
-        presenter.VisitRealized((i, element) =>
+        foreach (var (realizedIndex, element) in presenter.Realized)
         {
-            if (foundIndex != -1)
-            {
-                return;
-            }
-
             if (VisualTree.IsInSubtreeOf(focusedElement, element))
             {
-                foundIndex = i;
-                foundContainer = element;
+                index = realizedIndex;
+                container = element;
+                return true;
             }
-        });
+        }
 
-        index = foundIndex;
-        container = foundContainer;
-        return foundIndex >= 0 && foundContainer != null;
+        index = -1;
+        container = null;
+        return false;
     }
 
     /// <summary>

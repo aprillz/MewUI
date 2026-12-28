@@ -179,17 +179,12 @@ internal static class WindowInputRouter
             UpdateMouseOver(window, MouseOverTarget(window, actualHit));
         }
 
-        var args = new MouseEventArgs(positionInWindow, screenPosition, MewUI.MouseButton.Left, leftDown, rightDown, middleDown, modifiers: modifiers)
-        {
-            OriginalSource = element,
-            Source = element,
-            PointerType = pointerType,
-        };
-        for (var current = element; current != null && !args.Handled; current = GetInputBubbleParent(window, current))
-        {
-            args.Source = current;
-            current.RaiseMouseMove(args);
-        }
+        if (element == null)
+            return;
+
+        var input = new PointerInput(element, positionInWindow, screenPosition,
+            leftDown, rightDown, middleDown, modifiers, pointerType);
+        BubblePointer(window, element, ref input, wheel: false);
     }
 
     /// <summary>
@@ -458,20 +453,26 @@ internal static class WindowInputRouter
         window.UpdateLastMousePosition(positionInWindow, screenPosition);
 
         var element = routeFrom ?? window.HitTest(positionInWindow);
-        var args = new MouseWheelEventArgs(positionInWindow, screenPosition, delta, leftDown, rightDown, middleDown, modifiers)
-        {
-            OriginalSource = element,
-            Source = element,
-        };
+        if (element == null)
+            return null;
 
+        var input = new PointerInput(element, positionInWindow, screenPosition,
+            leftDown, rightDown, middleDown, modifiers, PointerType.Mouse, delta);
+        return BubblePointer(window, element, ref input, wheel: true);
+    }
+
+    private static UIElement? BubblePointer(Window window, UIElement element, ref PointerInput input, bool wheel)
+    {
         for (var current = element; current != null; current = GetInputBubbleParent(window, current))
         {
-            args.Source = current;
-            current.RaiseMouseWheel(args);
-            if (args.Handled)
-            {
+            input.SetSource(current);
+            if (wheel)
+                current.RaiseMouseWheel(ref input);
+            else
+                current.RaiseMouseMove(ref input);
+
+            if (input.Handled)
                 return current;
-            }
         }
 
         return null;

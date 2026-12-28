@@ -189,6 +189,54 @@ internal static unsafe class D2D1VTable
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int CreateSpriteBatch(nint dc, out nint batch)
+    {
+        nint value = 0;
+        var fn = (delegate* unmanaged[Stdcall]<nint, nint*, int>)((*(void***)dc)[106]);
+        int hr = fn(dc, &value);
+        batch = value;
+        return hr;
+    }
+
+    public static int ReplaceSprites(nint batch, uint count, D2D1_RECT_F* bounds, D2D1_COLOR_F* colors)
+    {
+        var vtbl = *(void***)batch;
+        var size = (delegate* unmanaged[Stdcall]<nint, uint>)vtbl[7];
+        if (size(batch) >= count)
+        {
+            var update = (delegate* unmanaged[Stdcall]<nint, uint, uint, D2D1_RECT_F*, nint, D2D1_COLOR_F*, nint, uint, uint, uint, uint, int>)vtbl[5];
+            return update(batch, 0, count, bounds, 0, colors, 0, 16, 16, 16, 24);
+        }
+
+        ((delegate* unmanaged[Stdcall]<nint, void>)vtbl[8])(batch);
+        var add = (delegate* unmanaged[Stdcall]<nint, uint, D2D1_RECT_F*, nint, D2D1_COLOR_F*, nint, uint, uint, uint, uint, int>)vtbl[4];
+        return add(batch, count, bounds, 0, colors, 0, (uint)sizeof(D2D1_RECT_F), 16, (uint)sizeof(D2D1_COLOR_F), 24);
+    }
+
+    public static void DrawSprites(nint dc, nint batch, uint count, nint bitmap)
+    {
+        var vtbl = *(void***)dc;
+        var get = (delegate* unmanaged[Stdcall]<nint, D2D1_ANTIALIAS_MODE>)vtbl[33];
+        var set = (delegate* unmanaged[Stdcall]<nint, D2D1_ANTIALIAS_MODE, void>)vtbl[32];
+        var draw = (delegate* unmanaged[Stdcall]<nint, nint, uint, uint, nint, uint, uint, void>)vtbl[107];
+        var saved = get(dc);
+        set(dc, D2D1_ANTIALIAS_MODE.ALIASED);
+        draw(dc, batch, 0, count, bitmap, 0, 0);
+        set(dc, saved);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void SetSolidBrushColor(nint brush, in D2D1_COLOR_F color)
+    {
+        fixed (D2D1_COLOR_F* pColor = &color)
+        {
+            // ID2D1SolidColorBrush::SetColor follows the four ID2D1Brush methods.
+            var fn = (delegate* unmanaged[Stdcall]<nint, D2D1_COLOR_F*, void>)((*(void***)brush)[8]);
+            fn(brush, pColor);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int CreateLayer(ID2D1RenderTarget* rt, out nint layer)
     {
         nint l = 0;

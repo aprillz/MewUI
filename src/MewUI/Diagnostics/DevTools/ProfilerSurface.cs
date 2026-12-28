@@ -179,11 +179,11 @@ internal sealed class ProfilerSurface : Control
         InvalidateVisual();
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    private protected override void OnMouseMoveCore(ref PointerInput input)
     {
-        base.OnMouseMove(e);
+        base.OnMouseMoveCore(ref input);
 
-        var point = ToRenderPoint(e.GetPosition(this));
+        var point = ToRenderPoint(input.GetPosition(this));
         _lastMousePoint = point;
 
         int oldHoveredSample = _hoveredSampleIndex;
@@ -199,18 +199,18 @@ internal sealed class ProfilerSurface : Control
         }
     }
 
-    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    private protected override void OnMouseWheelCore(ref PointerInput input)
     {
-        base.OnMouseWheel(e);
+        base.OnMouseWheelCore(ref input);
 
-        int notches = _wheelAccumulator.TakeY(e.Delta.Y);
+        int notches = _wheelAccumulator.TakeY(input.Delta.Y);
         if (notches == 0)
         {
-            e.Handled = true;
+            input.Handled = true;
             return;
         }
 
-        var point = ToRenderPoint(e.GetPosition(this));
+        var point = ToRenderPoint(input.GetPosition(this));
         if (_lastTimelineRect.Contains(point))
         {
             // One zoom step per accumulated whole notch; sign of notches drives direction.
@@ -220,7 +220,7 @@ internal sealed class ProfilerSurface : Control
             {
                 ZoomTimeline(point, zoomIn);
             }
-            e.Handled = true;
+            input.Handled = true;
             InvalidateVisual();
             return;
         }
@@ -232,7 +232,7 @@ internal sealed class ProfilerSurface : Control
 
         // Wheel up scrolls up (toward earlier rows = smaller _detailsScrollRow).
         _detailsScrollRow = Math.Max(0, _detailsScrollRow - notches * 3);
-        e.Handled = true;
+        input.Handled = true;
         InvalidateVisual();
     }
 

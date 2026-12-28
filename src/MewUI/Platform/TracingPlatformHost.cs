@@ -304,6 +304,9 @@ internal sealed class TracingPlatformHost : IPlatformHost
 
         public DispatcherOperation BeginInvoke(DispatcherPriority priority, Action action) => _innerDispatcher.BeginInvoke(priority, action);
 
+        public void Post(DispatcherPriority priority, Action<int> callback, int sequence)
+            => _innerCore!.Post(priority, callback, sequence);
+
         public bool PostMerged(DispatcherMergeKey mergeKey, Action action, DispatcherPriority priority)
         {
             bool enqueued = _innerCore?.PostMerged(mergeKey, action, priority) ?? false;

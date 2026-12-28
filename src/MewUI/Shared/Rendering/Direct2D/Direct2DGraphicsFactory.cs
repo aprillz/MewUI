@@ -1,8 +1,10 @@
+using System.Runtime.InteropServices;
 using Aprillz.MewUI.Native;
 using Aprillz.MewUI.Native.Com;
 using Aprillz.MewUI.Native.Direct2D;
 using Aprillz.MewUI.Native.DirectWrite;
 using Aprillz.MewUI.Rendering.DirectWrite;
+using Aprillz.MewUI.Rendering.Retained;
 using Aprillz.MewUI.Platform;
 using Aprillz.MewUI.Platform.Win32;
 using Aprillz.MewUI.Resources;
@@ -19,7 +21,7 @@ namespace Aprillz.MewUI.Rendering.Direct2D;
 /// available, and through a layered window (<see cref="Win32TransparencyMode.Bitmap"/>) otherwise.
 /// </remarks>
 public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, ITextBackendFactory, IRenderDevice, IGpuInteropInvalidationSource, IWindowResourceReleaser, IWin32TransparencyCapabilities, IWindowSurfacePresenter,
-    IBackendRenderCacheMaintenance, IPersistentFrameGraphicsFactory, IDisposable
+    IBackendRenderCacheMaintenance, IPersistentFrameGraphicsFactory, IWindowFrameDevice, IDisposable
 {
     /// <summary>The identifier the backend registers under.</summary>
     public const string BackendIdentifier = "Direct2D";
@@ -35,8 +37,15 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
 
     bool IPersistentFrameGraphicsFactory.IsPersistentFrameRenderingVerified => true;
 
-    IDisposable IPersistentFrameGraphicsFactory.AcquirePersistentFrameRenderScope()
-        => AcquireBackgroundRenderScope();
+    // DXGI empty-gap measurements crossed from a small saving at 36.8k extra pixels
+    // to a loss at 46.7k. DirtyRegion accounts for DPI and rejects new subtree work.
+    int IPersistentFrameGraphicsFactory.ReplayCostInPixels => 40_000;
+
+    PersistentFrameRenderScope IPersistentFrameGraphicsFactory.AcquirePersistentFrameRenderScope()
+        => EnterBackgroundRenderScope() ? new PersistentFrameRenderScope(this) : default;
+
+    void IPersistentFrameGraphicsFactory.ReleasePersistentFrameRenderScope(nint previousTarget, nint previousContext)
+        => LeaveBackgroundRenderScope();
 
     /// <summary>
     /// When DirectComposition is present (Win8+), D2D presents transparent windows via a DXGI
@@ -76,19 +85,46 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
 
     /// <inheritdoc/>
     public RenderDeviceIdentity RenderIdentity => new(_renderDeviceId, unchecked((uint)GpuDeviceGeneration));
-    // Opaque windows use ID2D1HwndRenderTarget by default. Windows that render external
-    // DXGI images are promoted to a device-context swap-chain target because those
-    // images need ID2D1DeviceContext bitmap creation and same-device resource binding.
-    private const bool UseSwapChainForOpaqueWindows = false;
+
+    // Only a factory owned by the presentation thread can opt its opaque window
+    // into composition. Synchronous windows still use their usual redirection path.
+    private readonly bool _windowWorker;
 
     private enum WindowTargetMode
     {
         HwndRenderTarget,
         SwapChainDeviceContext,
         TransparentComposition,
+        WorkerComposition,
     }
 
     internal Direct2DGraphicsFactory() { }
+
+    private Direct2DGraphicsFactory(bool windowWorker) => _windowWorker = windowWorker;
+
+    bool IWindowFrameDevice.UseRenderThread =>
+        AppContext.TryGetSwitch("Aprillz.MewUI.Direct2D.UseRenderThread", out bool enabled) && enabled;
+
+    Func<IWindowFrameRenderer>? IWindowFrameDevice.CreateWindowRendererFactory(WindowRenderTarget target)
+    {
+        if (target.Surface is not IWin32WindowSurface surface || surface.Hwnd == 0 ||
+            surface.TransparentComposition || surface.FrameCompositedTopPixels != 0)
+        {
+            return null;
+        }
+
+        // Paint device contexts expire when the UI thread returns from the paint pass.
+        ReleaseWindowResources(surface.Hwnd);
+        var window = new WorkerSurface(surface.Hwnd, target.PixelWidth, target.PixelHeight,
+            target.DpiScale, surface.DisplayIdentity);
+        return () => new WindowFrameRenderer(new Direct2DGraphicsFactory(windowWorker: true), window);
+    }
+
+    private sealed record WorkerSurface(nint Hwnd, int PixelWidth, int PixelHeight,
+        double DpiScale, PlatformDisplayIdentity DisplayIdentity) : IWin32WindowSurface
+    {
+        public nint Handle => Hwnd;
+    }
 
     void IBackendRenderCacheMaintenance.TrimBackendCaches(RenderCacheTrimReason reason)
         => TrimBackendCachesCore();
@@ -901,12 +937,12 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
         {
             int generation = NextRenderTargetGeneration();
             var mode = GetWindowTargetMode(hwnd, transparentComposition);
-            // TransparentComposition uses CreateSwapChainForComposition + DirectComposition, which
+            // Composition targets use CreateSwapChainForComposition + DirectComposition, which
             // require Windows 8+. SwapChainDeviceContext (opaque external-DXGI content, e.g. the GPU
             // bitmap cache) uses CreateSwapChainForHwnd and works on Win7+PU, so it must NOT be
             // gated on DirectComposition: forcing it to an HwndRenderTarget gives a separate D2D
             // device that cannot bind the shared-device GPU bitmaps, breaking the bitmap cache.
-            bool swapChainEligible = mode == WindowTargetMode.SwapChainDeviceContext
+            bool swapChainEligible = mode is WindowTargetMode.SwapChainDeviceContext or WindowTargetMode.WorkerComposition
                 || (mode == WindowTargetMode.TransparentComposition && Dcomp.IsAvailable);
             if (swapChainEligible)
             {
@@ -926,7 +962,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
                 }
             }
 
-            if (mode != WindowTargetMode.HwndRenderTarget)
+            if (mode != WindowTargetMode.HwndRenderTarget && !_windowTargets.ContainsKey(hwnd))
             {
                 DiagLog.Write($"[D2D] window target fallback to HwndRT hwnd=0x{hwnd:X} mode={mode} " +
                     $"eligible={swapChainEligible} d2d={_d2dDevice != 0} d3d={_d3dDevice != 0}");
@@ -986,7 +1022,12 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
             return WindowTargetMode.TransparentComposition;
         }
 
-        if (UseSwapChainForOpaqueWindows || _externalDxgiDeviceContextWindowTargets.Contains(hwnd))
+        if (_windowWorker && Dcomp.IsAvailable)
+        {
+            return WindowTargetMode.WorkerComposition;
+        }
+
+        if (_externalDxgiDeviceContextWindowTargets.Contains(hwnd))
         {
             return WindowTargetMode.SwapChainDeviceContext;
         }
@@ -1096,12 +1137,15 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
         nint dxgiSurface = 0;
         nint deviceContext = 0;
         nint targetBitmap = 0;
+        nint drawingBitmap = 0;
         nint dcompDevice = 0;
         nint dcompTarget = 0;
         nint dcompVisual = 0;
         nint windowD3DDevice = _d3dDevice;
         nint windowD2DDevice = _d2dDevice;
         bool transparentComposition = mode == WindowTargetMode.TransparentComposition;
+
+        bool composition = transparentComposition || mode == WindowTargetMode.WorkerComposition;
 
         // Transparent surfaces must use PREMULTIPLIED alpha end-to-end so DWM (via the
         // DirectComposition visual that wraps the swap-chain) blends against the desktop.
@@ -1132,22 +1176,17 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
                 stereo: 0,
                 sampleDesc: new DXGI_SAMPLE_DESC(count: 1, quality: 0),
                 bufferUsage: Dxgi.DXGI_USAGE_RENDER_TARGET_OUTPUT,
-                bufferCount: 2,
-                // STRETCH for both: composition swap-chains reject DXGI_SCALING_NONE
-                // (DXGI_ERROR_INVALID_CALL - flip-hwnd only), and BitBlt needs STRETCH too.
+                bufferCount: mode == WindowTargetMode.WorkerComposition ? 3u : 2u,
                 scaling: DXGI_SCALING.STRETCH,
-                // Composition (transparent) requires the flip model. Opaque CreateSwapChainForHwnd
-                // windows use the BitBlt model (DISCARD) instead: the flip model composes the
-                // swap-chain directly in DWM, bypassing the redirection bitmap, so live resize shows
-                // a black flash that WM_NCCALCSIZE/WVR_VALIDRECTS cannot fix. BitBlt presents through
-                // the redirection surface, so DWM's resize honors the valid-rects (smooth like GDI).
-                swapEffect: transparentComposition ? DXGI_SWAP_EFFECT.FLIP_SEQUENTIAL : DXGI_SWAP_EFFECT.DISCARD,
+                // Composition flips a visual without taking over the HWND. Keep BitBlt
+                // for ordinary HWND swap chains so resize preserves their valid rects.
+                swapEffect: composition ? DXGI_SWAP_EFFECT.FLIP_SEQUENTIAL : DXGI_SWAP_EFFECT.DISCARD,
                 alphaMode: alphaMode,
                 flags: 0);
 
-            if (transparentComposition)
+            if (composition)
             {
-                // Transparent composition requires DirectComposition (Win8+). When absent the
+                // Visual composition requires DirectComposition (Win8+). When absent the
                 // window is routed to the layered (Bitmap) transparency path instead, so this
                 // branch should not be reached; guard defensively to avoid the Win7 DComp calls.
                 if (!Dcomp.IsAvailable)
@@ -1185,7 +1224,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
                     return FailureOf(hr);
                 }
 
-                hr = Dcomp.CreateTargetForHwnd(dcompDevice, hwnd, topmost: true, out dcompTarget);
+                hr = Dcomp.CreateTargetForHwnd(dcompDevice, hwnd, topmost: transparentComposition, out dcompTarget);
                 if (hr < 0 || dcompTarget == 0)
                 {
                     DiagLog.Write($"[D2D] DComp CreateTargetForHwnd failed hr=0x{hr:X8} hwnd=0x{hwnd:X}");
@@ -1260,11 +1299,12 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
                 return FailureOf(hr);
             }
 
-            D2D1VTable.SetTarget((ID2D1DeviceContext*)deviceContext, targetBitmap);
+            drawingBitmap = BindWindowBitmap(deviceContext, mode, targetBitmap, width, height, dpi);
             D2D1VTable.SetDpi((ID2D1RenderTarget*)deviceContext, dpi, dpi);
 
             target = new CachedWindowTarget(deviceContext, width, height, dpi, presentOptions, d2dAlphaMode, generation, mode, swapChain, targetBitmap)
             {
+                DrawingBitmap = drawingBitmap,
                 DcompDevice = dcompDevice,
                 DcompTarget = dcompTarget,
                 DcompVisual = dcompVisual,
@@ -1274,6 +1314,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
             deviceContext = 0;
             swapChain = 0;
             targetBitmap = 0;
+            drawingBitmap = 0;
             dcompDevice = 0;
             dcompTarget = 0;
             dcompVisual = 0;
@@ -1295,6 +1336,11 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
             if (targetBitmap != 0)
             {
                 ComHelpers.Release(targetBitmap);
+            }
+
+            if (drawingBitmap != 0)
+            {
+                ComHelpers.Release(drawingBitmap);
             }
 
             if (deviceContext != 0)
@@ -1334,6 +1380,28 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
         }
     }
 
+    // Delay the first write to the rotating back buffer until drawing has finished.
+    // The GPU can then replay the next frame while the compositor owns the previous
+    // one. If a separate target is unavailable, draw directly into the back buffer.
+    private static nint BindWindowBitmap(nint context, WindowTargetMode mode, nint backBuffer, uint width, uint height, float dpi)
+    {
+        var dc = (ID2D1DeviceContext*)context;
+        nint drawingBitmap = 0;
+        if (mode == WindowTargetMode.WorkerComposition)
+        {
+            var props = new D2D1_BITMAP_PROPERTIES1(
+                new D2D1_PIXEL_FORMAT(D2D1.DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE.IGNORE),
+                dpi, dpi, D2D1_BITMAP_OPTIONS.TARGET, colorContext: 0);
+            if (D2D1VTable.CreateBitmap1(dc, new D2D1_SIZE_U(width, height), default, 0, props, out drawingBitmap) < 0)
+            {
+                drawingBitmap = 0;
+            }
+        }
+
+        D2D1VTable.SetTarget(dc, drawingBitmap != 0 ? drawingBitmap : backBuffer);
+        return drawingBitmap;
+    }
+
     /// <summary>
     /// Fits the window's swap chain target to a new size and returns the result of the call that failed, or 0. After
     /// a failure the target is unusable.
@@ -1351,18 +1419,14 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
         {
             D2D1VTable.SetTarget((ID2D1DeviceContext*)entry.RenderTarget, 0);
 
-            if (entry.TargetBitmap != 0)
-            {
-                ComHelpers.Release(entry.TargetBitmap);
-                entry.TargetBitmap = 0;
-            }
+            entry.ReleaseBitmaps();
 
             // Keep the DirectComposition target/visual/content graph intact; only swap-chain
             // buffers and the D2D target bitmap change. Replacing the visual during live
             // resize can expose a blank transparent frame before the first present.
             int hr = Dxgi.ResizeBuffers(
                 entry.SwapChain,
-                bufferCount: 2,
+                bufferCount: 0, // Keep the current buffer count.
                 width,
                 height,
                 D2D1.DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -1394,7 +1458,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
                 return FailureOf(hr);
             }
 
-            D2D1VTable.SetTarget((ID2D1DeviceContext*)entry.RenderTarget, targetBitmap);
+            entry.DrawingBitmap = BindWindowBitmap(entry.RenderTarget, entry.Mode, targetBitmap, width, height, dpi);
             D2D1VTable.SetDpi((ID2D1RenderTarget*)entry.RenderTarget, dpi, dpi);
 
             entry.TargetBitmap = targetBitmap;
@@ -1431,6 +1495,15 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
             }
 
             uint syncInterval = Application.IsRunning && !Application.Current.RenderLoopSettings.PresentWaitsForDisplay ? 0u : 1u;
+            if (entry.DrawingBitmap != 0)
+            {
+                int copyHr = D2D1VTable.CopyFromBitmap(entry.TargetBitmap, entry.DrawingBitmap);
+                if (copyHr < 0)
+                {
+                    return copyHr;
+                }
+            }
+
             int hr = Dxgi.Present(entry.SwapChain, syncInterval, flags: 0);
             return hr;
         }
@@ -1523,10 +1596,8 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
         public nint RenderTarget;
         public nint SwapChain;
         public nint TargetBitmap;
-        // DirectComposition handles for transparent (NOREDIRECTIONBITMAP) windows. The swap-chain
-        // attaches to a visual which is the root of a target bound to the HWND; DWM then
-        // composes the swap-chain output with per-pixel alpha. All three handles are 0 when
-        // the cache entry is for an opaque (CreateSwapChainForHwnd) target.
+        public nint DrawingBitmap;
+        // Composition targets own the visual tree as well as the swap chain.
         public nint DcompDevice;
         public nint DcompTarget;
         public nint DcompVisual;
@@ -1556,11 +1627,12 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
             Mode = mode;
         }
 
-        public void DisposeNativeHandles()
+        public void ReleaseBitmaps()
         {
-            if (IsSwapChainBacked && RenderTarget != 0)
+            if (DrawingBitmap != 0)
             {
-                D2D1VTable.SetTarget((ID2D1DeviceContext*)RenderTarget, 0);
+                ComHelpers.Release(DrawingBitmap);
+                DrawingBitmap = 0;
             }
 
             if (TargetBitmap != 0)
@@ -1568,7 +1640,16 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
                 ComHelpers.Release(TargetBitmap);
                 TargetBitmap = 0;
             }
+        }
 
+        public void DisposeNativeHandles()
+        {
+            if (IsSwapChainBacked && RenderTarget != 0)
+            {
+                D2D1VTable.SetTarget((ID2D1DeviceContext*)RenderTarget, 0);
+            }
+
+            ReleaseBitmaps();
             if (RenderTarget != 0)
             {
                 ComHelpers.Release(RenderTarget);

@@ -70,7 +70,11 @@ internal sealed class DirtyRegion
         _areas.Add(area);
         while (_areas.Count > MAX_AREAS)
         {
-            JoinCheapestPair();
+            var (first, second, _) = CheapestPair();
+            var joinedArea = _areas[first].Union(_areas[second]);
+            _areas.RemoveAt(second);
+            _areas.RemoveAt(first);
+            Add(joinedArea);
         }
     }
 
@@ -88,7 +92,41 @@ internal sealed class DirtyRegion
         return joinedArea <= separate * JOIN_AREA_RATIO && joinedArea - separate <= JOIN_ADDED_AREA_LIMIT;
     }
 
-    private void JoinCheapestPair()
+    /// <summary>
+    /// After the common area joins, spend at most one replay's worth of extra pixels across the
+    /// frame. More clips give more candidate pairs, never an unbounded allowance for overdraw.
+    /// </summary>
+    internal void Optimize(RenderScene scene, int replayCostInPixels, double scale, double wholeFrameArea)
+    {
+        if (_areas.Count < 2 || replayCostInPixels <= 0 || scale <= 0)
+        {
+            return;
+        }
+
+        double remaining = Math.Min(replayCostInPixels / (scale * scale), wholeFrameArea - TotalArea);
+        while (_areas.Count > 1 && remaining > 0)
+        {
+            var (first, second, added) = CheapestPair();
+            if (added >= remaining)
+            {
+                break;
+            }
+
+            // Check only the winning pair against the scene. Stop on a blocked gap rather
+            // than walking a dense subtree once for every candidate in a fragmented frame.
+            var union = _areas[first].Union(_areas[second]);
+            if (TouchesOtherArea(first, second, union) || scene.AddsReplayWork(_areas[first], _areas[second], union))
+            {
+                break;
+            }
+
+            _areas[first] = union;
+            _areas.RemoveAt(second);
+            remaining -= added;
+        }
+    }
+
+    private (int First, int Second, double Added) CheapestPair()
     {
         int bestFirst = 0;
         int bestSecond = 1;
@@ -110,9 +148,19 @@ internal sealed class DirtyRegion
             }
         }
 
-        var joined = _areas[bestFirst].Union(_areas[bestSecond]);
-        _areas.RemoveAt(bestSecond);
-        _areas.RemoveAt(bestFirst);
-        Add(joined);
+        return (bestFirst, bestSecond, bestAdded);
+    }
+
+    private bool TouchesOtherArea(int first, int second, Rect union)
+    {
+        for (int i = 0; i < _areas.Count; i++)
+        {
+            if (i != first && i != second && _areas[i].IntersectsWith(union))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

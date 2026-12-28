@@ -145,17 +145,14 @@ internal sealed class VirtualizedItemsPresenter
         }
     }
 
+    public RealizedItems Realized => _realized.Count == 0 ? default : new(_realized, GetSortedKeys());
+
+    public FrameworkElement? GetRealized(int index) => _realized.GetValueOrDefault(index);
+
     public void VisitRealized(Action<int, FrameworkElement> visitor)
     {
-        if (_realized.Count == 0)
-        {
-            return;
-        }
-
-        foreach (var key in GetSortedKeys())
-        {
-            visitor(key, _realized[key]);
-        }
+        foreach (var (index, element) in Realized)
+            visitor(index, element);
     }
 
     /// <summary>

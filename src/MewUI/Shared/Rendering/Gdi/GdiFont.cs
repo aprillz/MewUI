@@ -11,8 +11,11 @@ namespace Aprillz.MewUI.Rendering.Gdi;
 /// <summary>
 /// GDI font implementation.
 /// </summary>
-internal sealed partial class GdiFont : FontBase, IGlyphOutlineFont, IWin32TextFace
+internal sealed class GdiFont : FontBase, IGlyphOutlineFont, IWin32TextFace
 {
+    private static readonly unsafe delegate* unmanaged<nint, uint, uint, GLYPHMETRICS*, uint, byte*, MAT2*, uint> _getGlyphOutline =
+        (delegate* unmanaged<nint, uint, uint, GLYPHMETRICS*, uint, byte*, MAT2*, uint>)Gdi32.GetExport("GetGlyphOutlineW");
+
     private bool _disposed;
     private nint _outlineDc;
     private nint _outlineOldObject;
@@ -77,7 +80,7 @@ internal sealed partial class GdiFont : FontBase, IGlyphOutlineFont, IWin32TextF
         {
             var matrix = MAT2.Identity;
             GLYPHMETRICS metrics;
-            if (GetGlyphOutlineW(_outlineDc, 'H', GdiConstants.GGO_METRICS, &metrics, 0, null, &matrix)
+            if (_getGlyphOutline(_outlineDc, 'H', GdiConstants.GGO_METRICS, &metrics, 0, null, &matrix)
                     != 0xFFFFFFFF
                 && metrics.gmptGlyphOrigin.y > 0)
             {
@@ -95,7 +98,7 @@ internal sealed partial class GdiFont : FontBase, IGlyphOutlineFont, IWin32TextF
         {
             var matrix = MAT2.Identity;
             GLYPHMETRICS metrics;
-            if (GetGlyphOutlineW(_outlineDc, 'x', GdiConstants.GGO_METRICS, &metrics, 0, null, &matrix)
+            if (_getGlyphOutline(_outlineDc, 'x', GdiConstants.GGO_METRICS, &metrics, 0, null, &matrix)
                     != 0xFFFFFFFF
                 && metrics.gmptGlyphOrigin.y > 0)
             {
@@ -264,7 +267,7 @@ internal sealed partial class GdiFont : FontBase, IGlyphOutlineFont, IWin32TextF
         {
             var matrix = MAT2.Identity;
             GLYPHMETRICS metrics;
-            if (GetGlyphOutlineW(_outlineDc, ch, GdiConstants.GGO_METRICS, &metrics, 0, null, &matrix) != 0xFFFFFFFF)
+            if (_getGlyphOutline(_outlineDc, ch, GdiConstants.GGO_METRICS, &metrics, 0, null, &matrix) != 0xFFFFFFFF)
             {
                 int originX = metrics.gmptGlyphOrigin.x;
                 int originY = metrics.gmptGlyphOrigin.y;
@@ -379,11 +382,11 @@ internal sealed partial class GdiFont : FontBase, IGlyphOutlineFont, IWin32TextF
         // returns cubic splines instead, handled by ParseGlyphOutline's TT_PRIM_CSPLINE branch. Without
         // this fallback such fonts extract no outline at all (blank text).
         uint format = GdiConstants.GGO_NATIVE;
-        uint size = GetGlyphOutlineW(_outlineDc, glyph, format, &metrics, 0, null, &matrix);
+        uint size = _getGlyphOutline(_outlineDc, glyph, format, &metrics, 0, null, &matrix);
         if (size == 0xFFFFFFFF)
         {
             format = GdiConstants.GGO_BEZIER;
-            size = GetGlyphOutlineW(_outlineDc, glyph, format, &metrics, 0, null, &matrix);
+            size = _getGlyphOutline(_outlineDc, glyph, format, &metrics, 0, null, &matrix);
         }
 
         advance = metrics.gmCellIncX * (96.0 / Dpi);
@@ -392,7 +395,7 @@ internal sealed partial class GdiFont : FontBase, IGlyphOutlineFont, IWin32TextF
         var buffer = new byte[size];
         fixed (byte* bufferPtr = buffer)
         {
-            uint result = GetGlyphOutlineW(_outlineDc, glyph, format, &metrics, size, bufferPtr, &matrix);
+            uint result = _getGlyphOutline(_outlineDc, glyph, format, &metrics, size, bufferPtr, &matrix);
             if (result == 0xFFFFFFFF)
             {
                 advance = metrics.gmCellIncX * (96.0 / Dpi);
@@ -673,16 +676,6 @@ internal sealed partial class GdiFont : FontBase, IGlyphOutlineFont, IWin32TextF
         public double X { get; }
         public double Y { get; }
     }
-
-    [LibraryImport("gdi32.dll", EntryPoint = "GetGlyphOutlineW")]
-    private static unsafe partial uint GetGlyphOutlineW(
-        nint hdc,
-        uint uChar,
-        uint uFormat,
-        GLYPHMETRICS* lpgm,
-        uint cbBuffer,
-        byte* lpvBuffer,
-        MAT2* lpmat2);
 }
 
 internal enum GdiFontRenderMode

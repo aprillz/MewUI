@@ -6,13 +6,13 @@ using Aprillz.MewVG;
 namespace Aprillz.MewUI.Rendering.MewVG;
 
 #if MEWUI_MEWVG_MACOS
-internal sealed partial class MewVGMacOSGraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, ITargetSnapshotContext, ITransparentShapeEraseContext
+internal sealed partial class MewVGMacOSGraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, ITargetSnapshotContext, ITransparentShapeEraseContext, Retained.IRectangleBatch
 #elif MEWUI_MEWVG_X11
-internal sealed partial class MewVGX11GraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, ISurfaceCopyContext, ITargetSnapshotContext, ITransparentShapeEraseContext
+internal sealed partial class MewVGX11GraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, ISurfaceCopyContext, ITargetSnapshotContext, ITransparentShapeEraseContext, Retained.IRectangleBatch
 #elif MEWUI_MEWVG_FRAMEBUFFER
-internal sealed partial class MewVGFramebufferGraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, ISurfaceCopyContext, ITargetSnapshotContext, ITransparentShapeEraseContext
+internal sealed partial class MewVGFramebufferGraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, ISurfaceCopyContext, ITargetSnapshotContext, ITransparentShapeEraseContext, Retained.IRectangleBatch
 #else
-internal sealed partial class MewVGWin32GraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, ISurfaceCopyContext, ITargetSnapshotContext, ITransparentShapeEraseContext
+internal sealed partial class MewVGWin32GraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, ISurfaceCopyContext, ITargetSnapshotContext, ITransparentShapeEraseContext, Retained.IRectangleBatch
 #endif
 {
 #if MEWUI_MEWVG_MACOS
@@ -155,6 +155,10 @@ internal sealed partial class MewVGWin32GraphicsContext : GraphicsContextBase, I
         }
     }
 
+#if MEWUI_MEWVG_WIN32 || MEWUI_MEWVG_X11
+    private bool _hasErasedRegion;
+#endif
+
     private double _dpiScale;
     public override double DpiScale => _dpiScale;
 
@@ -177,6 +181,10 @@ internal sealed partial class MewVGWin32GraphicsContext : GraphicsContextBase, I
         _saveStack.Clear();
         _acquiredExternalsThisFrame.Clear();
 
+        _nextPaletteRow = 0;
+#if MEWUI_MEWVG_WIN32 || MEWUI_MEWVG_X11
+        _hasErasedRegion = false;
+#endif
         BeginFramePlatform();
     }
 
@@ -454,6 +462,17 @@ internal sealed partial class MewVGWin32GraphicsContext : GraphicsContextBase, I
 
     private void ClearRectangleCore(Rect rect, MewVGColor color)
     {
+#if MEWUI_MEWVG_WIN32 || MEWUI_MEWVG_X11
+        // A scissored glClear drains the batch. Keep later erases in order with the
+        // preceding regions' draws. The first erase still uses the size policy below.
+        if (_hasErasedRegion)
+        {
+            FillReplacing(rect, color);
+            return;
+        }
+
+        _hasErasedRegion = true;
+#endif
 #if !MEWUI_MEWVG_MACOS
         ClearTargetPixels(rect, color);
 #else
@@ -479,7 +498,7 @@ internal sealed partial class MewVGWin32GraphicsContext : GraphicsContextBase, I
     }
 
 #if !MEWUI_MEWVG_MACOS
-    // Largest area, in pixels, erased by a queued fill instead of a clear.
+    // Up to this area a queued fill wins even when there are no earlier regions to flush.
     private const long QUEUED_ERASE_PIXEL_LIMIT = 128 * 128;
 
     /// <summary>Overwrites the pixels of <paramref name="rect"/> (target coordinates) with <paramref name="color"/>.</summary>
@@ -758,6 +777,101 @@ internal sealed partial class MewVGWin32GraphicsContext : GraphicsContextBase, I
         NvgStrokeWidth((float)thickness);
         _vg.Stroke();
         EndCrispRectangle(crisp);
+    }
+
+    private sealed class RectanglePalette
+    {
+        internal const int WIDTH = 256;
+        internal const int HEIGHT = 64;
+        internal int Image;
+        internal readonly byte[] Pixels = new byte[WIDTH * HEIGHT * 4];
+        internal MewVGImageQuad[] Quads = [];
+    }
+
+    private static readonly ConditionalWeakTable<MewVGContext, RectanglePalette> _rectanglePalettes = new();
+    private int _nextPaletteRow;
+
+    bool Retained.IRectangleBatch.TryFillRectangles(ReadOnlySpan<Retained.RenderCommand> commands, ReadOnlySpan<Color> colors)
+    {
+        const int WIDTH = RectanglePalette.WIDTH;
+        const int HEIGHT = RectanglePalette.HEIGHT;
+        if (commands.Length < 64 || commands.Length > WIDTH * (HEIGHT - _nextPaletteRow) || HasOpacityLayer || GlobalAlpha != 1f)
+        {
+            return false;
+        }
+
+        var transform = _vg.GetTransformMatrix();
+        if (transform.M12 != 0 || transform.M21 != 0 || transform.M11 != 1 || Math.Abs(transform.M22) != 1)
+        {
+            return false;
+        }
+
+        var palette = _rectanglePalettes.GetValue(_vg, static _ => new RectanglePalette());
+        int rows = (commands.Length + WIDTH - 1) / WIDTH;
+        var pixels = palette.Pixels.AsSpan(0, rows * WIDTH * 4);
+        for (int index = 0; index < commands.Length; index++)
+        {
+            ref readonly var command = ref commands[index];
+            var rect = command.Bounds;
+            if (!(rect.Width >= 1 && rect.Height >= 1 && double.IsFinite(rect.Right) && double.IsFinite(rect.Bottom)))
+            {
+                return false;
+            }
+
+            var color = colors.IsEmpty ? command.Color : colors[index];
+            int offset = index * 4;
+            pixels[offset] = color.R;
+            pixels[offset + 1] = color.G;
+            pixels[offset + 2] = color.B;
+            pixels[offset + 3] = 255;
+        }
+
+        if (palette.Image == 0)
+        {
+            palette.Image = _vg.CreateOwnedImageRGBA(WIDTH, HEIGHT,
+                MewVGImageFlags.Nearest | MewVGImageFlags.Premultiplied, palette.Pixels);
+            if (palette.Image == 0)
+            {
+                return false;
+            }
+        }
+        else if (!_vg.UpdateImageRegion(palette.Image, 0, _nextPaletteRow, WIDTH, rows, pixels))
+        {
+            return false;
+        }
+
+        if (palette.Quads.Length < commands.Length)
+        {
+            palette.Quads = new MewVGImageQuad[rows * WIDTH];
+        }
+
+        int count = 0;
+        for (int index = 0; index < commands.Length; index++)
+        {
+            var rect = commands[index].Bounds;
+            if (CullFillRectangle(rect))
+            {
+                continue;
+            }
+
+            // All four vertices sample the same texel, preserving the command order even for overlapping fills.
+            palette.Quads[count++] = new MewVGImageQuad((float)rect.X, (float)rect.Y, (float)rect.Width, (float)rect.Height,
+                index % WIDTH + 0.5f, _nextPaletteRow + index / WIDTH + 0.5f, 0, 0);
+        }
+
+        // Draws remain queued until flush, so later runs in this frame must use fresh rows.
+        _nextPaletteRow += rows;
+        _vg.ShapeAntiAlias(false);
+        try
+        {
+            _vg.FillImageQuads(palette.Image, palette.Quads.AsSpan(0, count), MewVGColor.RGBA(255, 255, 255, 255));
+        }
+        finally
+        {
+            _vg.ShapeAntiAlias(true);
+        }
+
+        return true;
     }
 
     protected override void FillRectangleCore(Rect rect, Color color)

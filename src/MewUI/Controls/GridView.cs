@@ -166,12 +166,7 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
 
         _tabFocusHelper = new PendingTabFocusHelper(
             getWindow: () => FindVisualRoot() as Window,
-            getContainer: idx =>
-            {
-                FrameworkElement? container = null;
-                _presenter.VisitRealized((i, el) => { if (i == idx) container = el; });
-                return container;
-            });
+            getContainer: index => _presenter.GetRealized(index));
     }
 
     /// <summary>Occurs when the selected row changes.</summary>
@@ -589,11 +584,11 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
         return true;
     }
 
-    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    private protected override void OnMouseWheelCore(ref PointerInput input)
     {
-        base.OnMouseWheel(e);
+        base.OnMouseWheelCore(ref input);
 
-        if (e.Handled)
+        if (input.Handled)
         {
             return;
         }
@@ -602,19 +597,19 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
         bool canHScroll = _columnsExtentWidth > _rowsViewportWidth + 0.5;
         bool handled = false;
 
-        if (canVScroll && e.Delta.Y != 0)
+        if (canVScroll && input.Delta.Y != 0)
         {
-            ScrollHost.ScrollBy(-e.Delta.Y);
+            ScrollHost.ScrollBy(-input.Delta.Y);
             handled = true;
         }
-        if (canHScroll && e.Delta.X != 0)
+        if (canHScroll && input.Delta.X != 0)
         {
-            ScrollHost.ScrollByHorizontal(-e.Delta.X);
+            ScrollHost.ScrollByHorizontal(-input.Delta.X);
             handled = true;
         }
         if (handled)
         {
-            e.Handled = true;
+            input.Handled = true;
         }
     }
 
@@ -1176,13 +1171,13 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
 
     private void MeasureRealizedAutoColumn(int columnIndex)
     {
-        _presenter.VisitRealized((_, element) =>
+        foreach (var (_, element) in _presenter.Realized)
         {
             if (element is GridViewRow row)
             {
                 row.MeasureAutoColumn(columnIndex);
             }
-        });
+        }
     }
 
     private void InvalidateColumnSizing()
@@ -1308,13 +1303,15 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
 
     /// <summary>Visits the rows currently realized, with their item index.</summary>
     internal void VisitRealizedRows(Action<int, GridViewRow> visitor)
-        => _presenter.VisitRealized((index, element) =>
+    {
+        foreach (var (index, element) in _presenter.Realized)
         {
             if (element is GridViewRow row)
             {
                 visitor(index, row);
             }
-        });
+        }
+    }
 
     /// <summary>Gives a row the alternating-row state and color it draws with.</summary>
     private void ConfigureRowAlternate(GridViewRow row, int index)
@@ -1325,24 +1322,24 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
 
     private void RefreshRowAlternate()
     {
-        _presenter.VisitRealized((index, element) =>
+        foreach (var (index, element) in _presenter.Realized)
         {
             if (element is GridViewRow row)
             {
                 ConfigureRowAlternate(row, index);
             }
-        });
+        }
     }
 
     private void RefreshRowSelection()
     {
-        _presenter.VisitRealized((index, element) =>
+        foreach (var (index, element) in _presenter.Realized)
         {
             if (element is GridViewRow row)
             {
                 row.SetIsSelected(_core.IsItemSelected(index));
             }
-        });
+        }
     }
 
     private void OnItemsChanged(ItemsChange change)
@@ -1889,11 +1886,11 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
             e.Handled = true;
         }
 
-        protected override void OnMouseMove(MouseEventArgs e)
+        private protected override void OnMouseMoveCore(ref PointerInput input)
         {
-            base.OnMouseMove(e);
+            base.OnMouseMoveCore(ref input);
 
-            var pos = e.GetPosition(this);
+            var pos = input.GetPosition(this);
 
             if (_resizeColumnIndex >= 0)
             {
@@ -1902,32 +1899,32 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
 
                 if (!_owner._core.ResizeColumn(_resizeSession!, newWidth))
                 {
-                    e.Handled = true;
+                    input.Handled = true;
                     return;
                 }
                 _owner.InvalidateColumnSizing();
                 InvalidateArrange();
                 InvalidateVisual();
-                e.Handled = true;
+                input.Handled = true;
                 return;
             }
 
             if (_pressedSortColumnIndex >= 0)
             {
-                if (!e.LeftButton || !IsMouseCaptured)
+                if (!input.LeftButton || !IsMouseCaptured)
                 {
                     _pressedSortColumnIndex = -1;
                 }
-                e.Handled = true;
+                input.Handled = true;
                 return;
             }
 
             UpdateSeparatorCursor(pos);
         }
 
-        protected override void OnMouseLeave(MouseEventArgs e)
+        private protected override void OnMouseLeaveCore(ref PointerInput input)
         {
-            base.OnMouseLeave(e);
+            base.OnMouseLeaveCore(ref input);
             if (_resizeColumnIndex < 0)
             {
                 Cursor = null;
