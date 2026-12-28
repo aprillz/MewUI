@@ -22,7 +22,7 @@ public partial class ItemsControl : ScrollableItemsBase, IOwnerStyleSource
 
     private protected IItemsPresenter _presenter;
     private readonly IDataTemplate _defaultItemTemplate;
-    private readonly ItemTextWidths _itemTextWidths = new();
+    private ItemTextWidths? _itemTextWidths;
     private ItemsArea? _itemsArea;
     private Border? _itemsHost;
     private IDisposable? _itemsHostCorner;
@@ -360,7 +360,8 @@ public partial class ItemsControl : ScrollableItemsBase, IOwnerStyleSource
         }
 
         var style = GetTextRunStyle();
-        _itemTextWidths.Begin(GetGraphicsFactory(), GetDpi(), in style, LetterSpacing, count);
+        var widths = _itemTextWidths ??= new ItemTextWidths();
+        widths.Begin(GetGraphicsFactory(), GetDpi(), in style, LetterSpacing, count);
         double padding = MeasuredItemPadding.HorizontalThickness;
         double widest = 0;
 
@@ -383,7 +384,7 @@ public partial class ItemsControl : ScrollableItemsBase, IOwnerStyleSource
             string? text = ItemsSource.GetText(index);
             if (!string.IsNullOrEmpty(text))
             {
-                widest = Math.Max(widest, _itemTextWidths.Measure(text) + padding);
+                widest = Math.Max(widest, widths.Measure(text) + padding);
             }
         }
     }

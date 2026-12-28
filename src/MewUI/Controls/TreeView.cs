@@ -18,7 +18,7 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
     private uint _itemBindingGeneration;
     private ITreeItemsView _itemsSource = TreeItemsView.Empty;
     private readonly IDataTemplate _defaultItemTemplate;
-    private readonly ItemTextWidths _itemTextWidths = new();
+    private ItemTextWidths? _itemTextWidths;
     // What was asked of a source with no nodes yet. The properties keep it until the node is there.
     private object? _pendingItem;
     private PrepareContainerHandler<ItemContainer, object?>? _prepareContainer;
@@ -1200,7 +1200,8 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
 
             int count = _itemsSource.Count;
             int sampleCount = Math.Min(count, 256);
-            _itemTextWidths.Begin(GetGraphicsFactory(), dpi, in style, LetterSpacing, sampleCount);
+            var widths = _itemTextWidths ??= new ItemTextWidths();
+            widths.Begin(GetGraphicsFactory(), dpi, in style, LetterSpacing, sampleCount);
 
             double padW = MeasuredItemPadding.HorizontalThickness;
 
@@ -1220,7 +1221,7 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
 
                 int depth = _itemsSource.GetDepth(idx);
                 double indentW = depth * Indent + Indent; // includes glyph column
-                double itemW = indentW + _itemTextWidths.Measure(text) + padW;
+                double itemW = indentW + widths.Measure(text) + padW;
                 extentWidth = Math.Max(extentWidth, itemW);
             }
         }
