@@ -396,8 +396,8 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
             static textBase => textBase.Cut(),
             static textBase => !textBase.IsReadOnly && textBase.SupportsClipboardCopy && textBase._editor.Selection.Length > 0);
         Commands.Register(StandardCommands.Paste, this,
-            static textBase => textBase.Paste(),
-            static textBase => !textBase.IsReadOnly && textBase.ClipboardHasText());
+            static (textBase, context) => textBase.PasteAsync(context.CancellationToken),
+            static (textBase, _) => !textBase.IsReadOnly && textBase.ClipboardHasText());
         Commands.Register(StandardCommands.SelectAll, this,
             static textBase => textBase.SelectAll(),
             static textBase => textBase._document.TextLength > 0);
@@ -495,6 +495,41 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
         {
             PasteFromClipboardCore(text);
         }
+    }
+
+    /// <summary>
+    /// Pastes the clipboard text at the selection without blocking while it is read. Nothing is pasted when the
+    /// text, the selection, the window or the availability of the control changed in the meantime.
+    /// </summary>
+    public async ValueTask PasteAsync(CancellationToken cancellationToken = default)
+    {
+        if (!IsReadOnly && ResolveClipboard() is IClipboardService clipboard)
+        {
+            await PasteFromAsync(clipboard, cancellationToken);
+        }
+    }
+
+    private async ValueTask PasteFromAsync(IClipboardService clipboard, CancellationToken cancellationToken)
+    {
+        var document = _document;
+        long version = document.Version;
+        var selection = _editor.Selection;
+        var root = FindVisualRoot();
+        bool isUsable = IsEffectivelyEnabled && IsVisible;
+
+        string? text = await clipboard.GetTextAsync(cancellationToken);
+        if (text is null
+            || IsReadOnly
+            || !ReferenceEquals(document, _document)
+            || version != document.Version
+            || selection != _editor.Selection
+            || !ReferenceEquals(root, FindVisualRoot())
+            || isUsable != (IsEffectivelyEnabled && IsVisible))
+        {
+            return;
+        }
+
+        PasteFromClipboardCore(text);
     }
 
     /// <summary>Whether the control offers its selection to the clipboard at all.</summary>
