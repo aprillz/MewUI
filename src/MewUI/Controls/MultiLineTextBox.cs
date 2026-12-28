@@ -101,7 +101,11 @@ public sealed partial class MultiLineTextBox : TextBase, ITextContentAreaOwner, 
     public MultiLineTextBox()
         : this(new EditableTextDocument())
     {
+        OwnsDocument = true;
     }
+
+    // A document supplied by the application has an independent lifetime and must never be overwritten on reload.
+    internal bool OwnsDocument { get; private set; }
 
     public MultiLineTextBox(EditableTextDocument document)
         : base(document)
@@ -1398,6 +1402,12 @@ public sealed partial class MultiLineTextBox : TextBase, ITextContentAreaOwner, 
         if (invalidate) InvalidateArrange();
     }
 
+    internal void RestoreScrollOffset(Point offset)
+    {
+        SetVerticalOffset(offset.Y);
+        SetHorizontalOffset(offset.X);
+    }
+
     private void OnDocumentPropertyChanged(EditableTextDocument? document)
     {
         if (document == null)
@@ -1420,6 +1430,7 @@ public sealed partial class MultiLineTextBox : TextBase, ITextContentAreaOwner, 
         _document.Changed -= OnDocumentChanged;
         _editor.StateChanged -= OnEditorStateChanged;
         _editor.TextCommitted -= OnSessionTextCommitted;
+        OwnsDocument = false;
         ReplaceDocumentCore(document);
         _document.Changed += OnDocumentChanged;
         _editor.StateChanged += OnEditorStateChanged;

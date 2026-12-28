@@ -661,6 +661,8 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
     /// <summary>Per-control normalization of externally assigned mirror-property text.</summary>
     private protected virtual string NormalizeExternalText(string text) => text;
 
+    internal string NormalizeDocumentText(string value) => NormalizeExternalText(_document.Normalize(value));
+
     /// <summary>
     /// Applies an externally assigned mirror-property value to the document. Control text
     /// property callbacks route here.
@@ -675,7 +677,7 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
         try
         {
             _editor.CommitComposition();
-            string normalized = NormalizeExternalText(_document.Normalize(value));
+            string normalized = NormalizeDocumentText(value);
             long versionBefore = _document.Version;
             _document.SetText(normalized);
             _textSnapshot = normalized;
@@ -790,7 +792,7 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
                 _syncingText = false;
             }
         }
-        if (HasTextChangedSubscribers)
+        if (HasTextChangedSubscribers && !HotReload.HotReloadState.IsRestoring(this))
         {
             currentText ??= _document.ToString();
             RaiseTextChanged(currentText);
@@ -815,7 +817,14 @@ public abstract partial class TextBase : Control, ITextCompositionClient, ITextC
         var selection = _editor.Selection;
         SetValue(SelectionStartPropertyKey, selection.Start);
         SetValue(SelectionLengthPropertyKey, selection.Length);
-        if (GetValue(CaretPositionProperty) != _editor.CaretPosition)
+        // Applying shorter text clamps the session before CoerceValue runs. This is not
+        // a caret edit: keep the raw candidate and its source until coercion catches up.
+        int position = GetValue(CaretPositionProperty);
+        if (_syncingText)
+        {
+            position = Math.Min(position, _document.TextLength);
+        }
+        if (position != _editor.CaretPosition)
         {
             CommitTargetValue(CaretPositionProperty, _editor.CaretPosition);
         }

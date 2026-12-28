@@ -283,7 +283,13 @@ public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
             null,
             value => CommitTargetValue(SelectedIndexProperty, value),
             value => CommitTargetValue(SelectedItemProperty, value),
-            item => SelectionChanged?.Invoke(item));
+            item =>
+            {
+                if (!HotReload.HotReloadState.IsRestoring(this))
+                {
+                    SelectionChanged?.Invoke(item);
+                }
+            });
     }
 
     private void OnItemsChanged(ItemsChange change)

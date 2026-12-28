@@ -104,7 +104,13 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
             value => SetValue(SelectedItemsPropertyKey, value),
             value => CommitTargetValue(SelectedIndexProperty, value),
             value => CommitTargetValue(SelectedItemProperty, value),
-            item => SelectionChanged?.Invoke(item));
+            item =>
+            {
+                if (!HotReload.HotReloadState.IsRestoring(this))
+                {
+                    SelectionChanged?.Invoke(item);
+                }
+            });
 
 
         // Rows sit inside the list inset; the header spans the full width and starts its columns where the rows do.
@@ -132,7 +138,10 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
         _core.SelectedIndicesChanged += () =>
         {
             _selection.SyncFromModel();
-            SelectedIndicesChanged?.Invoke();
+            if (!HotReload.HotReloadState.IsRestoring(this))
+            {
+                SelectedIndicesChanged?.Invoke();
+            }
             RefreshRowSelection();
             InvalidateVisual();
         };
@@ -620,6 +629,9 @@ public partial class GridView : ScrollableItemsBase, IFocusIntoViewHost, IVirtua
         get => _core.SourceItemsView;
         set => SetValue(ItemsSourceProperty, value ?? ItemsView.EmptySelectable);
     }
+
+    // Selection indices address the displayed order, which can differ from ItemsSource after sorting.
+    internal ISelectableItemsView DisplayedItems => _core.ItemsSource;
 
     private void ChangeItemsSource(ISelectableItemsView value)
     {

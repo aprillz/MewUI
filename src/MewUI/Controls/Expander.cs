@@ -47,7 +47,10 @@ public partial class Expander : HeaderedContentControl
 
     protected virtual void OnIsExpandedChanged(bool oldValue, bool newValue)
     {
-        ExpandedChanged?.Invoke(newValue);
+        if (!HotReload.HotReloadState.IsRestoring(this))
+        {
+            ExpandedChanged?.Invoke(newValue);
+        }
     }
 
     private void OnIsExpandedPropertyChanged(bool oldValue, bool newValue)

@@ -21,6 +21,7 @@ public class UserControl : ContentControl
         _buildAttempted = true;
         HotReload.HotReloadRegistry.RegisterUserControl(this);
         Content = OnBuild();
+        HotReload.HotReloadState.RecordBuild(this);
     }
 
     protected virtual Element? OnBuild()
@@ -28,7 +29,7 @@ public class UserControl : ContentControl
         return null;
     }
 
-    protected override Size MeasureOverride(Size availableSize)
+    internal void EnsureContentBuilt()
     {
         // First layout runs after the derived constructor completed, so OnBuild sees initialized
         // fields; externally assigned Content (and an explicit Build()) win over the lazy pass.
@@ -40,7 +41,11 @@ public class UserControl : ContentControl
                 Build();
             }
         }
+    }
 
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        EnsureContentBuilt();
         return base.MeasureOverride(availableSize);
     }
 }

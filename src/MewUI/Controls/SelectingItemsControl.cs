@@ -39,7 +39,13 @@ public partial class SelectingItemsControl : ItemsControl, ISelector, IIndexedSe
             value => SetValue(SelectedItemsPropertyKey, value),
             CommitSelectedIndex,
             value => CommitTargetValue(SelectedItemProperty, value),
-            item => SelectionChanged?.Invoke(item),
+            item =>
+            {
+                if (!HotReload.HotReloadState.IsRestoring(this))
+                {
+                    SelectionChanged?.Invoke(item);
+                }
+            },
             CanSelect,
             IsSelectionBound,
             ShowBoundSelection);
@@ -634,7 +640,10 @@ public partial class SelectingItemsControl : ItemsControl, ISelector, IIndexedSe
         }
 
         _selection.SyncFromModel();
-        SelectedIndicesChanged?.Invoke();
+        if (!HotReload.HotReloadState.IsRestoring(this))
+        {
+            SelectedIndicesChanged?.Invoke();
+        }
         RefreshContainerSelection();
         InvalidateVisual();
     }
