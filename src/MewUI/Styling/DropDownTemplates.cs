@@ -37,20 +37,6 @@ internal static class DropDownTemplates
         return Build(owner, ctx, text, CreatePlaceholder(ctx, Controls.DatePicker.PlaceholderProperty));
     }
 
-    private static readonly string _colorPickerPopupStyleName = RegisterColorPickerPopupStyle("colorpicker-popup");
-
-    private static string RegisterColorPickerPopupStyle(string name)
-    {
-        FrameworkNamedStyles.Register(name, static () => Style.DeriveFromRegisteredDefault(typeof(ColorEditor),
-            setters:
-            [
-                Setter.Create(Control.BackgroundProperty, theme => theme.Palette.ControlBackground),
-                Setter.Create(Control.BorderBrushProperty, theme => ThemeColors.AccentTintedBorder(theme)),
-            ],
-            triggers: [DefaultStyles.CreateMaterialTintTrigger(theme => theme.Palette.ControlBackground)]));
-        return name;
-    }
-
     private static Element BuildColorPicker(ColorPicker owner, ControlTemplateContext ctx)
     {
         var swatch = new ColorSwatch();
@@ -58,7 +44,7 @@ internal static class DropDownTemplates
         ctx.Bind(swatch, ColorSwatch.ShowAlphaProperty, Controls.ColorPicker.ShowAlphaProperty);
 
         // The editor is the popup's surface, so it takes the look of the other popups rather than its own.
-        var editor = new ColorEditor { StyleName = _colorPickerPopupStyleName };
+        var editor = new ColorEditor { StyleName = Controls.ColorPicker.PopupStyleName };
         ctx.Register(Controls.ColorPicker.PART_EDITOR, editor);
         ctx.Bind(editor, ColorEditor.ColorProperty, Controls.ColorPicker.SelectedColorProperty);
         ctx.Bind(editor, ColorEditor.KindProperty, Controls.ColorPicker.KindProperty);

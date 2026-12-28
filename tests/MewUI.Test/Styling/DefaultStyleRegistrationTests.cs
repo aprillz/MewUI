@@ -1,3 +1,6 @@
+using System.Reflection;
+using System.Runtime.Loader;
+
 using Aprillz.MewUI;
 using Aprillz.MewUI.Controls;
 
@@ -12,6 +15,37 @@ namespace MewUI.Test.Styling;
 public sealed class DefaultStyleRegistrationTests
 {
     private static readonly Color DefaultBackground = Color.FromRgb(1, 2, 3);
+
+    [TestMethod]
+    public void ColorPickerPopup_IsRegisteredOnlyByItsOwner()
+    {
+        // Other tests may already have initialized every control in the process.
+        var context = new AssemblyLoadContext(null, isCollectible: true);
+        try
+        {
+            var core = context.LoadFromAssemblyPath(typeof(Control).Assembly.Location);
+            Type Isolated(Type type) => core.GetType(type.FullName!, throwOnError: true)!;
+            var getDefault = Isolated(typeof(DefaultStyles)).GetMethod(nameof(DefaultStyles.GetStyle), [typeof(Type)])!;
+            var getNamed = Isolated(typeof(FrameworkNamedStyles)).GetMethod(nameof(FrameworkNamedStyles.GetStyle),
+                BindingFlags.NonPublic | BindingFlags.Static)!;
+            object? PopupStyle() => getNamed.Invoke(null, ["colorpicker-popup"]);
+
+            foreach (var type in new[] { typeof(ComboBox), typeof(DatePicker), typeof(ColorEditor) })
+            {
+                Assert.IsNotNull(getDefault.Invoke(null, [Isolated(type)]));
+                Assert.IsNull(PopupStyle(), type.Name);
+            }
+
+            Assert.IsNotNull(getDefault.Invoke(null, [Isolated(typeof(ColorPicker))]));
+            var popup = PopupStyle();
+            Assert.IsNotNull(popup);
+            Assert.AreSame(popup, PopupStyle());
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
 
     [TestMethod]
     public void RegisteredDefaultStyle_AppliesToTheControl()
