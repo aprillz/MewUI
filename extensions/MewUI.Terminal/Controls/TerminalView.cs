@@ -71,7 +71,7 @@ public sealed partial class TerminalView : ContentControl, ITextInputClient, ITe
     private readonly TerminalRenderer _renderer = new();
     private readonly TerminalSurface _surface;
     private readonly ScrollBar _scrollBar;
-    private readonly DispatcherTimer _cursorTimer;
+    private DispatcherTimer? _cursorTimer;
     private readonly Decoder _decoder = Encoding.UTF8.GetDecoder();
     private readonly object _decodeLock = new();
     private char[] _decodeBuffer = new char[4096];
@@ -131,9 +131,6 @@ public sealed partial class TerminalView : ContentControl, ITextInputClient, ITe
         _surface = new TerminalSurface(this, _scrollBar);
         _surface.SetRowCount(_rows);
         Content = _surface;
-
-        _cursorTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(CURSOR_BLINK_MS));
-        _cursorTimer.Tick += OnCursorBlink;
 
         Cursor = Aprillz.MewUI.CursorType.IBeam;
         ApplyAppearance();
@@ -387,9 +384,9 @@ public sealed partial class TerminalView : ContentControl, ITextInputClient, ITe
 
     protected override void OnDispose()
     {
+        _cursorTimer?.Dispose();
+        _cursorTimer = null;
         Connection = null;
-        _cursorTimer.Stop();
-        _cursorTimer.Dispose();
         base.OnDispose();
     }
 
@@ -408,6 +405,14 @@ public sealed partial class TerminalView : ContentControl, ITextInputClient, ITe
     protected override void OnGotFocus()
     {
         base.OnGotFocus();
+
+        // A queued cursor move can run after disposal, so only focus creates the timer.
+        if (_cursorTimer is null)
+        {
+            _cursorTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(CURSOR_BLINK_MS));
+            _cursorTimer.Tick += OnCursorBlink;
+        }
+
         string? output;
         using (_terminal.LockForWriting())
         {
@@ -430,7 +435,7 @@ public sealed partial class TerminalView : ContentControl, ITextInputClient, ITe
 
         SendInput(output);
         _composition = null;
-        _cursorTimer.Stop();
+        _cursorTimer?.Stop();
         _cursorBlinkOn = true;
         ArrangeCursor();
         _surface.CursorVisual.InvalidateVisual();
@@ -976,10 +981,10 @@ public sealed partial class TerminalView : ContentControl, ITextInputClient, ITe
     private void RestartCursorBlink()
     {
         _cursorBlinkOn = true;
-        _cursorTimer.Stop();
+        _cursorTimer?.Stop();
         if (IsFocused)
         {
-            _cursorTimer.Start();
+            _cursorTimer?.Start();
         }
     }
 
