@@ -33,7 +33,8 @@ internal sealed class PropertyAnimator
         var duration = transition.Delay + transition.Duration;
         var easing = DelayedEasing(transition);
 
-        if (Equals(from, to) || !TypeLerp.CanLerp(property.ValueType))
+        var interpolator = TypeLerp.GetInterpolator(property.ValueType);
+        if (Equals(from, to) || interpolator == null)
         {
             // Nothing to animate: drop any overlay so the revealed base shows immediately.
             if (_states != null && _states.TryGetValue(id, out var existing))
@@ -62,8 +63,8 @@ internal sealed class PropertyAnimator
 
         state.FromValue = from;
         state.TargetValue = to;
-        state.PropertyType = property.ValueType;
-        state.LerpDelegate = TypeLerp.GetDelegate(state.PropertyType);
+        state.Property = property;
+        state.Interpolator = interpolator;
 
         // Base is already `to` (revealed by the caller); only overlay the animation.
         _store.SetAnimatedValue(id, from);
@@ -119,49 +120,23 @@ internal sealed class PropertyAnimator
         if (_states == null || !_states.TryGetValue(propertyId, out var state))
             return;
 
-        if (state.FromValue == null || state.TargetValue == null || state.PropertyType == null)
+        var property = state.Property;
+        var from = state.FromValue;
+        var to = state.TargetValue;
+        if (from == null || to == null || property == null)
             return;
 
         // The clock decides the end. An easing that overshoots (a spring, a back ease) passes 1 midway.
         var clock = state.Clock;
         if (clock != null && !clock.IsRunning)
         {
-            // Animation complete - clear animated overlay, target value takes effect. The state goes first: an observer
-            // of the value may start the next animation of this property.
+            // Clearing the overlay can start a new animation for this property.
             _states.Remove(propertyId);
             _store.ClearAnimatedValue(propertyId);
+            return;
         }
-        else
-        {
-            _store.SetAnimatedValue(propertyId, Interpolate(state, progress));
-        }
-    }
 
-    /// <summary>
-    /// Interpolates the animation's current value. The common visual types are computed
-    /// directly (no dictionary lookup, no delegate call); anything else registered via
-    /// <see cref="TypeLerp.Register{T}"/> falls back to the delegate cached at animation start.
-    /// The result still has to be boxed once here since <see cref="PropertyValueStore"/> stores
-    /// the animated overlay as <c>object</c>.
-    /// </summary>
-    private static object Interpolate(AnimState state, double progress)
-    {
-        var propertyType = state.PropertyType!;
-        var from = state.FromValue!;
-        var to = state.TargetValue!;
-
-        if (propertyType == typeof(double))
-            return Lerp.Double((double)from, (double)to, progress);
-        if (propertyType == typeof(Color))
-            return Lerp.Color((Color)from, (Color)to, progress);
-        if (propertyType == typeof(Thickness))
-            return Lerp.Thickness((Thickness)from, (Thickness)to, progress);
-        if (propertyType == typeof(Point))
-            return Lerp.Point((Point)from, (Point)to, progress);
-        if (propertyType == typeof(float))
-            return Lerp.Float((float)from, (float)to, progress);
-
-        return state.LerpDelegate!(from, to, progress);
+        state.Interpolator!.Apply(_store, property, from, to, progress);
     }
 
     private sealed class AnimState
@@ -169,7 +144,7 @@ internal sealed class PropertyAnimator
         public AnimationClock? Clock;
         public object? FromValue;
         public object? TargetValue;
-        public Type? PropertyType;
-        public Func<object, object, double, object>? LerpDelegate;
+        public MewProperty? Property;
+        public TypeLerp.Interpolator? Interpolator;
     }
 }

@@ -126,6 +126,10 @@ public sealed class MewProperty<T> : MewProperty
 
     private volatile KeyValuePair<Type, T>[]? _defaultOverrides;
 
+    internal Action<IPropertyOwner, T, T>? Changed { get; private set; }
+    internal Func<IPropertyOwner, T, T>? Coerce { get; private set; }
+    internal Action<IPropertyOwner, T>? Validate { get; private set; }
+
     /// <summary>
     /// Overrides the default value of this property for a specific owner type.
     /// Call from a static constructor of the derived type.
@@ -217,27 +221,33 @@ public sealed class MewProperty<T> : MewProperty
 
         if (changed is not null)
         {
-            property.ChangedWithValuesCallback = (owner, oldBoxed, newBoxed) =>
-                changed(
-                    (TOwner)(object)owner,
-                    oldBoxed is T o ? o : defaultValue,
-                    newBoxed is T n ? n : defaultValue);
+            property.Changed = (owner, previous, current) => changed((TOwner)(object)owner, previous, current);
+            property.ChangedWithValuesCallback = property.OnBoxedChange;
         }
 
         if (coerce is not null)
         {
-            property.CoerceCallback = (owner, value) =>
-                coerce((TOwner)(object)owner, value is T v ? v : defaultValue)!;
+            property.Coerce = (owner, value) => coerce((TOwner)(object)owner, value);
+            property.CoerceCallback = property.CoerceBoxed;
         }
 
         if (validate is not null)
         {
-            property.ValidateCallback = (owner, boxedValue) =>
-                validate((TOwner)(object)owner, boxedValue is T typedValue ? typedValue : default!);
+            property.Validate = (owner, value) => validate((TOwner)(object)owner, value);
+            property.ValidateCallback = property.ValidateBoxed;
         }
 
         return property;
     }
+
+    private void OnBoxedChange(IPropertyOwner owner, object? previous, object? current)
+        => Changed!(owner, previous is T oldValue ? oldValue : DefaultValue, current is T newValue ? newValue : DefaultValue);
+
+    private object CoerceBoxed(IPropertyOwner owner, object value)
+        => Coerce!(owner, value is T typed ? typed : DefaultValue)!;
+
+    private void ValidateBoxed(IPropertyOwner owner, object? value)
+        => Validate!(owner, value is T typed ? typed : default!);
 
     /// <summary>
     /// Registers a new read-only property descriptor and returns a <see cref="MewPropertyKey{T}"/>

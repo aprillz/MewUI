@@ -161,7 +161,23 @@ public static class Lerp
 /// </summary>
 public static class TypeLerp
 {
-    private static readonly Dictionary<Type, Func<object, object, double, object>> _registry = new();
+    private static readonly Dictionary<Type, Interpolator> _registry = new();
+
+    // Resolve the registered type once. The animation can then hand its result directly to the typed slot.
+    internal abstract class Interpolator
+    {
+        internal abstract object Interpolate(object from, object to, double progress);
+        internal abstract void Apply(PropertyValueStore store, MewProperty property, object from, object to, double progress);
+    }
+
+    private sealed class Interpolator<T>(LerpFunc<T> lerp) : Interpolator
+    {
+        internal override object Interpolate(object from, object to, double progress)
+            => lerp((T)from, (T)to, progress)!;
+
+        internal override void Apply(PropertyValueStore store, MewProperty property, object from, object to, double progress)
+            => store.UpdateAnimation((MewProperty<T>)property, lerp((T)from, (T)to, progress));
+    }
 
     static TypeLerp()
     {
@@ -182,7 +198,7 @@ public static class TypeLerp
     /// </summary>
     public static void Register<T>(LerpFunc<T> lerp)
     {
-        _registry[typeof(T)] = (from, to, t) => (object)lerp((T)from, (T)to, t)!;
+        _registry[typeof(T)] = new Interpolator<T>(lerp);
     }
 
     /// <summary>
@@ -196,17 +212,10 @@ public static class TypeLerp
     public static object Interpolate(Type type, object from, object to, double t)
     {
         if (_registry.TryGetValue(type, out var lerp))
-            return lerp(from, to, t);
+            return lerp.Interpolate(from, to, t);
         return to;
     }
 
-    /// <summary>
-    /// Returns the registered lerp delegate for a type, or null if none is registered.
-    /// Lets callers (e.g. PropertyAnimator) resolve the delegate once per animation instead
-    /// of doing a dictionary lookup on every tick.
-    /// </summary>
-    internal static Func<object, object, double, object>? GetDelegate(Type type)
-    {
-        return _registry.TryGetValue(type, out var lerp) ? lerp : null;
-    }
+    /// <summary>Resolves an interpolator once at the start of a transition.</summary>
+    internal static Interpolator? GetInterpolator(Type type) => _registry.GetValueOrDefault(type);
 }
