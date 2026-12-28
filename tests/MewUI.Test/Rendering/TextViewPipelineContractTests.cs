@@ -9,6 +9,42 @@ namespace MewUI.Test.Rendering;
 public sealed class TextViewPipelineContractTests
 {
     [TestMethod]
+    public void AnUnselectedLineOutsideTheComposition_UsesNoTemporaryStorage()
+    {
+        var line = new LogicalTextLine(2, 10, 4, 5);
+        var beforeLine = new TextRange(8, 2);
+        var empty = TextSelectionPresentation.CreatePaintSpans(line, default);
+        Assert.HasCount(0, empty);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var spans = TextSelectionPresentation.CreatePaintSpans(line, beforeLine);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.AreSame(empty, spans);
+        Assert.AreEqual(0L, allocated);
+    }
+
+    [TestMethod]
+    public void SelectionPrecedesTheCompositionUnderline_ClippedToTheLineText()
+    {
+        var line = new LogicalTextLine(2, 10, 4, 5);
+        var selection = new TextPaintSpan(new TextRange(1, 2), Color.Red, Color.Black);
+        var combined = TextSelectionPresentation.CreatePaintSpans(line, new TextRange(8, 8), selection);
+
+        Assert.HasCount(2, combined);
+        Assert.AreEqual(selection, combined[0]);
+        Assert.AreEqual(new TextPaintSpan(new TextRange(0, 4), Decoration: TextDecoration.Underline), combined[1]);
+
+        var compositionOnly = TextSelectionPresentation.CreatePaintSpans(line, new TextRange(12, 3));
+        Assert.HasCount(1, compositionOnly);
+        Assert.AreEqual(new TextPaintSpan(new TextRange(2, 2), Decoration: TextDecoration.Underline), compositionOnly[0]);
+
+        var selectionOnly = TextSelectionPresentation.CreatePaintSpans(line, new TextRange(14, 1), selection);
+        Assert.HasCount(1, selectionOnly);
+        Assert.AreEqual(selection, selectionOnly[0]);
+    }
+
+    [TestMethod]
     public void OverlappingPaintSpans_LaterRegistrationWins()
     {
         var early = Color.FromHex("#FF0000");
