@@ -1,3 +1,4 @@
+using System.Reflection;
 using Aprillz.MewUI;
 using Aprillz.MewUI.MewvalonEdit;
 using Aprillz.MewUI.MewvalonEdit.Document;
@@ -123,6 +124,47 @@ public sealed class CompatibilitySurfaceTests
         }
 
         Assert.AreEqual(1, service.DrawCount, "The renderer must run once per frame, on its own layer only.");
+    }
+
+    [TestMethod]
+    public void FirstRendererRegistrationDuringDrawing_PreservesTheLayerStackAndOrder()
+    {
+        const BindingFlags FIELDS = BindingFlags.NonPublic | BindingFlags.Instance;
+        var editor = new TextEditor { Text = "hello" };
+        var view = editor.TextArea.TextView;
+        var context = new StubRenderContext();
+        var bounds = new Rect(0, 0, 100, 100);
+        view.Host.Layers.Draw(context, bounds);
+        var registry = typeof(TextEditor).GetField("_backgroundRenderers", FIELDS)!.GetValue(editor)!;
+        Assert.IsNull(registry.GetType().GetField("_renderers", FIELDS)!.GetValue(registry));
+
+        var order = new List<string>();
+        IList<IBackgroundRenderer>? registered = null;
+        view.InsertLayer(new CallbackLayer(() =>
+        {
+            registered = view.BackgroundRenderers;
+            registered.Add(new TextRenderer(() => order.Add("first")));
+            registered.Add(new TextRenderer(() => order.Add("second")));
+        }), KnownLayer.Background, LayerInsertionPosition.Above);
+        view.InsertLayer(new CallbackLayer(() => order.Add("below text")), KnownLayer.Text, LayerInsertionPosition.Below);
+        var layers = view.Layers;
+
+        view.Host.Layers.Draw(context, bounds);
+
+        Assert.AreSame(layers, view.Layers);
+        Assert.AreSame(registered, view.BackgroundRenderers);
+        CollectionAssert.AreEqual(new[] { "first", "second", "below text" }, order);
+    }
+
+    private sealed class CallbackLayer(Action draw) : ITextViewLayer
+    {
+        public void Draw(ITextRenderContext context, Rect viewportBounds) => draw();
+    }
+
+    private sealed class TextRenderer(Action draw) : IBackgroundRenderer
+    {
+        public KnownLayer Layer => KnownLayer.Text;
+        public void Draw(TextView textView, IGraphicsContext context) => draw();
     }
 
     private sealed class StubRenderContext : ITextRenderContext
