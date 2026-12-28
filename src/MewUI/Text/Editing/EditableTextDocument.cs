@@ -6,7 +6,7 @@ namespace Aprillz.MewUI.Text.Editing;
 /// Mutable text storage for editor consumers of the read-only text view contracts.
 /// Mutation and undo are intentionally kept outside the layout engine.
 /// </summary>
-public sealed class EditableTextDocument : IReadOnlyTextDocument
+public sealed class EditableTextDocument : IReadOnlyTextDocument, ILogicalLineSource
 {
     private readonly StringBuilder _text = new();
     private readonly EditableLineIndex _lines = new();
@@ -141,33 +141,14 @@ public sealed class EditableTextDocument : IReadOnlyTextDocument
     public override string ToString() => _text.ToString();
 
     public IReadOnlyDocumentLine GetLineByNumber(int lineNumber)
-    {
-        if ((uint)lineNumber >= (uint)_lines.Count)
-        {
-            throw new ArgumentOutOfRangeException(nameof(lineNumber));
-        }
-        var line = _lines.GetByNumber(lineNumber);
-        return new EditableDocumentLine(
-            line.LineNumber,
-            line.Offset,
-            line.Length,
-            GetDelimiter(line.Offset + line.Length, line.DelimiterLength));
-    }
+        => _lines.GetSnapshotByNumber(lineNumber, this);
 
     public IReadOnlyDocumentLine GetLineByOffset(int offset)
-    {
-        if (offset < 0 || offset > _text.Length)
-        {
-            throw new ArgumentOutOfRangeException(nameof(offset));
-        }
+        => _lines.GetSnapshotByOffset(offset, this);
 
-        var line = _lines.GetByOffset(offset, _text.Length);
-        return new EditableDocumentLine(
-            line.LineNumber,
-            line.Offset,
-            line.Length,
-            GetDelimiter(line.Offset + line.Length, line.DelimiterLength));
-    }
+    LogicalTextLine ILogicalLineSource.LineByNumber(int lineNumber) => _lines.GetByNumber(lineNumber);
+
+    LogicalTextLine ILogicalLineSource.LineByOffset(int offset) => _lines.GetByOffset(offset, _text.Length);
 
     public int GetOffset(int line, int column)
     {
@@ -226,7 +207,7 @@ public sealed class EditableTextDocument : IReadOnlyTextDocument
         bool changesLineStructure = normalized.AsSpan().IndexOfAny('\r', '\n') >= 0 ||
             offset + length > startLine.Offset + startLine.Length;
         int affectedStart = startLine.Offset;
-        int affectedEnd = endLine.Offset + endLine.Length + endLine.DelimiterLength;
+        int affectedEnd = endLine.Offset + endLine.TotalLength;
         bool hasFollowingLine = endLine.LineNumber + 1 < _lines.Count;
 
         // The only point the removed text still exists at. Pure insertions skip it entirely.
@@ -250,14 +231,6 @@ public sealed class EditableTextDocument : IReadOnlyTextDocument
         Version++;
         Changed?.Invoke(new TextChange(offset, length, normalized.Length, removed));
     }
-
-    /// <summary>Terminator text at <paramref name="offset"/>. Length one is either return or feed.</summary>
-    private string GetDelimiter(int offset, int delimiterLength) => delimiterLength switch
-    {
-        0 => string.Empty,
-        2 => "\r\n",
-        _ => _text[offset] == '\r' ? "\r" : "\n"
-    };
 
     private void RebuildLines()
     {
@@ -348,14 +321,4 @@ public sealed class EditableTextDocument : IReadOnlyTextDocument
         => text.IndexOf('\r') < 0
             ? text
             : text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
-
-    private sealed class EditableDocumentLine(int lineNumber, int offset, int length, string delimiter)
-        : IReadOnlyDocumentLine
-    {
-        public int LineNumber { get; } = lineNumber;
-        public int Offset { get; } = offset;
-        public int Length { get; } = length;
-        public string Delimiter { get; } = delimiter;
-        public int TotalLength => Length + Delimiter.Length;
-    }
 }

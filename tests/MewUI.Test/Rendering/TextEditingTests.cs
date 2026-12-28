@@ -7,6 +7,118 @@ namespace MewUI.Test.Rendering;
 [TestClass]
 public sealed class TextEditingTests
 {
+    private sealed class ExternalDocument(IReadOnlyTextDocument inner) : IReadOnlyTextDocument
+    {
+        public int TextLength => inner.TextLength;
+        public long Version => inner.Version;
+        public int LineCount => inner.LineCount;
+        public char GetCharAt(int offset) => inner.GetCharAt(offset);
+        public string GetText(int offset, int length) => inner.GetText(offset, length);
+        public IReadOnlyDocumentLine GetLineByNumber(int lineNumber) => inner.GetLineByNumber(lineNumber);
+        public IReadOnlyDocumentLine GetLineByOffset(int offset) => inner.GetLineByOffset(offset);
+        public int GetOffset(int line, int column) => inner.GetOffset(line, column);
+        public TextLocation GetLocation(int offset) => inner.GetLocation(offset);
+    }
+
+    [TestMethod]
+    public void LogicalLines_FirstScanAndRepeatedPublicLookupsDoNotAllocateAcrossLines()
+    {
+        string text = string.Concat(Enumerable.Repeat("ab\n", 4096));
+        Verify(new EditableTextDocument(text));
+        Verify(new StringTextDocument(text));
+
+        static void Verify(IReadOnlyTextDocument document)
+        {
+            document.GetLogicalLineByOffset(0);
+            document.GetLogicalLineByNumber(0);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int index = 0; index < 4096; index++)
+            {
+                var line = document.GetLogicalLineByNumber(index);
+                if (line.Offset != 3 * index || line != document.GetLogicalLineByOffset(3 * index + 2))
+                    Assert.Fail("Invalid logical line.");
+            }
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.AreEqual(0L, allocated);
+
+            for (int index = 0; index < document.LineCount; index++)
+                document.GetLineByNumber(index);
+            document.GetLineByOffset(0);
+            before = GC.GetAllocatedBytesForCurrentThread();
+            for (int index = 4096; index >= 0; index--)
+            {
+                if (document.GetLineByNumber(index).Offset != 3 * index ||
+                    document.GetLineByOffset(3 * index).LineNumber != index)
+                    Assert.Fail("Invalid snapshot.");
+            }
+            allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.AreEqual(0L, allocated);
+        }
+    }
+
+    [TestMethod]
+    public void LogicalLines_PublicAndExternalDocumentsAgreeOnBoundariesAndEdits()
+    {
+        var document = EditableTextDocument.CreatePreservingLineEndings("ab\r\ncd\ref\n");
+        var external = new ExternalDocument(document);
+        Verify(document, external);
+        Assert.AreEqual(new LogicalTextLine(0, 0, 2, 4), document.GetLogicalLineByOffset(3));
+        Assert.AreEqual(new LogicalTextLine(3, 10, 0, 0), document.GetLogicalLineByOffset(10));
+        var retained = document.GetLineByNumber(2);
+        document.Insert(0, "a\n");
+        Assert.AreEqual(new LogicalTextLine(3, 9, 2, 3), document.GetLogicalLineByNumber(3));
+        Assert.AreEqual(9, document.GetLineByNumber(3).Offset);
+        Assert.AreEqual(2, retained.LineNumber);
+        Assert.AreEqual(7, retained.Offset);
+        document.Replace(11, 1, "\r");
+        Assert.AreEqual("\r", document.GetLineByOffset(9).Delimiter);
+        Assert.AreEqual("\n", retained.Delimiter);
+        Verify(document, external);
+        var immutable = new StringTextDocument("ab\r\ncd\ref\n");
+        Verify(immutable, new ExternalDocument(immutable));
+
+        static void Verify(IReadOnlyTextDocument source, IReadOnlyTextDocument adapter)
+        {
+            for (int offset = 0; offset <= source.TextLength; offset++)
+            {
+                var expected = adapter.GetLogicalLineByOffset(offset);
+                Assert.AreEqual(expected, source.GetLogicalLineByOffset(offset));
+                Assert.AreEqual(expected, source.GetLogicalLineByNumber(expected.LineNumber));
+                Assert.AreEqual(expected, adapter.GetLogicalLineByNumber(expected.LineNumber));
+            }
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => source.GetLogicalLineByOffset(-1));
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => source.GetLogicalLineByOffset(source.TextLength + 1));
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => source.GetLogicalLineByNumber(source.LineCount));
+        }
+    }
+
+    [TestMethod]
+    public void Document_RepeatedLineQueriesPreserveSnapshotsAcrossEdits()
+    {
+        var document = EditableTextDocument.CreatePreservingLineEndings("ab\rcd");
+        var original = document.GetLineByOffset(1);
+        document.GetLineByNumber(0);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 2000; index++)
+        {
+            if (document.GetLineByOffset(1).Length != 2 || document.GetLineByNumber(0).Offset != 0)
+                Assert.Fail("Line coordinates changed.");
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.IsLessThan(2000L, allocated);
+
+        document.Replace(2, 1, "\n");
+        Assert.AreEqual("\n", document.GetLineByOffset(1).Delimiter);
+        Assert.AreEqual("\r", original.Delimiter);
+        var second = document.GetLineByNumber(1);
+        document.Insert(0, "xy");
+        Assert.AreEqual(5, document.GetLineByNumber(1).Offset);
+        Assert.AreEqual(3, second.Offset);
+        document.SetText("longer");
+        Assert.AreEqual(6, document.GetLineByNumber(0).Length);
+        Assert.AreEqual(2, original.Length);
+    }
+
     [TestMethod]
     public void Document_NormalizesLinesAndMaintainsReadOnlyDocumentMapping()
     {

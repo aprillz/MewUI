@@ -1,25 +1,27 @@
 namespace Aprillz.MewUI.Text;
 
 /// <summary>Immutable string-backed document for read-only text view consumers.</summary>
-public sealed class StringTextDocument : IReadOnlyTextDocument
+public sealed class StringTextDocument : IReadOnlyTextDocument, ILogicalLineSource
 {
     private readonly string _text;
-    private readonly StringDocumentLine[] _lines;
+    private readonly LineEntry[] _lines;
+
+    private struct LineEntry(int offset)
+    {
+        internal readonly int Offset = offset;
+        internal DocumentLineSnapshot? Snapshot;
+    }
 
     public StringTextDocument(string? text, long version = 0)
     {
         _text = NormalizeNewLines(text ?? string.Empty);
         Version = version;
-        var lines = new List<StringDocumentLine>();
-        int start = 0;
-        int lineNumber = 0;
+        var lines = new List<LineEntry> { new(0) };
         for (int index = 0; index < _text.Length; index++)
         {
-            if (_text[index] != '\n') continue;
-            lines.Add(new StringDocumentLine(lineNumber++, start, index - start, 1));
-            start = index + 1;
+            if (_text[index] == '\n')
+                lines.Add(new LineEntry(index + 1));
         }
-        lines.Add(new StringDocumentLine(lineNumber, start, _text.Length - start, 0));
         _lines = lines.ToArray();
     }
 
@@ -35,12 +37,39 @@ public sealed class StringTextDocument : IReadOnlyTextDocument
         return _text.Substring(offset, length);
     }
 
-    public IReadOnlyDocumentLine GetLineByNumber(int lineNumber)
-        => (uint)lineNumber < (uint)_lines.Length
-            ? _lines[lineNumber]
-            : throw new ArgumentOutOfRangeException(nameof(lineNumber));
+    public IReadOnlyDocumentLine GetLineByNumber(int lineNumber) => Snapshot(LineByNumber(lineNumber));
 
-    public IReadOnlyDocumentLine GetLineByOffset(int offset)
+    public IReadOnlyDocumentLine GetLineByOffset(int offset) => Snapshot(LineByOffset(offset));
+
+    LogicalTextLine ILogicalLineSource.LineByNumber(int lineNumber) => LineByNumber(lineNumber);
+
+    LogicalTextLine ILogicalLineSource.LineByOffset(int offset) => LineByOffset(offset);
+
+    private DocumentLineSnapshot Snapshot(LogicalTextLine line)
+    {
+        // Publish a snapshot only when a reader requests the public object for this line.
+        ref var slot = ref _lines[line.LineNumber].Snapshot;
+        var existing = Volatile.Read(ref slot);
+        if (existing != null)
+            return existing;
+
+        var snapshot = new DocumentLineSnapshot(line, line.Length == line.TotalLength ? string.Empty : "\n");
+        return Interlocked.CompareExchange(ref slot, snapshot, null) ?? snapshot;
+    }
+
+    private LogicalTextLine LineByNumber(int lineNumber)
+    {
+        if ((uint)lineNumber >= (uint)_lines.Length)
+            throw new ArgumentOutOfRangeException(nameof(lineNumber));
+
+        int offset = _lines[lineNumber].Offset;
+        bool terminated = lineNumber + 1 < _lines.Length;
+        int end = terminated ? _lines[lineNumber + 1].Offset : _text.Length;
+        int totalLength = end - offset;
+        return new LogicalTextLine(lineNumber, offset, terminated ? totalLength - 1 : totalLength, totalLength);
+    }
+
+    private LogicalTextLine LineByOffset(int offset)
     {
         if (offset < 0 || offset > _text.Length) throw new ArgumentOutOfRangeException(nameof(offset));
         int low = 0;
@@ -50,21 +79,21 @@ public sealed class StringTextDocument : IReadOnlyTextDocument
             int middle = low + (high - low) / 2;
             if (offset < _lines[middle].Offset) high = middle - 1;
             else if (middle + 1 < _lines.Length && offset >= _lines[middle + 1].Offset) low = middle + 1;
-            else return _lines[middle];
+            else return LineByNumber(middle);
         }
-        return _lines[^1];
+        return LineByNumber(_lines.Length - 1);
     }
 
     public int GetOffset(int line, int column)
     {
-        var source = (StringDocumentLine)GetLineByNumber(line);
+        var source = LineByNumber(line);
         if (column < 0 || column > source.Length) throw new ArgumentOutOfRangeException(nameof(column));
         return source.Offset + column;
     }
 
     public TextLocation GetLocation(int offset)
     {
-        var line = (StringDocumentLine)GetLineByOffset(offset);
+        var line = LineByOffset(offset);
         return new TextLocation(line.LineNumber, Math.Min(offset - line.Offset, line.Length));
     }
 
@@ -74,14 +103,4 @@ public sealed class StringTextDocument : IReadOnlyTextDocument
         => text.IndexOf('\r') < 0
             ? text
             : text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
-
-    private sealed class StringDocumentLine(int lineNumber, int offset, int length, int delimiterLength)
-        : IReadOnlyDocumentLine
-    {
-        public int LineNumber { get; } = lineNumber;
-        public int Offset { get; } = offset;
-        public int Length { get; } = length;
-        public int TotalLength => Length + delimiterLength;
-        public string Delimiter => delimiterLength == 0 ? string.Empty : "\n";
-    }
 }

@@ -34,6 +34,39 @@ public readonly record struct LogicalTextLine(
     int Length,
     int TotalLength);
 
+/// <summary>Provides line coordinates without materializing the public document line.</summary>
+internal interface ILogicalLineSource
+{
+    LogicalTextLine LineByNumber(int lineNumber);
+    LogicalTextLine LineByOffset(int offset);
+}
+
+internal static class DocumentLines
+{
+    internal static LogicalTextLine GetLogicalLineByNumber(this IReadOnlyTextDocument document, int lineNumber)
+        => document is ILogicalLineSource source
+            ? source.LineByNumber(lineNumber)
+            : Copy(document.GetLineByNumber(lineNumber));
+
+    internal static LogicalTextLine GetLogicalLineByOffset(this IReadOnlyTextDocument document, int offset)
+        => document is ILogicalLineSource source
+            ? source.LineByOffset(offset)
+            : Copy(document.GetLineByOffset(offset));
+
+    private static LogicalTextLine Copy(IReadOnlyDocumentLine line)
+        => new(line.LineNumber, line.Offset, line.Length, line.TotalLength);
+}
+
+internal sealed class DocumentLineSnapshot(LogicalTextLine line, string delimiter) : IReadOnlyDocumentLine
+{
+    internal LogicalTextLine Line { get; } = line;
+    public int LineNumber => Line.LineNumber;
+    public int Offset => Line.Offset;
+    public int Length => Line.Length;
+    public int TotalLength => Line.TotalLength;
+    public string Delimiter { get; } = delimiter;
+}
+
 public sealed class VisualTextLine
 {
     internal VisualTextLine(
