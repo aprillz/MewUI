@@ -27,6 +27,55 @@ internal readonly record struct ValueMutationResult(
     public bool IsEffectiveChange => !Equals(OldValue, NewValue);
 }
 
+/// <summary>Keeps repeated typed writes in one private cell and boxes a snapshot only for untyped readers.</summary>
+internal struct PropertyValueStorage
+{
+    private object? _storage;
+
+    internal object? Boxed
+    {
+        readonly get => _storage is Cell cell ? cell.Box() : _storage;
+        set => _storage = value;
+    }
+
+    internal readonly AnimatedEntry? Animation => _storage as AnimatedEntry;
+
+    internal readonly T Read<T>() => _storage is Cell<T> cell ? cell.Value : (T)_storage!;
+
+    internal readonly bool Matches<T>(T value)
+        => _storage is Cell<T> cell ? EqualityComparer<T>.Default.Equals(cell.Value, value)
+            : _storage is T previous && EqualityComparer<T>.Default.Equals(previous, value);
+
+    internal void Write<T>(T value)
+    {
+        if (!typeof(T).IsValueType)
+            _storage = value;
+        else if (_storage is Cell<T> cell)
+            cell.Value = value;
+        else
+            _storage = new Cell<T>(value);
+    }
+
+    internal void WriteCoerced<T>(T value, in PropertyValueStorage raw)
+    {
+        // A nested write during coercion sees the tentative raw cell as its effective value.
+        if (ReferenceEquals(_storage, raw._storage))
+            _storage = null;
+        Write(value);
+    }
+
+    private abstract class Cell
+    {
+        internal abstract object? Box();
+    }
+
+    private sealed class Cell<T>(T value) : Cell
+    {
+        internal T Value = value;
+        internal override object? Box() => Value;
+    }
+}
+
 /// <summary>
 /// Wrapper allocated only when a property is being animated.
 /// Preserves the base value so it can be restored when the animation completes.
@@ -35,7 +84,12 @@ internal sealed class AnimatedEntry
 {
     public required object BaseValue;
     public object? BaseRawValue;
-    public required object AnimatedValue;
+    internal PropertyValueStorage Overlay;
+    public required object AnimatedValue
+    {
+        get => Overlay.Boxed!;
+        set => Overlay.Boxed = value;
+    }
     public ValueSource BaseSource;
 }
 
@@ -106,13 +160,13 @@ internal sealed class PropertyValueStore
     {
         var entry = GetEntry(property.Id);
 
-        if (entry.Value is AnimatedEntry animated)
-            return (T)animated.AnimatedValue;
+        if (entry.Effective.Animation is AnimatedEntry animated)
+            return animated.Overlay.Read<T>();
 
         if (entry.Source == ValueSource.Default)
             return property.GetDefaultForType(_ownerType);
 
-        return (T)entry.Value!;
+        return entry.Read<T>();
     }
 
     /// <summary>
@@ -122,7 +176,7 @@ internal sealed class PropertyValueStore
     {
         var entry = GetEntry(property.Id);
 
-        if (entry.Value is AnimatedEntry animated)
+        if (entry.Effective.Animation is AnimatedEntry animated)
             return animated.AnimatedValue;
 
         if (entry.Source == ValueSource.Default)
@@ -159,8 +213,10 @@ internal sealed class PropertyValueStore
         // lower slots are unaffected, so this holds whether or not a shadow exists.
         var entry = GetEntry(property.Id);
         if (entry.Source == ValueSource.Local &&
-            entry.RawValue is T existing &&
-            EqualityComparer<T>.Default.Equals(existing, value))
+            entry.RawMatches(value))
+            return;
+
+        if (TryUpdateTyped(property, value, ValueSource.Local, in entry))
             return;
 
         object? boxed = BoxCached(value);
@@ -191,11 +247,63 @@ internal sealed class PropertyValueStore
     /// </summary>
     internal void SetBinding<T>(MewProperty<T> property, T value)
     {
+        if (TryUpdateTyped(property, value, ValueSource.Binding, GetEntry(property.Id)))
+            return;
+
         object? boxed = BoxCached(value);
         if (boxed != null && AnimateSetCallback?.Invoke(property, boxed, ValueSource.Binding) == true)
             return;
 
         SetValue(property, boxed, ValueSource.Binding);
+    }
+
+    private bool TryUpdateTyped<T>(MewProperty<T> property, T value, ValueSource source, in Entry current)
+    {
+        // Source changes and active overlays still go through the full precedence and transition path.
+        if (default(T) is null || current.Source != source || current.Effective.Animation != null ||
+            AnimateSetCallback != null || !_ownerRef.TryGetTarget(out var owner) || owner is not Controls.MewObject target)
+            return false;
+
+        if (source == ValueSource.Binding && current.Shadow == null && current.RawMatches(value))
+            return true;
+
+        T previous = current.Read<T>();
+        property.Validate?.Invoke(target, value);
+        ref var entry = ref EnsureEntry(property.Id);
+        if (entry.Source != source || entry.Effective.Animation != null)
+        {
+            SetValueCore(property, value, source, validateCandidate: false);
+            return true;
+        }
+
+        var previousStorage = entry.Effective;
+        if (typeof(T) == typeof(int) && property.Coerce == null && entry.Shadow == null)
+        {
+            entry.StoreInteger(Unsafe.As<T, int>(ref value));
+        }
+        else
+        {
+            entry.Raw.Write(value);
+            entry.Shadow?.SetStorage(source, entry.Raw);
+            entry.Effective = entry.Raw;
+        }
+
+        T effective = value;
+        if (property.Coerce != null)
+        {
+            // Coercion may read this property, resize the store or even replace this source.
+            effective = property.Coerce(target, value);
+            ref var updated = ref EnsureEntry(property.Id);
+            if (updated.Source != source || updated.Effective.Animation != null || !updated.RawMatches(value))
+                return true;
+
+            previousStorage.WriteCoerced(effective, in updated.Raw);
+            updated.Effective = previousStorage;
+        }
+
+        if (!EqualityComparer<T>.Default.Equals(previous, effective))
+            target.OnTypedPropertyChanged(property, previous, effective);
+        return true;
     }
 
     /// <summary>
@@ -229,7 +337,7 @@ internal sealed class PropertyValueStore
 
         // No change - skip to avoid infinite invalidation loops (only when the effective source and
         // value already match and nothing is animating).
-        if (entry.Value is not AnimatedEntry && entry.Shadow == null &&
+        if (entry.Effective.Animation == null && entry.Shadow == null &&
             entry.Source == source && Equals(entry.RawValue, value))
             return new ValueMutationResult(oldEffective, oldEffective, oldSource, oldSource);
 
@@ -478,7 +586,7 @@ internal sealed class PropertyValueStore
     public bool HasOwnValue(int propertyId)
     {
         var entry = GetEntry(propertyId);
-        return entry.Value is AnimatedEntry || entry.Source != ValueSource.Default;
+        return entry.Source != ValueSource.Default || entry.Effective.Animation != null;
     }
 
     /// <summary>
@@ -491,6 +599,18 @@ internal sealed class PropertyValueStore
 
     internal bool HasValue(int propertyId, ValueSource source)
         => HasSlot(GetEntry(propertyId), source);
+
+    internal T GetTypedSourceValue<T>(MewProperty<T> property, ValueSource source)
+    {
+        var entry = GetEntry(property.Id);
+        if (entry.Source != source || default(T) is null)
+            return (T)GetSourceValue(property, source)!;
+
+        T value = entry.Read<T>(raw: true);
+        if (property.Coerce != null && _ownerRef.TryGetTarget(out var owner))
+            value = property.Coerce(owner, value);
+        return value;
+    }
 
     internal object? GetSourceValue(MewProperty property, ValueSource source)
     {
@@ -514,8 +634,9 @@ internal sealed class PropertyValueStore
     {
         var entry = GetEntry(property.Id);
         source = entry.Source;
-        isAnimated = entry.Value is AnimatedEntry;
-        return entry.Value is AnimatedEntry animated ? animated.BaseRawValue : entry.RawValue;
+        var animation = entry.Effective.Animation;
+        isAnimated = animation != null;
+        return animation != null ? animation.BaseRawValue : entry.RawValue;
     }
 
     /// <summary>
@@ -525,7 +646,7 @@ internal sealed class PropertyValueStore
     internal object? GetCurrentVisualValue(int propertyId)
     {
         var entry = GetEntry(propertyId);
-        if (entry.Value is AnimatedEntry animated)
+        if (entry.Effective.Animation is AnimatedEntry animated)
             return animated.AnimatedValue;
         return entry.Value;
     }
@@ -543,18 +664,18 @@ internal sealed class PropertyValueStore
             return false;
         }
 
-        value = entry.Value is AnimatedEntry animated ? animated.BaseValue : entry.Value;
+        value = entry.Effective.Animation is AnimatedEntry animated ? animated.BaseValue : entry.Value;
         return true;
     }
 
     internal PropertyValueTrace GetValueTrace(MewProperty property, BindingStateSnapshot? bindingState)
     {
         var entry = GetEntry(property.Id);
-        bool isAnimated = entry.Value is AnimatedEntry;
-        object? baseValue = entry.Value is AnimatedEntry animated
+        bool isAnimated = entry.Effective.Animation != null;
+        object? baseValue = entry.Effective.Animation is AnimatedEntry animated
             ? animated.BaseValue
             : entry.Value;
-        object? visualValue = entry.Value is AnimatedEntry currentAnimation
+        object? visualValue = entry.Effective.Animation is AnimatedEntry currentAnimation
             ? currentAnimation.AnimatedValue
             : entry.Value;
         if (entry.Source == ValueSource.Default)
@@ -605,6 +726,23 @@ internal sealed class PropertyValueStore
             rawValue);
     }
 
+    internal void UpdateAnimation<T>(MewProperty<T> property, T value)
+    {
+        var overlay = GetEntry(property.Id).Effective.Animation;
+        if (default(T) is null || overlay == null || !_ownerRef.TryGetTarget(out var owner) || owner is not Controls.MewObject target)
+        {
+            SetAnimatedValue(property.Id, value!);
+            return;
+        }
+
+        T previous = overlay.Overlay.Read<T>();
+        if (property.Coerce != null)
+            value = property.Coerce(target, value);
+
+        overlay.Overlay.Write(value);
+        target.OnTypedPropertyChanged(property, previous, value);
+    }
+
     /// <summary>
     /// Sets the animated (interpolated) value for a property.
     /// Wraps the current base value in an <see cref="AnimatedEntry"/> if not already wrapped.
@@ -619,7 +757,7 @@ internal sealed class PropertyValueStore
             value = CoerceCandidate(property, value);
         }
 
-        if (entry.Value is AnimatedEntry animated)
+        if (entry.Effective.Animation is AnimatedEntry animated)
         {
             animated.AnimatedValue = value;
         }
@@ -645,7 +783,7 @@ internal sealed class PropertyValueStore
     {
         var snapshot = GetEntry(propertyId);
 
-        if (snapshot.Value is not AnimatedEntry animated)
+        if (snapshot.Effective.Animation is not AnimatedEntry animated)
             return;
 
         ref var entry = ref EnsureEntry(propertyId);
@@ -699,7 +837,7 @@ internal sealed class PropertyValueStore
         ValueSource oldSource = GetSource(property.Id);
         ref var entry = ref EnsureEntry(property.Id);
 
-        if (entry.Value is AnimatedEntry animated)
+        if (entry.Effective.Animation is AnimatedEntry animated)
         {
             UnwrapAnimation(ref entry);
             ApplyCoercion(ref entry, property);
@@ -797,7 +935,7 @@ internal sealed class PropertyValueStore
         if (property == null)
             return null;
 
-        if (entry.Value is AnimatedEntry animated)
+        if (entry.Effective.Animation is AnimatedEntry animated)
             return animated.AnimatedValue;
 
         if (entry.Source != ValueSource.Default)
@@ -811,7 +949,7 @@ internal sealed class PropertyValueStore
     /// </summary>
     private object? ComputeEffective(ref Entry entry, MewProperty property)
     {
-        if (entry.Value is AnimatedEntry animated)
+        if (entry.Effective.Animation is AnimatedEntry animated)
             return animated.AnimatedValue;
 
         if (entry.Source == ValueSource.Default)
@@ -837,7 +975,7 @@ internal sealed class PropertyValueStore
 
     // The effective base source, seeing through an animation wrapper.
     private static ValueSource BaseSource(in Entry entry)
-        => entry.Value is AnimatedEntry animated ? animated.BaseSource : entry.Source;
+        => entry.Effective.Animation?.BaseSource ?? entry.Source;
 
     // Sets a source slot to a value (null is a legitimate value) and keeps Value/Source (the
     // effective base cache) in sync. Never touches an animation overlay: callers unwrap first when a
@@ -883,7 +1021,7 @@ internal sealed class PropertyValueStore
         ValueSource source,
         object? value)
     {
-        if (entry.Value is not AnimatedEntry animated)
+        if (entry.Effective.Animation is not AnimatedEntry animated)
         {
             SetSlotValue(ref entry, source, value);
             ApplyCoercion(ref entry, property);
@@ -929,7 +1067,7 @@ internal sealed class PropertyValueStore
         MewProperty? property,
         ValueSource source)
     {
-        if (entry.Value is not AnimatedEntry animated)
+        if (entry.Effective.Animation is not AnimatedEntry animated)
         {
             ClearSlotValue(ref entry, source);
             if (property != null)
@@ -991,7 +1129,7 @@ internal sealed class PropertyValueStore
 
     private void UnwrapAnimation(ref Entry entry)
     {
-        if (entry.Value is AnimatedEntry animated)
+        if (entry.Effective.Animation is AnimatedEntry animated)
         {
             entry.Value = animated.BaseValue;
             entry.RawValue = animated.BaseRawValue;
@@ -1080,8 +1218,68 @@ internal sealed class PropertyValueStore
 
     private struct Entry
     {
-        public object? Value;       // effective base value, or AnimatedEntry when animating
-        public object? RawValue;    // selected source's uncoerced candidate
+        internal PropertyValueStorage Effective;
+        internal PropertyValueStorage Raw;
+
+        // A single uncoerced integer has identical raw and effective values. It fits beside
+        // Source in the entry's alignment gap on 64-bit runtimes, without a separate cell.
+        private int _integer;
+        private bool _hasInteger;
+
+        internal void StoreInteger(int value)
+        {
+            Raw = Effective = default;
+            _integer = value;
+            _hasInteger = true;
+        }
+
+        internal readonly T Read<T>(bool raw = false)
+        {
+            if (typeof(T) == typeof(int) && _hasInteger)
+            {
+                int value = _integer;
+                return Unsafe.As<int, T>(ref value);
+            }
+
+            return raw ? Raw.Read<T>() : Effective.Read<T>();
+        }
+
+        internal readonly bool RawMatches<T>(T value)
+            => typeof(T) == typeof(int) && _hasInteger
+                ? _integer == Unsafe.As<T, int>(ref value)
+                : Raw.Matches(value);
+
+        internal object? Value
+        {
+            readonly get => _hasInteger ? BoxCached(_integer) : Effective.Boxed;
+            set
+            {
+                // An animation can replace only the effective value. Preserve its base independently.
+                if (_hasInteger)
+                {
+                    Raw.Boxed = BoxCached(_integer);
+                    _hasInteger = false;
+                }
+
+                Effective.Boxed = value;
+            }
+        }
+
+        internal object? RawValue
+        {
+            readonly get => _hasInteger ? BoxCached(_integer) : Raw.Boxed;
+            set
+            {
+                if (_hasInteger)
+                {
+                    Effective.Boxed = BoxCached(_integer);
+                    _hasInteger = false;
+                }
+
+                Raw.Boxed = value;
+            }
+        }
+
         public ValueSource Source;  // effective base source
         public SlotSet? Shadow;     // non-null only when two or more base sources are set at once
     }
@@ -1098,12 +1296,12 @@ internal sealed class PropertyValueStore
     // wraps the effective base value.
     private sealed class SlotSet
     {
-        private object? _inherited;
-        private object? _style;
-        private object? _binding;
-        private object? _templateTrigger;
-        private object? _elementTrigger;
-        private object? _local;
+        private PropertyValueStorage _inherited;
+        private PropertyValueStorage _style;
+        private PropertyValueStorage _binding;
+        private PropertyValueStorage _templateTrigger;
+        private PropertyValueStorage _elementTrigger;
+        private PropertyValueStorage _local;
         private int _setMask;
 
         private static int Bit(ValueSource source) => 1 << (int)source;
@@ -1112,16 +1310,19 @@ internal sealed class PropertyValueStore
 
         public object? Get(ValueSource source) => source switch
         {
-            ValueSource.Inherited => _inherited,
-            ValueSource.Style => _style,
-            ValueSource.Binding => _binding,
-            ValueSource.TemplateTrigger => _templateTrigger,
-            ValueSource.ElementTrigger => _elementTrigger,
-            ValueSource.Local => _local,
+            ValueSource.Inherited => _inherited.Boxed,
+            ValueSource.Style => _style.Boxed,
+            ValueSource.Binding => _binding.Boxed,
+            ValueSource.TemplateTrigger => _templateTrigger.Boxed,
+            ValueSource.ElementTrigger => _elementTrigger.Boxed,
+            ValueSource.Local => _local.Boxed,
             _ => null,
         };
 
         public void Set(ValueSource source, object? value)
+            => SetStorage(source, new PropertyValueStorage { Boxed = value });
+
+        internal void SetStorage(ValueSource source, PropertyValueStorage value)
         {
             switch (source)
             {
@@ -1140,12 +1341,12 @@ internal sealed class PropertyValueStore
         {
             switch (source)
             {
-                case ValueSource.Inherited: _inherited = null; break;
-                case ValueSource.Style: _style = null; break;
-                case ValueSource.Binding: _binding = null; break;
-                case ValueSource.TemplateTrigger: _templateTrigger = null; break;
-                case ValueSource.ElementTrigger: _elementTrigger = null; break;
-                case ValueSource.Local: _local = null; break;
+                case ValueSource.Inherited: _inherited = default; break;
+                case ValueSource.Style: _style = default; break;
+                case ValueSource.Binding: _binding = default; break;
+                case ValueSource.TemplateTrigger: _templateTrigger = default; break;
+                case ValueSource.ElementTrigger: _elementTrigger = default; break;
+                case ValueSource.Local: _local = default; break;
                 default: return;
             }
             _setMask &= ~Bit(source);

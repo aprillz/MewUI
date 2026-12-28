@@ -158,9 +158,10 @@ public sealed class TwoWayAssignmentTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void AnExceptionOfAChangeHandler_ReachesTheAssignment(bool boundToAnElement)
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public void AnExceptionOfAChangeHandler_ReachesTheAssignment(bool boundToAnElement, bool primeSource)
     {
         var source = new ObservableValue<double>(10);
         var other = new Slider { Maximum = 100 };
@@ -168,6 +169,10 @@ public sealed class TwoWayAssignmentTests
         if (boundToAnElement)
         {
             slider.SetBinding(RangeBase.ValueProperty, other, RangeBase.ValueProperty, BindingMode.TwoWay);
+            if (primeSource)
+            {
+                other.Value = 10;
+            }
         }
         else
         {

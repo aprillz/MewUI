@@ -48,6 +48,12 @@ public abstract partial class MewObject : IPropertyOwner
     /// 3. Binding callbacks - propagate final value to bound ObservableValues
     /// </summary>
     void IPropertyOwner.OnPropertyChanged(MewProperty property, object? oldValue, object? newValue)
+        => NotifyPropertyChanged(property, oldValue, newValue);
+
+    internal void OnTypedPropertyChanged<T>(MewProperty<T> property, T oldValue, T newValue)
+        => NotifyPropertyChanged(property, oldValue, newValue);
+
+    private void NotifyPropertyChanged<T>(MewProperty property, T oldValue, T newValue)
     {
         if (!ReferenceEquals(_assignedProperty, property))
         {
@@ -71,7 +77,20 @@ public abstract partial class MewObject : IPropertyOwner
     // Fires the binding-observer side of a value change (property forwards, binding callbacks,
     // ChangedWithValues), WITHOUT the cross-cutting OnMewPropertyChanged work. The inherited-change
     // propagation path uses this directly so it doesn't re-trigger inheritance recursion.
-    private void NotifyObservers(MewProperty property, object? oldValue, object? newValue)
+    private void NotifyObservers<T>(MewProperty property, T oldValue, T newValue)
+    {
+        NotifyBindings(property, newValue);
+        if (property is MewProperty<T> typed)
+        {
+            typed.Changed?.Invoke(this, oldValue, newValue);
+        }
+        else
+        {
+            property.ChangedWithValuesCallback?.Invoke(this, oldValue, newValue);
+        }
+    }
+
+    private void NotifyBindings<T>(MewProperty property, T newValue)
     {
         if (_propertyForwards != null &&
             _propertyForwards.TryGetValue(property.Id, out var forward))
@@ -83,8 +102,19 @@ public abstract partial class MewObject : IPropertyOwner
                     var entry = list[index];
                     if (entry.TryGetTarget(out var target))
                     {
-                        // What an earlier target set off can have changed the property again.
-                        entry.UpdateTarget(target, index == 0 ? newValue : GetBindingValue(property));
+                        // A previous target may have changed the source during its notification.
+                        if (index == 0)
+                        {
+                            entry.UpdateTarget(target, newValue);
+                        }
+                        else if (property is MewProperty<T> typed)
+                        {
+                            entry.UpdateTarget(target, GetBindingValue(typed));
+                        }
+                        else
+                        {
+                            entry.UpdateTarget(target, GetBindingValue(property));
+                        }
                     }
                     else
                     {
@@ -114,7 +144,6 @@ public abstract partial class MewObject : IPropertyOwner
         {
             cb();
         }
-        property.ChangedWithValuesCallback?.Invoke(this, oldValue, newValue);
     }
 
     /// <summary>
@@ -1167,9 +1196,9 @@ public abstract partial class MewObject : IPropertyOwner
 
         return new BindingStateSnapshot(
             state.HasCurrentCandidate,
-            state.CurrentCandidate,
+            state.CurrentCandidate.Boxed,
             state.HasLastSuccessfulTargetValue,
-            state.LastSuccessfulTargetValue,
+            state.LastSuccessfulTargetValue.Boxed,
             state.Error);
     }
 
@@ -1237,12 +1266,12 @@ public abstract partial class MewObject : IPropertyOwner
 
         var state = GetOrCreateBindingState(propertyId);
         state.HasCurrentCandidate = true;
-        state.CurrentCandidate = candidate;
+        state.CurrentCandidate.Write(candidate);
         state.Error = error;
         NotifyBindingErrorChanged(propertyId, error);
     }
 
-    private void RecordBindingCandidate(int propertyId, object? candidate)
+    private void RecordBindingCandidate<T>(int propertyId, T candidate)
     {
         if (_propertyBindings?.ContainsKey(propertyId) != true)
         {
@@ -1251,10 +1280,10 @@ public abstract partial class MewObject : IPropertyOwner
 
         var state = GetOrCreateBindingState(propertyId);
         state.HasCurrentCandidate = true;
-        state.CurrentCandidate = candidate;
+        state.CurrentCandidate.Write(candidate);
     }
 
-    private void RecordBindingSuccess(int propertyId, object? value)
+    private void RecordBindingSuccess<T>(int propertyId, T value)
     {
         if (_propertyBindings?.ContainsKey(propertyId) != true)
         {
@@ -1264,13 +1293,21 @@ public abstract partial class MewObject : IPropertyOwner
         var state = GetOrCreateBindingState(propertyId);
         bool hadError = state.Error != null;
         state.HasCurrentCandidate = true;
-        state.CurrentCandidate = value;
+        state.CurrentCandidate.Write(value);
         state.HasLastSuccessfulTargetValue = true;
-        state.LastSuccessfulTargetValue = value;
+        state.LastSuccessfulTargetValue.Write(value);
         state.Error = null;
         if (hadError)
         {
             NotifyBindingErrorChanged(propertyId, null);
+        }
+    }
+
+    private void RecordAppliedBindingValue<T>(MewProperty<T> property)
+    {
+        if (PropertyStore.HasValue(property.Id, ValueSource.Binding))
+        {
+            RecordBindingSuccess(property.Id, PropertyStore.GetTypedSourceValue(property, ValueSource.Binding));
         }
     }
 
@@ -1669,9 +1706,9 @@ public abstract partial class MewObject : IPropertyOwner
     private sealed class BindingRuntimeState
     {
         public bool HasCurrentCandidate;
-        public object? CurrentCandidate;
+        internal PropertyValueStorage CurrentCandidate;
         public bool HasLastSuccessfulTargetValue;
-        public object? LastSuccessfulTargetValue;
+        internal PropertyValueStorage LastSuccessfulTargetValue;
         public BindingError? Error;
     }
 
@@ -1711,7 +1748,15 @@ internal sealed class PropertyForwardEntry
 
     public bool TryGetTarget(out MewObject target) => _target.TryGetTarget(out target!);
 
-    public void UpdateTarget(MewObject target, object? value)
+    internal void UpdateTarget<T>(MewObject target, T value)
+    {
+        if (_convert == null && TargetSource == ValueSource.Binding && TargetProperty is MewProperty<T> typed)
+            target.ApplyBindingTargetValue(typed, value);
+        else
+            UpdateBoxedTarget(target, value);
+    }
+
+    private void UpdateBoxedTarget(MewObject target, object? value)
     {
         if (_convert != null)
         {

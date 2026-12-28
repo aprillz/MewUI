@@ -12,6 +12,45 @@ public sealed class PropertyEffectiveValueTests
     private static readonly Color ANIMATED = Color.FromRgb(20, 20, 180);
 
     [TestMethod]
+    public void IntegerWrites_PreserveSnapshotsAnimationAndShadowedValues()
+    {
+        var owner = new ValueOwner { Value = 1 };
+        var store = owner.PropertyStore;
+        var property = ValueOwner.ValueProperty;
+        owner.Value = int.MinValue;
+        object snapshot = store.GetBoxedValue(property);
+        owner.Value = int.MaxValue;
+        Assert.AreEqual(int.MinValue, (int)snapshot);
+        Assert.AreEqual(int.MaxValue, store.GetTypedSourceValue(property, ValueSource.Local));
+        store.SetAnimatedValue(property.Id, 17);
+        Assert.AreEqual(17, owner.Value);
+        store.ClearAnimatedValue(property.Id);
+        Assert.AreEqual(int.MaxValue, owner.Value);
+
+        owner.Value = 29;
+        store.SetStyle(property, 5);
+        Assert.AreEqual(29, owner.Value);
+        owner.Value = 42;
+        Assert.AreEqual(42, owner.Value);
+        store.ClearLocalValue(property);
+        Assert.AreEqual(5, owner.Value);
+    }
+
+    [TestMethod]
+    public void IntegerWrites_FirstChangeUsesTheExistingEntry()
+    {
+        var warm = new ValueOwner { Value = 1 };
+        warm.Value = 42;
+        var owner = new ValueOwner { Value = 1 };
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        owner.Value = 42;
+        int result = owner.Value;
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.AreEqual(42, result);
+        Assert.AreEqual(0L, bytes);
+    }
+
+    [TestMethod]
     public void Clear_RevealsEveryDurableSourceInPriorityOrder()
     {
         var owner = new ValueOwner();
