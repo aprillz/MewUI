@@ -1,3 +1,4 @@
+using System.Reflection;
 using Aprillz.MewUI;
 using Aprillz.MewUI.Controls;
 using Aprillz.MewUI.MewvalonEdit;
@@ -38,6 +39,10 @@ public sealed class EditorOverlayTests
         var window = HeadlessWindow.Create(400, 200);
         window.Content = editor;
         window.PerformLayout();
+        editor.HideOverlay(overlay);
+        var overlays = typeof(TextEditor).GetField("_overlays", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        Assert.IsNull(overlays.GetValue(editor));
+
         editor.ShowOverlay(overlay);
         Assert.IsNotNull(overlay.Parent);
 
