@@ -1,3 +1,5 @@
+using System.Reflection;
+
 using Aprillz.MewUI;
 using Aprillz.MewUI.Controls;
 using MewUI.Test.Infrastructure;
@@ -113,6 +115,50 @@ public sealed class ToolBarOverflowStateTests
     /// <summary>The entries past the ones the band shows, which are what the popup has to hold.</summary>
     private static List<Element> Cut(ToolBar.GroupVisual visual)
         => visual.Entries.Skip(visual.VisibleEntryCount).ToList();
+
+    [TestMethod]
+    public void OnlyTheOpenedOverflow_CreatesAndReusesItsParts()
+    {
+        if (SkipOnNonWindows()) return;
+
+        var group = ThreeEntries("g");
+        var (window, bar) = HostCut(null, group);
+        var visual = GroupVisual(bar);
+        var popup = visual.OverflowContent;
+        var bandPopup = bar.VisualsInternal[0].OverflowContent;
+        var parts = typeof(ToolBar.OverflowPopup).GetField("_parts", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        popup.Close();
+        popup.SyncBackdrop();
+        Assert.IsEmpty(popup.Items);
+        Assert.IsEmpty(bandPopup.Items);
+        Assert.IsNull(parts.GetValue(popup));
+        Assert.IsNull(parts.GetValue(bandPopup));
+
+        var borrowed = Cut(visual);
+        var originalParent = borrowed[0].Parent;
+        group.IsOverflowOpen = true;
+        window.PerformLayout();
+        var first = parts.GetValue(popup);
+        Assert.IsNotNull(first);
+        CollectionAssert.AreEqual(borrowed, popup.Items.ToList());
+
+        group.IsOverflowOpen = false;
+        window.PerformLayout();
+        Assert.IsEmpty(popup.Items);
+        foreach (var entry in borrowed)
+        {
+            Assert.AreSame(originalParent, entry.Parent);
+        }
+
+        group.IsOverflowOpen = true;
+        window.PerformLayout();
+        Assert.AreSame(first, parts.GetValue(popup));
+        CollectionAssert.AreEqual(borrowed, popup.Items.ToList());
+        Assert.IsNull(parts.GetValue(bandPopup));
+        window.Close();
+        Assert.IsNull(parts.GetValue(bandPopup));
+    }
 
     [TestMethod]
     public void TheGroupModel_OpensAndClosesItsPopup()

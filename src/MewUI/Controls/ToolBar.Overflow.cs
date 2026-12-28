@@ -12,32 +12,40 @@ public sealed partial class ToolBar
     /// </summary>
     internal sealed class OverflowPopup
     {
-        private readonly Popup _popup = new();
-        private readonly ToolBarGroupPlate _frame = new() { IsHitTestVisible = true, IsOverflowFrame = true };
-        private readonly WrapPanel _panel = new();
-        private readonly List<Element> _borrowed = new();
-        private readonly List<Separator> _separators = new();
-        private int _separatorsUsed;
+        private sealed class PopupParts
+        {
+            internal readonly Popup Popup = new();
+            internal readonly ToolBarGroupPlate Frame = new() { IsHitTestVisible = true, IsOverflowFrame = true };
+            internal readonly WrapPanel Panel = new();
+            internal readonly List<Element> Borrowed = new();
+            internal readonly List<Separator> Separators = new();
+            internal int SeparatorsUsed;
+        }
+
+        private PopupParts? _parts;
         private ToolBar? _owner;
         private ToolBarOverflowButton? _anchor;
         private Action? _fill;
         private bool _isShown;
         private bool _detaching;
 
-        internal OverflowPopup()
+        private PopupParts CreateParts()
         {
-            _panel.Orientation = Orientation.Horizontal;
-            _panel.Spacing = ENTRY_SPACING;
-            _frame.Content = _panel;
-            _frame.Padding = new Thickness(GROUP_PADDING);
-            _popup.Content = _frame;
-            _popup.Opening += OnOpening;
-            _popup.Opened += (_, _) => SetShown(true);
-            _popup.Closed += (_, _) =>
+            var parts = new PopupParts();
+            parts.Panel.Orientation = Orientation.Horizontal;
+            parts.Panel.Spacing = ENTRY_SPACING;
+            parts.Frame.Content = parts.Panel;
+            parts.Frame.Padding = new Thickness(GROUP_PADDING);
+            parts.Popup.Content = parts.Frame;
+            parts.Popup.PlacementTarget = _anchor;
+            parts.Popup.Opening += OnOpening;
+            parts.Popup.Opened += (_, _) => SetShown(true);
+            parts.Popup.Closed += (_, _) =>
             {
                 ReturnBorrowed();
                 SetShown(false);
             };
+            return parts;
         }
 
         /// <summary>Whether the popup is on screen.</summary>
@@ -58,13 +66,16 @@ public sealed partial class ToolBar
             _owner = owner;
             _anchor = anchor;
             _fill = fill;
-            _popup.PlacementTarget = anchor;
+            if (_parts != null)
+            {
+                _parts.Popup.PlacementTarget = anchor;
+            }
         }
 
         /// <summary>Opens the popup; a request made before the button is in a window opens after its next layout pass.</summary>
-        internal void Open() => _popup.IsOpen = true;
+        internal void Open() => (_parts ??= CreateParts()).Popup.IsOpen = true;
 
-        internal void Close() => _popup.Close();
+        internal void Close() => _parts?.Popup.Close();
 
         /// <summary>Closes the popup for visuals that are being built again, which open it anew from the model.</summary>
         internal void Detach()
@@ -72,7 +83,7 @@ public sealed partial class ToolBar
             _detaching = true;
             try
             {
-                _popup.Close();
+                Close();
             }
             finally
             {
@@ -83,24 +94,32 @@ public sealed partial class ToolBar
         /// <summary>Takes an entry control from the toolbar for as long as the popup is open.</summary>
         internal void Add(Element control)
         {
-            _borrowed.Add(control);
-            _panel.Add(control);
+            var parts = _parts!;
+            parts.Borrowed.Add(control);
+            parts.Panel.Add(control);
         }
 
         internal void AddSeparator()
         {
-            if (_separatorsUsed == _separators.Count)
+            var parts = _parts!;
+            if (parts.SeparatorsUsed == parts.Separators.Count)
             {
-                _separators.Add(new Separator());
+                parts.Separators.Add(new Separator());
             }
 
-            _panel.Add(_separators[_separatorsUsed++]);
+            parts.Panel.Add(parts.Separators[parts.SeparatorsUsed++]);
         }
 
         /// <summary>What the popup is showing, entries and rules in the order they were added.</summary>
-        internal IReadOnlyList<Element> Items => _panel.Children;
+        internal IReadOnlyList<Element> Items => _parts?.Panel.Children ?? [];
 
-        internal void SyncBackdrop() => _popup.SystemBackdrop = _owner?.PopupSystemBackdrop;
+        internal void SyncBackdrop()
+        {
+            if (_parts != null)
+            {
+                _parts.Popup.SystemBackdrop = _owner?.PopupSystemBackdrop;
+            }
+        }
 
         private void OnOpening(object? sender, CancelEventArgs args)
         {
@@ -115,14 +134,15 @@ public sealed partial class ToolBar
 
             // The plate style leaves a group's plate without a border; the popup frame draws one in its colour.
             var theme = owner.Theme;
-            _frame.BorderThickness = theme.Metrics.ControlBorderThickness;
+            var parts = _parts!;
+            parts.Frame.BorderThickness = theme.Metrics.ControlBorderThickness;
 
             // The band is one row, so the popup wraps rather than running off the window. Six entries is
             // what a group holds before it reads as a row of its own.
-            _frame.MaxWidth = (theme.Metrics.BaseControlHeight * 6) + (GROUP_PADDING * 2);
+            parts.Frame.MaxWidth = (theme.Metrics.BaseControlHeight * 6) + (GROUP_PADDING * 2);
 
             _fill();
-            if (_borrowed.Count == 0)
+            if (parts.Borrowed.Count == 0)
             {
                 // Nothing is cut, so there is nothing to open: the request goes back to false.
                 args.Cancel = true;
@@ -145,6 +165,11 @@ public sealed partial class ToolBar
         private void SetShown(bool shown)
         {
             _isShown = shown;
+            if (!shown && _owner != null && ReferenceEquals(_owner._shownOverflow, this))
+            {
+                _owner._shownOverflow = null;
+            }
+
             if (_anchor != null)
             {
                 _anchor.IsOverflowOpen = shown;
@@ -158,22 +183,23 @@ public sealed partial class ToolBar
 
         private void ReturnBorrowed()
         {
-            bool hadAny = _borrowed.Count > 0;
+            var parts = _parts!;
+            bool hadAny = parts.Borrowed.Count > 0;
 
-            foreach (var control in _borrowed)
+            foreach (var control in parts.Borrowed)
             {
-                _panel.Remove(control);
+                parts.Panel.Remove(control);
                 control.Parent = _owner?.PartsParent;
             }
 
-            _borrowed.Clear();
+            parts.Borrowed.Clear();
 
-            for (int i = 0; i < _separatorsUsed; i++)
+            for (int index = 0; index < parts.SeparatorsUsed; index++)
             {
-                _panel.Remove(_separators[i]);
+                parts.Panel.Remove(parts.Separators[index]);
             }
 
-            _separatorsUsed = 0;
+            parts.SeparatorsUsed = 0;
 
             if (hadAny)
             {
