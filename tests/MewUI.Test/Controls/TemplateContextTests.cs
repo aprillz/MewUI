@@ -10,6 +10,29 @@ namespace MewUI.Test.Controls;
 public sealed class TemplateContextTests
 {
     [TestMethod]
+    public void EmptyContext_CanRegisterNamesAndBindingsAfterDispose()
+    {
+        var context = new TemplateContext();
+        context.Reset();
+        context.Dispose();
+        Assert.ThrowsExactly<InvalidOperationException>(() => context.Get<TextBlock>("Label"));
+
+        var target = new TextBlock();
+        context.Register("Label", target);
+        Assert.ThrowsExactly<InvalidOperationException>(() => context.Register("Label", target));
+        Assert.ThrowsExactly<InvalidOperationException>(() => context.Get<TextBlock>("label"));
+
+        var source = new ObservableValue<string>("bound");
+        context.Bind(target, TextBlock.TextProperty, source);
+        Assert.AreEqual("bound", target.Text);
+
+        context.Dispose();
+        source.Value = "later";
+        Assert.AreEqual(string.Empty, target.Text);
+        Assert.AreSame(target, context.Get<TextBlock>("Label"));
+    }
+
+    [TestMethod]
     public void Bind_ResetRemovesPropertyBinding()
     {
         var context = new TemplateContext();
