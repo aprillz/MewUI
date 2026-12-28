@@ -42,6 +42,38 @@ public sealed class ItemsPresenterLifetimeTests
     }
 
     [TestMethod]
+    public void TreeView_ReleasesTheSourceOnReplacementAndDisposal()
+    {
+        var previous = new TrackingSelectionView();
+        var current = new TrackingSelectionView();
+        var tree = new TreeView { ItemsSource = previous };
+
+        tree.ItemsSource = current;
+        previous.AssertReleased();
+        current.AssertObserved();
+
+        tree.Dispose();
+        tree.Dispose();
+        current.AssertReleased();
+    }
+
+    [TestMethod]
+    public void GridView_ReleasesTheSortedViewOnReplacementAndDisposal()
+    {
+        var previous = new TrackingSelectionView();
+        var current = new TrackingSelectionView();
+        var grid = new GridView { ItemsSource = previous };
+
+        grid.ItemsSource = current;
+        previous.AssertReleased();
+        current.AssertObserved();
+
+        grid.Dispose();
+        grid.Dispose();
+        current.AssertReleased();
+    }
+
+    [TestMethod]
     public void FixedHeightPresenter_RecyclesRealizedItems_WhenSourceIsReplaced()
     {
         var presenter = new FixedHeightItemsPresenter
@@ -64,7 +96,47 @@ public sealed class ItemsPresenterLifetimeTests
         Assert.AreEqual(0, realizedCount);
     }
 
-    private sealed class TrackingItemsView : IItemsView
+    private sealed class TrackingSelectionView : TrackingItemsView, ITreeItemsView, IMultiSelectableItemsView, IDisposable
+    {
+        private bool _disposed;
+
+        public event Action<int>? SelectionChanged;
+        public event Action? SelectedIndicesChanged;
+
+        public void AssertObserved()
+        {
+            Assert.IsGreaterThan(0, SubscriberCount);
+            Assert.IsNotNull(SelectionChanged);
+            Assert.IsNotNull(SelectedIndicesChanged);
+        }
+
+        public void AssertReleased()
+        {
+            Assert.AreEqual(0, SubscriberCount);
+            Assert.IsNull(SelectionChanged);
+            Assert.IsNull(SelectedIndicesChanged);
+            Assert.IsFalse(_disposed, "The application owns the source.");
+        }
+
+        public void Dispose() => _disposed = true;
+        public int SelectedIndex { get; set; } = -1;
+        public object? SelectedItem { get; set; }
+        public ItemsSelectionMode SelectionMode { get; set; }
+        public IReadOnlyList<int> SelectedIndices => Array.Empty<int>();
+        public int AnchorIndex => -1;
+        public bool IsSelected(int index) => false;
+        public void SelectSingle(int index) { }
+        public void ToggleSelected(int index) { }
+        public void SetSelected(int index, bool selected) { }
+        public void SelectRange(int anchorIndex, int targetIndex, bool clearExisting) { }
+        public void ClearSelection() { }
+        public int GetDepth(int index) => 0;
+        public bool GetHasChildren(int index) => false;
+        public bool GetIsExpanded(int index) => false;
+        public void SetIsExpanded(int index, bool value) { }
+    }
+
+    private class TrackingItemsView : IItemsView
     {
         private Action<ItemsChange>? _changed;
 

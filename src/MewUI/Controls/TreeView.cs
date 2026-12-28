@@ -63,6 +63,16 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
         set => SetValue(ItemsSourceProperty, value ?? TreeItemsView.Empty);
     }
 
+    private void UnsubscribeFromItemsSource()
+    {
+        _itemsSource.Changed -= OnItemsChanged;
+        _itemsSource.SelectionChanged -= OnItemsSelectionChanged;
+        if (_itemsSource is IMultiSelectableItemsView multi)
+        {
+            multi.SelectedIndicesChanged -= OnItemsSelectedIndicesChanged;
+        }
+    }
+
     private void ChangeItemsSource(ITreeItemsView value)
     {
         if (ReferenceEquals(_itemsSource, value))
@@ -70,13 +80,7 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
             return;
         }
 
-        _itemsSource.Changed -= OnItemsChanged;
-        _itemsSource.SelectionChanged -= OnItemsSelectionChanged;
-        if (_itemsSource is IMultiSelectableItemsView oldMulti)
-        {
-            oldMulti.SelectedIndicesChanged -= OnItemsSelectedIndicesChanged;
-        }
-
+        UnsubscribeFromItemsSource();
         _itemsSource = value;
         _itemsSource.Changed += OnItemsChanged;
         _itemsSource.SelectionChanged += OnItemsSelectionChanged;
@@ -841,6 +845,24 @@ public partial class TreeView : Control, IOwnerStyleSource, ISubtreeInvalidation
                 _presenter.VisitRealized((i, el) => { if (i == idx) container = el; });
                 return container;
             });
+    }
+
+    protected override void OnDispose()
+    {
+        UnsubscribeFromItemsSource();
+        _itemsHostCorner?.Dispose();
+        _itemsHostCorner = null;
+        _scrollViewer.ScrollChanged -= OnScrollViewerChanged;
+        _presenter.OffsetCorrectionRequested -= OnPresenterOffsetCorrectionRequested;
+        try
+        {
+            (_presenter as IDisposable)?.Dispose();
+        }
+        finally
+        {
+            _scrollViewer.Dispose();
+            base.OnDispose();
+        }
     }
 
     private void OnItemsChanged(ItemsChange change)
