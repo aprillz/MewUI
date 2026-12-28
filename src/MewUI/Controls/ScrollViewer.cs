@@ -106,7 +106,8 @@ public sealed partial class ScrollViewer : ContentControl
     private bool _canScrollH;
 
     // Overlay auto-hide fade state machine (macOS-style); only exercised when AutoHideScrollBars is set.
-    private readonly ScrollBarFade _barFade;
+    private ScrollBarFade? _barFade;
+    private ScrollBarFade BarFade => _barFade ??= new ScrollBarFade(this, InvalidateVisual);
 
     public static readonly MewProperty<bool> AutoHideScrollBarsProperty =
         MewProperty<bool>.Register<ScrollViewer>(nameof(AutoHideScrollBars), false,
@@ -129,7 +130,7 @@ public sealed partial class ScrollViewer : ContentControl
 
     // Reset the fade state when the mode toggles at runtime so bars start hidden (auto-hide on) or
     // return to full opacity (off); the next arrange applies the baseline.
-    private void OnAutoHideScrollBarsChanged(bool enabled) => _barFade.Reset(enabled);
+    private void OnAutoHideScrollBarsChanged(bool enabled) => _barFade?.Reset(enabled);
 
     /// <summary>
     /// Raised when scroll metrics or offsets change.
@@ -318,7 +319,6 @@ public sealed partial class ScrollViewer : ContentControl
         _vBar.Parent = this;
         _hBar.Parent = this;
 
-        _barFade = new ScrollBarFade(this, InvalidateVisual);
         ConnectBar(_vBar, OnVerticalBarValueChanged);
         ConnectBar(_hBar, OnHorizontalBarValueChanged);
     }
@@ -674,8 +674,9 @@ public sealed partial class ScrollViewer : ContentControl
         _canScrollH = CanScroll(HorizontalScroll, needH);
         _vBar.IsVisible = _canScrollV && VerticalScroll != ScrollMode.Hidden;
         _hBar.IsVisible = _canScrollH && HorizontalScroll != ScrollMode.Hidden;
-        _vBar.RenderOpacity = AutoHideScrollBars ? _barFade.Opacity : 1.0;
-        _hBar.RenderOpacity = AutoHideScrollBars ? _barFade.Opacity : 1.0;
+        double barOpacity = AutoHideScrollBars ? BarFade.Opacity : 1.0;
+        _vBar.RenderOpacity = barOpacity;
+        _hBar.RenderOpacity = barOpacity;
 
         // Clamp offsets against the latest extent/viewport before arranging children.
         // Clamp using DIP offsets to avoid quantizing the logical offset via px roundtrips,
@@ -816,7 +817,7 @@ public sealed partial class ScrollViewer : ContentControl
 
         if (AutoHideScrollBars)
         {
-            _barFade.UpdateHot();
+            BarFade.UpdateHot();
         }
 
         bool handled = false;
@@ -841,7 +842,7 @@ public sealed partial class ScrollViewer : ContentControl
         base.OnMouseMove(e);
         if (AutoHideScrollBars)
         {
-            _barFade.UpdateHot();
+            BarFade.UpdateHot();
         }
     }
 
@@ -850,7 +851,7 @@ public sealed partial class ScrollViewer : ContentControl
         base.OnMouseLeave(e);
         if (AutoHideScrollBars)
         {
-            _barFade.ClearHot();
+            BarFade.ClearHot();
         }
     }
 
@@ -858,7 +859,7 @@ public sealed partial class ScrollViewer : ContentControl
     {
         if (AutoHideScrollBars)
         {
-            _barFade.UpdateHot();
+            BarFade.UpdateHot();
         }
     }
 
@@ -1086,13 +1087,13 @@ public sealed partial class ScrollViewer : ContentControl
     {
         if (AutoHideScrollBars)
         {
-            _barFade.NotifyScrolled();
+            BarFade.NotifyScrolled();
         }
     }
 
     protected override void OnDispose()
     {
-        _barFade.Dispose();
+        _barFade?.Dispose();
 
         if (_builtInVBar is IDisposable dv)
         {
