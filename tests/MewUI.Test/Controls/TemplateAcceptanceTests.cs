@@ -103,6 +103,10 @@ public sealed class TemplateAcceptanceTests
 
         var name = controlType.Name;
         var control = (Control)Activator.CreateInstance(controlType)!;
+        // Transparent defaults can hide a control that still paints under its template.
+        control.Background = Color.White;
+        control.BorderBrush = Color.Black;
+        control.BorderThickness = 1;
         var probe = new ProbeElement();
         control.Template = new DelegateControlTemplate<Control>((_, ctx) =>
         {
