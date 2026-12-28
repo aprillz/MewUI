@@ -489,12 +489,22 @@ public sealed class TextArea : MewObject, ITextEditorComponent
         return clipboard?.TrySetText(rectangle.GetText()) == true;
     }
 
-    internal bool TryGetClipboardText(out string text)
+    /// <summary>Pastes over the active rectangle, unless it or the document changed while the clipboard was read.</summary>
+    internal async void PasteIntoRectangleSelection()
     {
-        text = string.Empty;
         var clipboard = _editor.Surface.ClipboardService
             ?? (Application.IsRunning ? Application.Current.PlatformServices.Clipboard : null);
-        return clipboard is not null && clipboard.TryGetText(out text);
+        if (clipboard is null || Selection is not RectangleSelection rectangle)
+        {
+            return;
+        }
+
+        var version = Document.Version;
+        string? text = await clipboard.GetTextAsync();
+        if (text is not null && ReferenceEquals(rectangle, Selection) && Equals(version, Document.Version))
+        {
+            rectangle.ReplaceSelectionWithText(text);
+        }
     }
 
     /// <summary>

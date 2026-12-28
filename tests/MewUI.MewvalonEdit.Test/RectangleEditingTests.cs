@@ -21,6 +21,12 @@ public sealed class RectangleEditingTests
     {
         public string? Text { get; set; }
 
+        /// <summary>When set, an asynchronous read waits for this instead of answering at once.</summary>
+        public TaskCompletionSource<string?>? PendingRead { get; init; }
+
+        public ValueTask<string?> GetTextAsync(CancellationToken cancellationToken = default)
+            => PendingRead is null ? ValueTask.FromResult(Text) : new(PendingRead.Task);
+
         public bool TrySetText(string text)
         {
             Text = text;
@@ -133,6 +139,29 @@ public sealed class RectangleEditingTests
         Press(editor, Key.V, ModifierKeys.Control);
 
         Assert.AreEqual("ab11ef\ngh22kl\nmn33qr", editor.Text.ReplaceLineEndings("\n"));
+    }
+
+    [TestMethod]
+    [DataRow(false, "ab11ef\ngh22kl\nmn33qr")]
+    [DataRow(true, "abcdef\nghijkl\nmnopqr")]
+    public void ASlowPasteLandsOnlyInTheRectangleItStartedFrom(bool replaceRectangle, string expected)
+    {
+        if (!OperatingSystem.IsWindows()) { Assert.Inconclusive("GDI backend is Windows-only."); return; }
+
+        var editor = CreateEditor("abcdef\nghijkl\nmnopqr");
+        var pendingRead = new TaskCompletionSource<string?>();
+        editor.Surface.ClipboardService = new FakeClipboard { PendingRead = pendingRead };
+        SelectBlock(editor);
+
+        Press(editor, Key.V, ModifierKeys.Control);
+        if (replaceRectangle)
+        {
+            editor.TextArea.Selection = new RectangleSelection(
+                editor.TextArea, new TextViewPosition(1, 1, 0), new TextViewPosition(2, 2, 1));
+        }
+        pendingRead.SetResult("11\n22\n33");
+
+        Assert.AreEqual(expected, editor.Text.ReplaceLineEndings("\n"));
     }
 
     [TestMethod]

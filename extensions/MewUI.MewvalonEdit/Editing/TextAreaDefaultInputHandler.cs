@@ -91,13 +91,7 @@ public sealed class TextAreaDefaultInputHandler : TextAreaInputHandler
             RectangleHasText));
         Editing.AddBinding(new TextAreaKeyBinding(
             new KeyGesture(Key.V, ModifierKeys.Primary),
-            () =>
-            {
-                if (textArea.TryGetClipboardText(out string pasteText))
-                {
-                    ((RectangleSelection)textArea.Selection).ReplaceSelectionWithText(pasteText);
-                }
-            },
+            textArea.PasteIntoRectangleSelection,
             () => textArea.Selection is RectangleSelection));
 
         // The box-selection keys, as the original binds them on the caret-navigation handler.
