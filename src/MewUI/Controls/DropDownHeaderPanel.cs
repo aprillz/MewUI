@@ -78,7 +78,12 @@ internal sealed class DropDownHeaderPanel : Panel
             }
         }
 
-        double width = _owner.MeasureHeaderContentWidth() + DropDownBase.ARROW_AREA_WIDTH + padding.HorizontalThickness + borderInset * 2;
+        // With an explicit width the control arranges its template root at that width.
+        double width = availableSize.Width;
+        if (!double.IsFinite(_owner.Width) || !ReferenceEquals(Parent, _owner))
+        {
+            width = _owner.MeasureHeaderContentWidth() + DropDownBase.ARROW_AREA_WIDTH + padding.HorizontalThickness + borderInset * 2;
+        }
         return new Size(width, _owner.ResolveHeaderHeight());
     }
 

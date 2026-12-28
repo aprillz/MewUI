@@ -53,7 +53,7 @@ public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
 
     private ListBox? _popupList;
     private readonly SelectionSync _selection;
-    private readonly ItemTextWidths _itemTextWidths = new();
+    private ItemTextWidths? _itemTextWidths;
     private bool _suppressItemsSelectionChanged;
     private ISelectableItemsView _itemsSource = ItemsView.EmptySelectable;
     private WheelNotchAccumulator _wheelAccumulator;
@@ -139,8 +139,7 @@ public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
         }
 
         // Same index in a new source is a different item, so the header rebinds regardless.
-        SyncSelectionBox();
-        InvalidateHeaderMeasure();
+        RefreshItemsHeader();
         InvalidateVisual();
     }
 
@@ -300,6 +299,17 @@ public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
         }
 
         _selection.TryApplyPending(isFinal: false);
+        RefreshItemsHeader();
+    }
+
+    private void RefreshItemsHeader()
+    {
+        // A fixed header skips the measurement pass that would prune removed texts.
+        if (_itemTextWidths != null && double.IsFinite(Width))
+        {
+            _itemTextWidths = null;
+        }
+
         SyncSelectionBox();
         InvalidateHeaderMeasure();
     }
@@ -371,16 +381,24 @@ public partial class ComboBox : DropDownBase, ISelector, IIndexedSelector
 
         double maxWidth = 0;
         int count = ItemsSource.Count;
-        _itemTextWidths.Begin(factory, dpi, in style, LetterSpacing, count);
-        for (int index = 0; index < count; index++)
+        if (count > 0)
         {
-            var text = ItemsSource.GetText(index);
-            if (string.IsNullOrEmpty(text))
+            var widths = _itemTextWidths ??= new ItemTextWidths();
+            widths.Begin(factory, dpi, in style, LetterSpacing, count);
+            for (int index = 0; index < count; index++)
             {
-                continue;
-            }
+                var text = ItemsSource.GetText(index);
+                if (string.IsNullOrEmpty(text))
+                {
+                    continue;
+                }
 
-            maxWidth = Math.Max(maxWidth, _itemTextWidths.Measure(text));
+                maxWidth = Math.Max(maxWidth, widths.Measure(text));
+            }
+        }
+        else
+        {
+            _itemTextWidths = null;
         }
 
         if (!string.IsNullOrEmpty(Placeholder))

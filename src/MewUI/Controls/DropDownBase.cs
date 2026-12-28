@@ -42,6 +42,16 @@ public abstract partial class DropDownBase : PopupOwnerBase
         InvalidateMeasure();
     }
 
+    protected override void OnMewPropertyChanged(MewProperty property)
+    {
+        base.OnMewPropertyChanged(property);
+        if (property == WidthProperty)
+        {
+            // Switching to automatic width can leave the header's available size unchanged.
+            _headerPanel?.InvalidateMeasure();
+        }
+    }
+
     protected override void OnTemplateDetached()
     {
         _headerPanel = null;
