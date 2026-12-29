@@ -60,9 +60,9 @@ public sealed partial class SplitPanel : Panel
     private double _dragStartFirst;
     private double _dragStartSecond;
 
-    // The pane lengths of the last arrange; a child can be smaller than its pane through alignment, margin or size.
-    private double _firstPaneMain;
-    private double _secondPaneMain;
+    // The panes of the last arrange, before layout rounding; a child can be smaller or larger than its pane.
+    private Rect _firstPane;
+    private Rect _secondPane;
 
     // Set by the last measure: the main axis had no bound, so arrange must not shrink a star pane below its content.
     private bool _measuredUnconstrained;
@@ -351,9 +351,13 @@ public sealed partial class SplitPanel : Panel
         bool firstVisible = first is { IsVisible: true };
         bool secondVisible = second is { IsVisible: true };
 
+        _firstPane = default;
+        _secondPane = default;
+
         if (firstVisible && !secondVisible)
         {
             _splitter.IsVisible = false;
+            _firstPane = content;
             first!.Arrange(content);
             _splitter.Arrange(new Rect(content.X, content.Y, 0, 0));
             if (second != null)
@@ -366,6 +370,7 @@ public sealed partial class SplitPanel : Panel
         if (!firstVisible && secondVisible)
         {
             _splitter.IsVisible = false;
+            _secondPane = content;
             second!.Arrange(content);
             _splitter.Arrange(new Rect(content.X, content.Y, 0, 0));
             if (first != null)
@@ -406,21 +411,68 @@ public sealed partial class SplitPanel : Panel
             out double firstMain,
             out double secondMain);
 
-        _firstPaneMain = firstMain;
-        _secondPaneMain = secondMain;
-
+        Rect splitter;
         if (isHorizontal)
         {
-            first.Arrange(new Rect(content.X, content.Y, firstMain, content.Height));
-            _splitter.Arrange(new Rect(content.X + firstMain, content.Y, thickness, content.Height));
-            second!.Arrange(new Rect(content.X + firstMain + thickness, content.Y, secondMain, content.Height));
+            _firstPane = new Rect(content.X, content.Y, firstMain, content.Height);
+            splitter = new Rect(content.X + firstMain, content.Y, thickness, content.Height);
+            _secondPane = new Rect(content.X + firstMain + thickness, content.Y, secondMain, content.Height);
         }
         else
         {
-            first!.Arrange(new Rect(content.X, content.Y, content.Width, firstMain));
-            _splitter.Arrange(new Rect(content.X, content.Y + firstMain, content.Width, thickness));
-            second!.Arrange(new Rect(content.X, content.Y + firstMain + thickness, content.Width, secondMain));
+            _firstPane = new Rect(content.X, content.Y, content.Width, firstMain);
+            splitter = new Rect(content.X, content.Y + firstMain, content.Width, thickness);
+            _secondPane = new Rect(content.X, content.Y + firstMain + thickness, content.Width, secondMain);
         }
+
+        first.Arrange(_firstPane);
+        _splitter.Arrange(splitter);
+        second.Arrange(_secondPane);
+    }
+
+    protected override ChildClip? GetChildClip(UIElement child)
+    {
+        Rect pane;
+        if (ReferenceEquals(child, First))
+        {
+            pane = _firstPane;
+        }
+        else if (ReferenceEquals(child, Second))
+        {
+            pane = _secondPane;
+        }
+        else
+        {
+            return base.GetChildClip(child);
+        }
+
+        // Rounded as the child's own bounds are, so a child that fills its pane loses no edge pixel.
+        var clip = LayoutRounding.RoundRectToPixels(pane, LayoutRoundingScale);
+        return new ChildClip(ClipToBounds ? clip.Intersect(Bounds) : clip);
+    }
+
+    protected override UIElement? OnHitTest(Point point)
+    {
+        if (!IsVisible || !IsHitTestVisible || !IsEffectivelyEnabled || !Bounds.Contains(point))
+        {
+            return null;
+        }
+
+        var hit = _splitter.HitTest(point);
+        if (hit == null)
+        {
+            // What a child lays out past its pane is not drawn, so it takes no input there either.
+            if (_firstPane.Contains(point))
+            {
+                hit = First?.HitTest(point);
+            }
+            else if (_secondPane.Contains(point))
+            {
+                hit = Second?.HitTest(point);
+            }
+        }
+
+        return hit ?? this;
     }
 
     private void ResolvePaneSizes(double panesMain, double firstDesiredMain, double secondDesiredMain, bool keepStarDesired, out double firstMain, out double secondMain)
@@ -554,8 +606,8 @@ public sealed partial class SplitPanel : Panel
         var pos = e.GetPosition(this);
         bool isHorizontal = Orientation == Orientation.Horizontal;
         _dragStartMain = isHorizontal ? pos.X : pos.Y;
-        _dragStartFirst = _firstPaneMain;
-        _dragStartSecond = _secondPaneMain;
+        _dragStartFirst = isHorizontal ? _firstPane.Width : _firstPane.Height;
+        _dragStartSecond = isHorizontal ? _secondPane.Width : _secondPane.Height;
 
         var root = FindVisualRoot();
         if (root is Window window)
