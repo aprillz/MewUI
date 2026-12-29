@@ -64,6 +64,10 @@ public sealed partial class SplitPanel : Panel
     private Rect _firstPane;
     private Rect _secondPane;
 
+    // Whether the last arrange laid out something in the child past its pane.
+    private bool _firstOverflows;
+    private bool _secondOverflows;
+
     // Set by the last measure: the main axis had no bound, so arrange must not shrink a star pane below its content.
     private bool _measuredUnconstrained;
 
@@ -343,6 +347,22 @@ public sealed partial class SplitPanel : Panel
 
     protected override void ArrangeContent(Rect bounds)
     {
+        ArrangePanes(bounds);
+
+        bool firstOverflows = First is UIElement first && !first.IsLaidOutWithin(GetVisiblePane(_firstPane));
+        bool secondOverflows = Second is UIElement second && !second.IsLaidOutWithin(GetVisiblePane(_secondPane));
+        if (firstOverflows != _firstOverflows || secondOverflows != _secondOverflows)
+        {
+            _firstOverflows = firstOverflows;
+            _secondOverflows = secondOverflows;
+
+            // What changed can lie deep in a pane, where it says nothing about how this panel draws its children.
+            RaiseRenderDirty(Rendering.Retained.RenderDirtyKind.Composition);
+        }
+    }
+
+    private void ArrangePanes(Rect bounds)
+    {
         var content = bounds.Deflate(Padding);
 
         var first = First;
@@ -432,35 +452,27 @@ public sealed partial class SplitPanel : Panel
 
     protected override ChildClip? GetChildClip(UIElement child)
     {
-        Rect clip;
-        if (ReferenceEquals(child, First))
+        // Content that fits is not held to its pane, so glyphs that lean out of their text's bounds stay whole.
+        if (_firstOverflows && ReferenceEquals(child, First))
         {
-            clip = GetVisiblePane(_firstPane);
-        }
-        else if (ReferenceEquals(child, Second))
-        {
-            clip = GetVisiblePane(_secondPane);
-        }
-        else
-        {
-            return base.GetChildClip(child);
+            return new ChildClip(GetVisiblePane(_firstPane));
         }
 
-        // Text clips itself when it overflows its bounds; glyphs that only lean out of them are kept whole.
-        if (child is TextBlockBase && LayoutRounding.IsSamePlace(child.Bounds.Intersect(clip), child.Bounds))
+        if (_secondOverflows && ReferenceEquals(child, Second))
         {
-            return null;
+            return new ChildClip(GetVisiblePane(_secondPane));
         }
 
-        return new ChildClip(clip);
+        return base.GetChildClip(child);
     }
 
     /// <summary>
-    /// Returns the part of a pane inside the panel, rounded as the bounds of a child that fills the pane are.
+    /// Returns the part of a pane inside the panel, on whole device pixels as the bounds of a child that fills it are.
     /// </summary>
     private Rect GetVisiblePane(Rect pane)
     {
-        double scale = LayoutRoundingScale;
+        // Also when layout does not round: the clip edge is not blended, and what is drawn is what takes input.
+        double scale = GetDpi() / 96.0;
         var content = LayoutRounding.RoundRectToPixels(Bounds.Deflate(Padding), scale);
         return LayoutRounding.RoundRectToPixels(pane, scale).Intersect(content);
     }
@@ -472,18 +484,19 @@ public sealed partial class SplitPanel : Panel
             return null;
         }
 
-        var hit = _splitter.HitTest(point);
-        if (hit == null)
+        // What a child lays out past its pane is not drawn, so it takes no input there either.
+        UIElement? hit;
+        if (GetVisiblePane(_firstPane).Contains(point))
         {
-            // What a child lays out past its pane is not drawn, so it takes no input there either.
-            if (GetVisiblePane(_firstPane).Contains(point))
-            {
-                hit = First?.HitTest(point);
-            }
-            else if (GetVisiblePane(_secondPane).Contains(point))
-            {
-                hit = Second?.HitTest(point);
-            }
+            hit = First?.HitTest(point);
+        }
+        else if (GetVisiblePane(_secondPane).Contains(point))
+        {
+            hit = Second?.HitTest(point);
+        }
+        else
+        {
+            hit = _splitter.HitTest(point);
         }
 
         return hit ?? this;
