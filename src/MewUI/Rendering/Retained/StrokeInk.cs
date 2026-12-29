@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Aprillz.MewUI.Rendering.Retained;
 
 /// <summary>
@@ -9,8 +11,60 @@ internal static class StrokeInk
     // Below this squared length a control point stands on its end point and gives no direction.
     private const double DEGENERATE_LENGTH_SQUARED = 1e-18;
 
+    private const double SMALLEST_ROUNDED_SCALE = 0.001;
+
     // Segments this close to one direction meet without a corner to miter.
     private const double STRAIGHT_JOIN_COSINE = 1 - 1e-9;
+
+    /// <summary>
+    /// The width a stroke is drawn with: a backend rounds it to whole device pixels and draws at least one.
+    /// <paramref name="scale"/> is the number of device pixels one unit of <paramref name="thickness"/> spans.
+    /// </summary>
+    internal static double DrawnWidth(double thickness, double scale)
+    {
+        if (thickness <= 0)
+        {
+            return 0;
+        }
+
+        // Backends leave the width as it is under a scale this small.
+        if (!(scale >= SMALLEST_ROUNDED_SCALE) || double.IsInfinity(scale))
+        {
+            return thickness;
+        }
+
+        // They differ in how they round a half, so this takes the wider of the two.
+        return Math.Max(1, Math.Round(thickness * scale, MidpointRounding.AwayFromZero)) / scale;
+    }
+
+    /// <summary>How far an inset stroke is moved into its shape, which is rounded for the surface scale alone.</summary>
+    internal static double HalfInset(double thickness, double dpiScale)
+    {
+        if (thickness <= 0 || dpiScale <= 0)
+        {
+            return 0;
+        }
+
+        return Math.Max(1, Math.Round(thickness * dpiScale)) * 0.5 / dpiScale;
+    }
+
+    /// <summary>The scale a backend rounds stroke widths under, which is the mean of the two axes.</summary>
+    internal static double ScaleOf(Matrix3x2 transform, double dpiScale)
+    {
+        double scaleX = Math.Sqrt((transform.M11 * transform.M11) + (transform.M12 * transform.M12));
+        double scaleY = Math.Sqrt((transform.M21 * transform.M21) + (transform.M22 * transform.M22));
+        return (scaleX + scaleY) * 0.5 * dpiScale;
+    }
+
+    /// <summary>
+    /// How many device pixels past the recorded ink a stroke can reach when it is drawn under another scale,
+    /// where its width rounds differently.
+    /// </summary>
+    internal static double ReachUnderAnotherScale(StrokeStyle style)
+    {
+        double reach = style.LineCap == StrokeLineCap.Square ? Math.Sqrt(2) : 1;
+        return style.LineJoin == StrokeLineJoin.Miter ? Math.Max(reach, style.MiterLimit) : reach;
+    }
 
     /// <summary>The area the stroke of <paramref name="path"/> covers, drawn with the given width and style.</summary>
     internal static Rect OfPath(PathGeometry path, double thickness, StrokeStyle style)
