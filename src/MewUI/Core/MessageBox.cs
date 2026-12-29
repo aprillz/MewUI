@@ -77,8 +77,8 @@ public static class NativeMessageBox
     }
 
     /// <summary>
-    /// Shows a message box owned by the active window and returns true for OK or Yes, false for No or
-    /// Cancel, or null when the dialog was dismissed without a choice; throws
+    /// Shows a message box owned by the active window and returns true for OK or Yes, false for No or for the
+    /// Cancel of OK and Cancel, or null for the Cancel of Yes, No and Cancel or a dismissed question; throws
     /// <see cref="PlatformNotSupportedException"/> when no native dialog is available and no application
     /// is running for the managed fallback.
     /// </summary>
@@ -87,9 +87,9 @@ public static class NativeMessageBox
 
     /// <summary>
     /// Shows a message box owned by the window with the given native handle (0 uses the active window) and
-    /// returns true for OK or Yes, false for No or Cancel, or null when the dialog was dismissed without a
-    /// choice; throws <see cref="PlatformNotSupportedException"/> when no native dialog is available and no
-    /// application is running for the managed fallback.
+    /// returns true for OK or Yes, false for No or for the Cancel of OK and Cancel, or null for the Cancel of
+    /// Yes, No and Cancel or a dismissed question; throws <see cref="PlatformNotSupportedException"/> when no
+    /// native dialog is available and no application is running for the managed fallback.
     /// </summary>
     public static bool? Show(nint owner, string text, string caption = "Aprillz.MewUI", NativeMessageBoxButtons buttons = NativeMessageBoxButtons.Ok, NativeMessageBoxIcon icon = NativeMessageBoxIcon.None)
     {
@@ -205,7 +205,7 @@ public static class MessageBox
 
     /// <summary>
     /// Shows a question with Yes, No and Cancel buttons and returns true for Yes, false for No, or null
-    /// for Cancel.
+    /// for Cancel or closing without a choice.
     /// </summary>
     public static async Task<bool?> AskYesNoCancelAsync(string message, PromptIconKind icon = PromptIconKind.Question, string? detail = null, Window? owner = null)
     {
@@ -220,7 +220,7 @@ public static class MessageBox
     }
 
     /// <summary>
-    /// Shows a message box built from the options and returns its dialog result.
+    /// Shows a message box built from the options and returns its <see cref="MessageBoxWindow.DialogResult"/>.
     /// </summary>
     public static async Task<bool?> PromptAsync(MessageBoxOptions options)
     {
@@ -292,7 +292,7 @@ public static class MessageBox
 
     /// <summary>
     /// Shows a question with Yes, No and Cancel buttons, blocking in a nested event loop until it closes,
-    /// and returns true for Yes, false for No, or null for Cancel.
+    /// and returns true for Yes, false for No, or null for Cancel or closing without a choice.
     /// </summary>
     public static bool? AskYesNoCancel(string message, PromptIconKind icon = PromptIconKind.Question, string? detail = null, Window? owner = null)
     {
@@ -308,7 +308,7 @@ public static class MessageBox
 
     /// <summary>
     /// Shows a message box built from the options, blocking in a nested event loop until it closes, and
-    /// returns its dialog result.
+    /// returns its <see cref="MessageBoxWindow.DialogResult"/>.
     /// </summary>
     public static bool? Prompt(MessageBoxOptions options)
     {

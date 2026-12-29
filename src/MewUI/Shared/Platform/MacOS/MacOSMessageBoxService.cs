@@ -182,12 +182,12 @@ internal sealed class MacOSMessageBoxService : IMessageBoxService
         {
             NativeMessageBoxButtons.Ok => true,
             NativeMessageBoxButtons.OkCancel => buttonIndex == 0 ? true : false,
-            NativeMessageBoxButtons.YesNo => buttonIndex == 0 ? true : null,
+            NativeMessageBoxButtons.YesNo => buttonIndex == 0 ? true : false,
             NativeMessageBoxButtons.YesNoCancel => buttonIndex switch
             {
                 0 => true,
-                1 => (bool?)null,
-                _ => false
+                1 => false,
+                _ => (bool?)null
             },
 
             _ => true
