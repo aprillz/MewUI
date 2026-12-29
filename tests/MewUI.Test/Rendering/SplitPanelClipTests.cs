@@ -68,6 +68,126 @@ public sealed class SplitPanelClipTests
         }
     }
 
+    [TestMethod]
+    [DataRow(96u)]
+    [DataRow(120u)]
+    [DataRow(144u)]
+    public void EveryPixelOfAPane_HitsItsChild_AtFractionalLengths(uint dpi)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("GDI backend is Windows-only.");
+        }
+
+        double scale = dpi / 96.0;
+        var panel = new SplitPanel { SplitterThickness = SPLITTER, First = new Border(), Second = new Border() };
+        var window = HeadlessWindow.Create(SIZE, SIZE);
+        window.SetDpi(dpi);
+        window.Padding = default;
+        window.Content = panel;
+
+        for (int step = 0; step < 20; step++)
+        {
+            double length = 50 + step * 0.1;
+            panel.FirstLength = GridLength.Pixels(length);
+            window.PerformLayout();
+
+            for (int pixel = 0; pixel < (int)(SIZE * scale); pixel++)
+            {
+                var hit = window.HitTest(new Point(pixel / scale, 10));
+                Assert.AreNotSame(panel, hit, $"pixel {pixel}, pane {length}");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void PaneLongerThanThePanel_StaysInThePanel()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("GDI backend is Windows-only.");
+        }
+
+        using var factory = new GdiGraphicsFactory();
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
+        var panel = new SplitPanel
+        {
+            Width = 60,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            SplitterThickness = SPLITTER,
+            First = Item(Color.Red),
+            Second = new Border { Background = Color.Blue },
+            MinSecond = 90,
+        };
+        var window = HeadlessWindow.Create(SIZE, SIZE);
+        window.Padding = default;
+        window.Content = panel;
+        using var surface = factory.CreateSurface(RenderSurfaceDescriptor.Offscreen(SIZE, SIZE, 1.0, hasAlpha: false));
+        window.PerformLayout();
+        window.RenderFrameToSurface(surface);
+
+        for (int position = SPLITTER; position < SIZE; position++)
+        {
+            Assert.AreEqual(position < 60, PixelAt(surface, position, isHorizontal: true) == Color.Blue, $"at {position}");
+        }
+    }
+
+    [TestMethod]
+    public void TextInsideItsPane_KeepsGlyphsThatLeanOut()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("GDI backend is Windows-only.");
+        }
+
+        using var factory = new GdiGraphicsFactory();
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
+        var text = new TextBlock
+        {
+            Text = "jjj",
+            FontSize = 40,
+            FontFamily = "Segoe UI",
+            Foreground = Color.Red,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        var panel = new SplitPanel { SplitterThickness = 20, FirstLength = GridLength.Pixels(20), First = new Border(), Second = text };
+        var window = HeadlessWindow.Create(SIZE, SIZE);
+        window.Padding = default;
+        window.Content = panel;
+        using var surface = factory.CreateSurface(RenderSurfaceDescriptor.Offscreen(SIZE, SIZE, 1.0, hasAlpha: false));
+
+        window.PerformLayout();
+        window.RenderFrameToSurface(surface);
+        Assert.IsTrue(HasInk(surface, 36, 40), "the tail of the first letter was cut at the pane edge");
+
+        // Wider than the pane, the text no longer fits and stays inside it.
+        text.Width = 200;
+        text.HorizontalAlignment = HorizontalAlignment.Right;
+        window.PerformLayout();
+        window.RenderFrameToSurface(surface);
+        Assert.IsFalse(HasInk(surface, 36, 40), "text larger than its pane was drawn over the splitter");
+    }
+
+    // The columns from first up to end hold a pixel redder than the grey of the window and splitter.
+    private static bool HasInk(IRenderSurface surface, int first, int end)
+    {
+        var pixels = (ICpuPixelSurface)surface;
+        var data = pixels.GetReadOnlyPixelSpan();
+        for (int row = 0; row < SIZE; row++)
+        {
+            for (int column = first; column < end; column++)
+            {
+                int offset = row * pixels.StrideBytes + column * 4;
+                if (data[offset + 2] - data[offset + 1] > 40)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     private static Border Item(Color color) => new() { Width = 200, Height = 200, Background = color };
 
     private static Color PixelAt(IRenderSurface surface, int position, bool isHorizontal)
