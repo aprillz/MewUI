@@ -1,5 +1,7 @@
 using Aprillz.MewUI;
 using Aprillz.MewUI.Controls;
+using Aprillz.MewUI.Platform.Win32;
+using MewUI.Test.Infrastructure;
 
 namespace MewUI.Test.Core;
 
@@ -57,5 +59,62 @@ public sealed class DialogPolicyTests
         CollectionAssert.AreEqual(
             new[] { MessageButtonRole.Accept, MessageButtonRole.Destructive, MessageButtonRole.Reject },
             NativeMessageBox.ToManagedButtons(NativeMessageBoxButtons.YesNoCancel).Select(static x => x.Role).ToArray());
+    }
+
+    /// <summary>The result of pressing each button in order, then of closing without one.</summary>
+    [TestMethod]
+    [DataRow(NativeMessageBoxButtons.Ok, new object?[] { true, true })]
+    [DataRow(NativeMessageBoxButtons.OkCancel, new object?[] { true, false, false })]
+    [DataRow(NativeMessageBoxButtons.YesNo, new object?[] { true, false, null })]
+    [DataRow(NativeMessageBoxButtons.YesNoCancel, new object?[] { true, false, null, null })]
+    public void ManagedMessageBox_TellsNoFromCancel(NativeMessageBoxButtons buttons, object?[] expected)
+    {
+        if (!OperatingSystem.IsWindows()) { Assert.Inconclusive("GDI backend is Windows-only."); return; }
+
+        var actual = new List<object?>();
+        for (int index = 0; index < expected.Length; index++)
+        {
+            var roles = NativeMessageBox.ToManagedButtons(buttons);
+            var box = new MessageBoxWindow("message", buttons: roles);
+            box.AttachBackend(new HeadlessWindowBackend());
+            if (index < roles.Count)
+            {
+                FindButton((Element)box.Content!, roles[index].Text)!.RaiseClick();
+            }
+
+            box.RaiseClosed();
+            actual.Add(box.DialogResult);
+        }
+
+        CollectionAssert.AreEqual(expected, actual);
+    }
+
+    [TestMethod]
+    public void Win32MessageBox_ReturnsTheSameResultsAsTheManagedOne()
+    {
+        const int ID_OK = 1;
+        const int ID_CANCEL = 2;
+        const int ID_YES = 6;
+        const int ID_NO = 7;
+
+        Assert.IsTrue(Win32MessageBoxService.ToResult(ID_OK, NativeMessageBoxButtons.OkCancel));
+        Assert.IsFalse(Win32MessageBoxService.ToResult(ID_CANCEL, NativeMessageBoxButtons.OkCancel));
+        Assert.IsTrue(Win32MessageBoxService.ToResult(ID_YES, NativeMessageBoxButtons.YesNo));
+        Assert.IsFalse(Win32MessageBoxService.ToResult(ID_NO, NativeMessageBoxButtons.YesNo));
+        Assert.IsTrue(Win32MessageBoxService.ToResult(ID_YES, NativeMessageBoxButtons.YesNoCancel));
+        Assert.IsFalse(Win32MessageBoxService.ToResult(ID_NO, NativeMessageBoxButtons.YesNoCancel));
+        Assert.IsNull(Win32MessageBoxService.ToResult(ID_CANCEL, NativeMessageBoxButtons.YesNoCancel));
+    }
+
+    private static Button? FindButton(Element element, string text)
+    {
+        if (element is Button { Content: Label label } button && label.Text == text)
+        {
+            return button;
+        }
+
+        return element is Panel panel
+            ? panel.Children.Select(child => FindButton(child, text)).FirstOrDefault(static found => found is not null)
+            : null;
     }
 }

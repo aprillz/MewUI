@@ -2,7 +2,20 @@ using Aprillz.MewUI.Platform;
 
 namespace Aprillz.MewUI.Controls;
 
-public enum MessageButtonRole { Accept, Reject, Destructive }
+/// <summary>
+/// The kind of answer a message box button gives, which sets its place among the buttons and the dialog result.
+/// </summary>
+public enum MessageButtonRole
+{
+    /// <summary>The affirmative answer, such as OK or Yes; the result is true.</summary>
+    Accept,
+    /// <summary>
+    /// The way out, such as Cancel; the result is null beside a <see cref="Destructive"/> button and false otherwise.
+    /// </summary>
+    Reject,
+    /// <summary>The negative answer, such as No or Don't Save; the result is false.</summary>
+    Destructive
+}
 
 public sealed record MessageButton(string Text, MessageButtonRole Role);
 
@@ -42,6 +55,10 @@ public sealed class MessageBoxWindow : Window
     // Client size captured before the detail pane toggles, so the resize can grow around the center.
     private Size _sizeBeforeDetailToggle;
 
+    /// <summary>
+    /// Gets the result of the chosen button's role; closing without a choice gives null beside a
+    /// <see cref="MessageButtonRole.Destructive"/> button, otherwise the result of the reject button, or true without one.
+    /// </summary>
     public bool? DialogResult { get; private set; }
 
     internal static IReadOnlyList<MessageButton> ButtonsOk =>
@@ -286,13 +303,15 @@ public sealed class MessageBoxWindow : Window
         _ => string.Empty,
     };
 
-    private static bool? RoleToResult(MessageButtonRole role) => role switch
+    private bool? RoleToResult(MessageButtonRole role) => role switch
     {
         MessageButtonRole.Accept => true,
-        MessageButtonRole.Reject => false,
-        MessageButtonRole.Destructive => null,
+        // False already means the destructive answer when both are offered, so backing out needs a value of its own.
+        MessageButtonRole.Reject => HasDestructiveButton ? null : false,
         _ => false,
     };
+
+    private bool HasDestructiveButton => _buttons.Any(b => b.Role == MessageButtonRole.Destructive);
 
     private void CloseWith(bool? result)
     {
@@ -317,9 +336,8 @@ public sealed class MessageBoxWindow : Window
     private void OnDialogClosed()
     {
         // If closed without clicking a button (X button, Escape, etc.), treat as Reject.
-        if (DialogResult == null && !_buttons.Any(b => b.Role == MessageButtonRole.Destructive))
+        if (DialogResult == null && !HasDestructiveButton)
         {
-            // No destructive button exists - null is unambiguous "closed without choice".
             // If a reject button exists, use false; otherwise true (OK-only dialog).
             DialogResult = _buttons.Any(b => b.Role == MessageButtonRole.Reject) ? false : true;
         }
