@@ -792,6 +792,13 @@ internal static unsafe class D2D1VTable
         fn(dc, image, null, null, interpolationMode, compositeMode);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void DrawImageRegion(ID2D1DeviceContext* dc, nint image, D2D1_POINT_2F origin, D2D1_RECT_F source)
+    {
+        var fn = (delegate* unmanaged[Stdcall]<ID2D1DeviceContext*, nint, D2D1_POINT_2F*, D2D1_RECT_F*, D2D1_INTERPOLATION_MODE, D2D1_COMPOSITE_MODE, void>)(dc->lpVtbl[83]);
+        fn(dc, image, &origin, &source, D2D1_INTERPOLATION_MODE.NEAREST_NEIGHBOR, D2D1_COMPOSITE_MODE.SOURCE_OVER);
+    }
+
     /// <summary>ID2D1DeviceContext::DrawBitmap (vtbl 85). The DC overload - supports
     /// <see cref="D2D1_INTERPOLATION_MODE.HIGH_QUALITY_CUBIC"/> and other GPU-side
     /// down-sampling modes that the legacy ID2D1RenderTarget::DrawBitmap (vtbl 26) lacks.

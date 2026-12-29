@@ -8,8 +8,8 @@ using Aprillz.MewUI.Rendering.Filters;
 namespace Aprillz.MewUI.Rendering.Direct2D;
 
 /// <summary>
-/// A custom Direct2D effect that runs the compiled HLSL module of a <see cref="ShaderFilter"/> program as a pixel
-/// shader over its inputs. The effect's single blob property carries the shader id followed by the constant block.
+/// A custom Direct2D effect for a <see cref="ShaderFilter"/> or a built-in source with no input image.
+/// Its single blob property carries the pixel shader id followed by the constant block.
 /// </summary>
 /// <remarks>
 /// The effect implementation and its draw transform are COM objects built here with hand-written vtables, so they
@@ -18,7 +18,7 @@ namespace Aprillz.MewUI.Rendering.Direct2D;
 /// of the Direct2D simple-effect vertex shader (<c>SV_POSITION</c>, <c>SCENE_POSITION</c>, then <c>TEXCOORDi</c> per input), and
 /// <c>SCENE_POSITION.xy</c> is the output pixel position.
 /// </remarks>
-internal static unsafe class Direct2DShaderEffect
+internal static unsafe partial class Direct2DShaderEffect
 {
     // The class id of the effect with N inputs ends in N.
     private const string CLASS_ID_PREFIX = "6e3f0b8a-52c4-4b1d-9d7e-2a8f61c4b5d";
@@ -58,7 +58,8 @@ internal static unsafe class Direct2DShaderEffect
     private static readonly Guid _iidDrawTransform = new("36bfdcb6-9739-435d-a30d-a653beff6a6f");
 
     private static readonly object _lock = new();
-    private static readonly HashSet<nint> _registeredFactories = new();
+    private static readonly HashSet<(nint Factory, int Inputs)> _registered = new();
+    internal static readonly Guid RoundedRectShaderId = new("c5aa2bb0-18b8-4b2f-9af7-4090aeb190a9");
     private static readonly ConditionalWeakTable<ShaderFilterProgram, ProgramEntry> _programs = new();
     private static readonly Dictionary<Guid, byte[]> _bytecodes = new();
     private static readonly Dictionary<(nint Device, Guid Shader), bool> _validated = new();
@@ -110,6 +111,8 @@ internal static unsafe class Direct2DShaderEffect
         public ComObject* Transform;
         public Guid ShaderId;
         public byte[] Constants = [];
+        public int ConstantSize;
+        public nint VertexBuffer;
         public readonly RectL[] InputRects = new RectL[ShaderFilterProgram.MAX_INPUT_COUNT];
         public bool HasInputRects;
     }
@@ -131,7 +134,7 @@ internal static unsafe class Direct2DShaderEffect
 
         lock (_lock)
         {
-            if (!EnsureRegistered(factory1))
+            if (!EnsureRegistered(factory1, program.InputCount))
             {
                 return false;
             }
@@ -212,7 +215,62 @@ internal static unsafe class Direct2DShaderEffect
         }
     }
 
-    private static bool TryDrawOnce(nint device, Guid shaderId, ShaderFilterProgram program)
+    // A source has no input bitmap. Keep it private to this backend, independent of the
+    // public image-filter contract and the lifetime of user-supplied shader programs.
+    internal static bool TryPrepareRoundedRectangle(nint factory1, nint dc, bool mesh)
+    {
+        if (factory1 == 0 || dc == 0)
+        {
+            return false;
+        }
+
+        lock (_lock)
+        {
+            if (!EnsureRegistered(factory1, 0))
+            {
+                return false;
+            }
+
+            if (mesh)
+            {
+                if (!LoadBuiltIn(RoundedMeshId, "Aprillz.MewUI.Direct2D.RoundedMesh.ps.dxbc") ||
+                    !LoadBuiltIn(_meshVertexId, "Aprillz.MewUI.Direct2D.RoundedMesh.vs.dxbc"))
+                {
+                    return false;
+                }
+            }
+            else if (!LoadBuiltIn(RoundedRectShaderId, "Aprillz.MewUI.Direct2D.RoundedRectangle.dxbc"))
+            {
+                return false;
+            }
+        }
+
+        // Probe once per render target. A deferred shader error would otherwise lose the frame.
+        D2D1VTable.GetDevice((ID2D1DeviceContext*)dc, out var device);
+        if (device == 0) return false;
+        try
+        {
+            return TryDrawOnce(device, mesh ? RoundedMeshId : RoundedRectShaderId, null);
+        }
+        finally
+        {
+            ComHelpers.Release(device);
+        }
+    }
+
+    // Called under _lock.
+    private static bool LoadBuiltIn(Guid id, string resource)
+    {
+        if (_bytecodes.ContainsKey(id)) return true;
+        using var stream = typeof(Direct2DShaderEffect).Assembly.GetManifestResourceStream(resource);
+        if (stream == null) return false;
+        var bytes = new byte[stream.Length];
+        stream.ReadExactly(bytes);
+        _bytecodes.Add(id, bytes);
+        return true;
+    }
+
+    private static bool TryDrawOnce(nint device, Guid shaderId, ShaderFilterProgram? program)
     {
         if (D2D1VTable.CreateDeviceContext(device, 0, out nint probe) < 0 || probe == 0)
         {
@@ -235,24 +293,29 @@ internal static unsafe class Direct2DShaderEffect
                 return false;
             }
 
-            if (D2D1VTable.CreateBitmap1(dc, size, pixel, 4,
-                    new D2D1_BITMAP_PROPERTIES1(format, 96f, 96f, D2D1_BITMAP_OPTIONS.NONE, 0), out source) < 0 || source == 0)
+            int inputCount = program?.InputCount ?? 0;
+            if (inputCount > 0 && (D2D1VTable.CreateBitmap1(dc, size, pixel, 4,
+                    new D2D1_BITMAP_PROPERTIES1(format, 96f, 96f, D2D1_BITMAP_OPTIONS.NONE, 0), out source) < 0 || source == 0))
             {
                 return false;
             }
 
-            if (D2D1VTable.CreateEffect(dc, ClassIdFor(program.InputCount), out effect) < 0 || effect == 0)
+            if (D2D1VTable.CreateEffect(dc, ClassIdFor(inputCount), out effect) < 0 || effect == 0)
             {
                 return false;
             }
 
-            for (int index = 0; index < program.InputCount; index++)
+            for (int index = 0; index < inputCount; index++)
             {
                 D2D1VTable.SetEffectInput(effect, (uint)index, source);
             }
 
-            // A zero block of the program's size, so the shader's constant buffer is filled as in a real run.
-            if (SetData(effect, BuildData(shaderId, new float[ShaderFilter.ConstantCountFor(program.ParameterCount)])) < 0)
+            float[] constants = shaderId == RoundedMeshId
+                ? [1, 1, 0, 0, .5f, .5f, .5f, .5f, .5f, 0, 0, 0, 1, 1, 1, 1]
+                : program == null
+                    ? [1, 1, .5f, .5f, .5f, .5f, .5f, 0, 1, 1, 1, 1]
+                    : new float[ShaderFilter.ConstantCountFor(program.ParameterCount)];
+            if (SetData(effect, BuildData(shaderId, constants)) < 0)
             {
                 return false;
             }
@@ -280,9 +343,20 @@ internal static unsafe class Direct2DShaderEffect
         }
     }
 
-    private static bool EnsureRegistered(nint factory1)
+    internal static void ForgetFactory(nint factory)
     {
-        if (_registeredFactories.Contains(factory1))
+        lock (_lock)
+        {
+            for (int i = 0; i <= ShaderFilterProgram.MAX_INPUT_COUNT; i++)
+            {
+                _registered.Remove((factory, i));
+            }
+        }
+    }
+
+    private static bool EnsureRegistered(nint factory1, int inputCount)
+    {
+        if (_registered.Contains((factory1, inputCount)))
         {
             return true;
         }
@@ -296,34 +370,32 @@ internal static unsafe class Direct2DShaderEffect
         };
 
         delegate* unmanaged[Stdcall]<nint*, int>[] factories =
-            [&CreateEffectImpl1, &CreateEffectImpl2, &CreateEffectImpl3, &CreateEffectImpl4];
-        for (int inputCount = 1; inputCount <= ShaderFilterProgram.MAX_INPUT_COUNT; inputCount++)
+            [&CreateEffectImpl0, &CreateEffectImpl1, &CreateEffectImpl2, &CreateEffectImpl3, &CreateEffectImpl4];
+
+        var inputs = new System.Text.StringBuilder("<Inputs>");
+        for (int index = 0; index < inputCount; index++)
         {
-            var inputs = new System.Text.StringBuilder("<Inputs>");
-            for (int index = 0; index < inputCount; index++)
-            {
-                inputs.Append("<Input name='Source").Append(index).Append("'/>");
-            }
-            inputs.Append("</Inputs>");
+            inputs.Append("<Input name='Source").Append(index).Append("'/>");
+        }
+        inputs.Append("</Inputs>");
 
-            int hr;
-            Guid classId = ClassIdFor(inputCount);
-            fixed (char* xml = PROPERTY_XML_HEAD + inputs + PROPERTY_XML_TAIL)
-            {
-                var vtable = *(void***)factory1;
-                // ID2D1Factory1::RegisterEffectFromString.
-                var register = (delegate* unmanaged[Stdcall]<nint, Guid*, char*, PropertyBinding*, uint, delegate* unmanaged[Stdcall]<nint*, int>, int>)vtable[23];
-                hr = register(factory1, &classId, xml, &binding, 1, factories[inputCount - 1]);
-            }
-
-            if (hr < 0)
-            {
-                System.Diagnostics.Debug.WriteLine($"[ShaderFilter] RegisterEffectFromString failed: 0x{hr:X8}");
-                return false;
-            }
+        int hr;
+        Guid classId = ClassIdFor(inputCount);
+        fixed (char* xml = PROPERTY_XML_HEAD + inputs + PROPERTY_XML_TAIL)
+        {
+            var vtable = *(void***)factory1;
+            // ID2D1Factory1::RegisterEffectFromString.
+            var register = (delegate* unmanaged[Stdcall]<nint, Guid*, char*, PropertyBinding*, uint, delegate* unmanaged[Stdcall]<nint*, int>, int>)vtable[23];
+            hr = register(factory1, &classId, xml, &binding, 1, factories[inputCount]);
         }
 
-        _registeredFactories.Add(factory1);
+        if (hr < 0)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ShaderFilter] RegisterEffectFromString failed: 0x{hr:X8}");
+            return false;
+        }
+
+        _registered.Add((factory1, inputCount));
         return true;
     }
 
@@ -374,6 +446,9 @@ internal static unsafe class Direct2DShaderEffect
         GCHandle.FromIntPtr(obj->State).Free();
         NativeMemory.Free(obj);
     }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    private static int CreateEffectImpl0(nint* effectImpl) => CreateEffectImpl(effectImpl, 0);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static int CreateEffectImpl1(nint* effectImpl) => CreateEffectImpl(effectImpl, 1);
@@ -436,6 +511,11 @@ internal static unsafe class Direct2DShaderEffect
         if (count == 0)
         {
             var state = StateOf(self);
+            if (state.VertexBuffer != 0)
+            {
+                ComHelpers.Release(state.VertexBuffer);
+                state.VertexBuffer = 0;
+            }
             if (state.EffectContext != 0)
             {
                 ComHelpers.Release(state.EffectContext);
@@ -532,10 +612,15 @@ internal static unsafe class Direct2DShaderEffect
             return hr;
         }
 
+        if (shaderId == RoundedMeshId)
+        {
+            return PrepareRoundedMesh(state);
+        }
+
         var setConstants = (delegate* unmanaged[Stdcall]<nint, byte*, uint, int>)drawInfo[7];
         fixed (byte* pConstants = state.Constants)
         {
-            return setConstants(state.DrawInfo, pConstants, (uint)state.Constants.Length);
+            return setConstants(state.DrawInfo, pConstants, (uint)state.ConstantSize);
         }
     }
 
@@ -570,6 +655,21 @@ internal static unsafe class Direct2DShaderEffect
         if (inputRectCount != state.InputCount)
         {
             return E_INVALIDARG;
+        }
+
+        if (inputRectCount == 0)
+        {
+            // A generated shape has no input bounds. The first two constants are its
+            // pixel dimensions, rounded out to contain fractional edge coverage.
+            *outputRect = default;
+            *outputOpaqueSubRect = default;
+            if (state.ConstantSize >= 2 * sizeof(float))
+            {
+                var size = MemoryMarshal.Cast<byte, float>(state.Constants);
+                outputRect->Right = (int)size[0];
+                outputRect->Bottom = (int)size[1];
+            }
+            return S_OK;
         }
 
         for (int index = 0; index < state.InputCount; index++)
@@ -626,7 +726,14 @@ internal static unsafe class Direct2DShaderEffect
 
         var state = StateOf((void*)effect);
         state.ShaderId = new Guid(new ReadOnlySpan<byte>(data, GUID_SIZE));
-        state.Constants = new ReadOnlySpan<byte>(data + GUID_SIZE, (int)dataSize - GUID_SIZE).ToArray();
+        int size = (int)dataSize - GUID_SIZE;
+        state.ConstantSize = size;
+        if (state.Constants.Length < size)
+        {
+            int capacity = state.ShaderId == RoundedMeshId ? Math.Max(16 + MaxRoundedShapes * 48, size) : size;
+            state.Constants = new byte[capacity];
+        }
+        new ReadOnlySpan<byte>(data + GUID_SIZE, size).CopyTo(state.Constants);
         return S_OK;
     }
 
@@ -634,7 +741,7 @@ internal static unsafe class Direct2DShaderEffect
     private static int GetDataProperty(nint effect, byte* data, uint dataSize, uint* actualSize)
     {
         var state = StateOf((void*)effect);
-        uint total = (uint)(GUID_SIZE + state.Constants.Length);
+        uint total = (uint)(GUID_SIZE + state.ConstantSize);
         if (actualSize != null)
         {
             *actualSize = total;
@@ -651,7 +758,7 @@ internal static unsafe class Direct2DShaderEffect
         }
 
         state.ShaderId.TryWriteBytes(new Span<byte>(data, GUID_SIZE));
-        state.Constants.CopyTo(new Span<byte>(data + GUID_SIZE, state.Constants.Length));
+        state.Constants.AsSpan(0, state.ConstantSize).CopyTo(new Span<byte>(data + GUID_SIZE, state.ConstantSize));
         return S_OK;
     }
 }

@@ -567,6 +567,7 @@ internal sealed unsafe partial class Direct2DGraphicsContext : GraphicsContextBa
         }
 
         ReleaseRectangleBatch();
+        ReleaseRoundedRectangles();
         ReleaseSolidBrush();
         _solidBrushRenderTarget = _renderTarget;
         _solidBrushGeneration = _renderTargetGeneration;
@@ -575,6 +576,7 @@ internal sealed unsafe partial class Direct2DGraphicsContext : GraphicsContextBa
     protected override void OnDispose()
     {
         ReleaseRectangleBatch();
+        ReleaseRoundedRectangles();
         ReleaseSolidBrush();
         FlushGradientStops();
         CollectionPool.Return(_states);
@@ -1287,6 +1289,10 @@ internal sealed unsafe partial class Direct2DGraphicsContext : GraphicsContextBa
                 return;
             }
 
+            if (!pen.StrokeStyle.IsDashed && TryDrawRoundedRectangle(rect, radiusX, radiusY, color, stroke))
+            {
+                return;
+            }
             D2D1VTable.DrawRoundedRectangle((ID2D1RenderTarget*)_renderTarget, rr, GetSolidBrush(color), stroke, ssHandle);
         }
     }
@@ -1871,8 +1877,13 @@ internal sealed unsafe partial class Direct2DGraphicsContext : GraphicsContextBa
             return;
         }
 
-        nint brush = GetSolidBrush(color);
         float stroke = QuantizeStrokeDip((float)thickness);
+        if (stroke > 0 && TryDrawRoundedRectangle(rect, radiusX, radiusY, color, stroke))
+        {
+            return;
+        }
+
+        nint brush = GetSolidBrush(color);
         var rr = new D2D1_ROUNDED_RECT(ToRectF(rect), (float)radiusX, (float)radiusY);
         D2D1VTable.DrawRoundedRectangle((ID2D1RenderTarget*)_renderTarget, rr, brush, stroke, _defaultStrokeStyle);
     }
@@ -1880,6 +1891,11 @@ internal sealed unsafe partial class Direct2DGraphicsContext : GraphicsContextBa
     protected override void FillRoundedRectangleCore(Rect rect, double radiusX, double radiusY, Color color)
     {
         if (_renderTarget == 0)
+        {
+            return;
+        }
+
+        if (TryDrawRoundedRectangle(rect, radiusX, radiusY, color, 0))
         {
             return;
         }

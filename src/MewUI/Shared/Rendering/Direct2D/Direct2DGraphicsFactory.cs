@@ -197,6 +197,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
 
         _fontFactory.Dispose();
         _dwriteFactory = 0;
+        Direct2DShaderEffect.ForgetFactory(_d2dFactory);
         ComHelpers.Release(_d2dFactory);
         _d2dFactory = 0;
         _hasFactory1 = false;

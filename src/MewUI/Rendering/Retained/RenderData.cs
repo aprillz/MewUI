@@ -632,10 +632,26 @@ internal sealed class RenderData : IDisposable, IFrameSlot
     private static void ReplayCommands(IGraphicsContext context, ReadOnlySpan<RenderCommand> commands,
         double[] values, object?[] resources, double offsetX, double offsetY, IRectangleBatch? batch)
     {
+        var rounded = context as IRoundedRectangleBatch;
         int nextCandidate = 0;
         for (int index = 0; index < commands.Length; index++)
         {
             ref readonly var command = ref commands[index];
+            if (rounded != null && index >= nextCandidate && IsSolidRoundedBox(in command))
+            {
+                nextCandidate = index + 1;
+                while (nextCandidate < commands.Length && IsSolidRoundedBox(in commands[nextCandidate]))
+                {
+                    nextCandidate++;
+                }
+
+                int drawn = rounded.DrawRoundedRectangles(commands[index..nextCandidate], values);
+                if (drawn > 0)
+                {
+                    index += drawn - 1;
+                    continue;
+                }
+            }
             if (batch != null && index >= nextCandidate && IsOpaqueRectangle(in command))
             {
                 nextCandidate = index + 1;
@@ -654,6 +670,10 @@ internal sealed class RenderData : IDisposable, IFrameSlot
 
             RenderDataReplayer.Replay(context, in command, values, resources, offsetX, offsetY);
         }
+
+        static bool IsSolidRoundedBox(in RenderCommand command)
+            => command.PaintIndex < 0 &&
+               command.Kind is RenderCommandKind.FillRoundedRectangle or RenderCommandKind.DrawRoundedRectangle;
     }
 
     /// <summary>Replays the recorded commands into <paramref name="context"/> as they were called.</summary>
