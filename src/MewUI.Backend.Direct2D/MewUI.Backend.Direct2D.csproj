@@ -14,6 +14,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Shaders\RoundedRectangle.dxbc" LogicalName="Aprillz.MewUI.Direct2D.RoundedRectangle.dxbc" />
+    <EmbeddedResource WithCulture="false" Include="Shaders\RoundedMesh.vs.dxbc" LogicalName="Aprillz.MewUI.Direct2D.RoundedMesh.vs.dxbc" />
+    <EmbeddedResource WithCulture="false" Include="Shaders\RoundedMesh.ps.dxbc" LogicalName="Aprillz.MewUI.Direct2D.RoundedMesh.ps.dxbc" />
     <Compile Include="..\MewUI\Shared\Rendering\Direct2D\**\*.cs" LinkBase="Rendering\Direct2D"/>
     <Compile Include="..\MewUI\Shared\Rendering\Common\TextBitmap.cs" LinkBase="Rendering\Common"/>
     <Compile Include="..\MewUI\Shared\Rendering\Common\TextInkInsetPx.cs" LinkBase="Rendering\Common"/>

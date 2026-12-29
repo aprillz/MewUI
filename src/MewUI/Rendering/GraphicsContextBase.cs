@@ -142,13 +142,23 @@ internal abstract partial class GraphicsContextBase : IGraphicsContext, ITextBac
     /// </summary>
     protected virtual void OnBeginFrame(IRenderTarget target) { }
 
+    internal bool OutsideCullRect(Rect bounds) => !bounds.IntersectsWith(_cullRect);
+
+    internal void CountRoundedBatch(int calls, int fills, int outlines, int culled)
+    {
+        _drawCalls += calls;
+        _fillRoundedRectangleCount += fills;
+        _drawRoundedRectangleCount += outlines;
+        _cullCount += culled;
+    }
+
     /// <summary>
     /// Returns <c>true</c> when <paramref name="bounds"/> is entirely outside the visible area.
     /// </summary>
     protected bool IsCulled(Rect bounds)
     {
         _drawCalls++;
-        if (!bounds.IntersectsWith(_cullRect))
+        if (OutsideCullRect(bounds))
         {
             _cullCount++;
             return true;

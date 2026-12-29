@@ -25,6 +25,12 @@ internal interface IFrameDevice
     IImage CreateFrameImage(FramePixels pixels);
 }
 
+internal interface IRoundedRectangleBatch
+{
+    /// <summary>Draws a prefix of the solid rounded boxes in order and returns how many commands it consumed.</summary>
+    int DrawRoundedRectangles(ReadOnlySpan<RenderCommand> commands, ReadOnlySpan<double> values);
+}
+
 internal interface IRectangleBatch
 {
     /// <summary>Fills a consecutive run of opaque solid rectangles, or declines without drawing.</summary>
