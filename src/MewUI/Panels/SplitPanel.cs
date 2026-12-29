@@ -432,23 +432,37 @@ public sealed partial class SplitPanel : Panel
 
     protected override ChildClip? GetChildClip(UIElement child)
     {
-        Rect pane;
+        Rect clip;
         if (ReferenceEquals(child, First))
         {
-            pane = _firstPane;
+            clip = GetVisiblePane(_firstPane);
         }
         else if (ReferenceEquals(child, Second))
         {
-            pane = _secondPane;
+            clip = GetVisiblePane(_secondPane);
         }
         else
         {
             return base.GetChildClip(child);
         }
 
-        // Rounded as the child's own bounds are, so a child that fills its pane loses no edge pixel.
-        var clip = LayoutRounding.RoundRectToPixels(pane, LayoutRoundingScale);
-        return new ChildClip(ClipToBounds ? clip.Intersect(Bounds) : clip);
+        // Text clips itself when it overflows its bounds; glyphs that only lean out of them are kept whole.
+        if (child is TextBlockBase && LayoutRounding.IsSamePlace(child.Bounds.Intersect(clip), child.Bounds))
+        {
+            return null;
+        }
+
+        return new ChildClip(clip);
+    }
+
+    /// <summary>
+    /// Returns the part of a pane inside the panel, rounded as the bounds of a child that fills the pane are.
+    /// </summary>
+    private Rect GetVisiblePane(Rect pane)
+    {
+        double scale = LayoutRoundingScale;
+        var content = LayoutRounding.RoundRectToPixels(Bounds.Deflate(Padding), scale);
+        return LayoutRounding.RoundRectToPixels(pane, scale).Intersect(content);
     }
 
     protected override UIElement? OnHitTest(Point point)
@@ -462,11 +476,11 @@ public sealed partial class SplitPanel : Panel
         if (hit == null)
         {
             // What a child lays out past its pane is not drawn, so it takes no input there either.
-            if (_firstPane.Contains(point))
+            if (GetVisiblePane(_firstPane).Contains(point))
             {
                 hit = First?.HitTest(point);
             }
-            else if (_secondPane.Contains(point))
+            else if (GetVisiblePane(_secondPane).Contains(point))
             {
                 hit = Second?.HitTest(point);
             }
