@@ -93,8 +93,11 @@ internal sealed unsafe partial class Direct2DGraphicsContext
         float radius = (float)radiusX * scale + halfStroke;
         float width = (float)rect.Width * scale + stroke;
         float height = (float)rect.Height * scale + stroke;
-        float x = ((float)rect.X * _transform.M11 + _transform.M31) * dpi - halfStroke;
-        float y = ((float)rect.Y * _transform.M22 + _transform.M32) * dpi - halfStroke;
+        // Project the origin and translation separately. Rounding the DIP
+        // origin before a whole-pixel scroll can move an edge across a pixel
+        // boundary compared with drawing at the final position directly.
+        float x = (float)(rect.X * scale + _transform.M31 * dpi - halfStroke);
+        float y = (float)(rect.Y * scale + _transform.M32 * dpi - halfStroke);
         // Compare diameter and size in the same space as the vertices. For an
         // inset capsule, subtracting two half strokes in DIP can round the
         // height just below twice the adjusted radius at fractional DPI.

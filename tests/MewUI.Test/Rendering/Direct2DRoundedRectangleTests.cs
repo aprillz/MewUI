@@ -49,6 +49,32 @@ public sealed class Direct2DRoundedRectangleTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void WholePixelScroll_MatchesDrawingTheRoundedButtonAtItsFinalPosition(bool horizontal)
+    {
+        const double dpi = 1.25;
+        const double scroll = 16 / dpi;
+
+        byte[] Draw(bool replay) => Render(dpi, context =>
+        {
+            // The recorded button starts at 116 px. Its inset stroke is centred
+            // at 116.5 px and must land at 100.5 px after moving 16 pixels.
+            double start = replay ? 116 / dpi : 100 / dpi;
+            var bounds = horizontal
+                ? new Rect(start, 22 / dpi, 35 / dpi, 240 / dpi)
+                : new Rect(22 / dpi, start, 331 / dpi, 35 / dpi);
+            if (replay)
+                context.Translate(horizontal ? -scroll : 0, horizontal ? 0 : -scroll);
+            context.FillRoundedRectangle(bounds.Deflate(new Thickness(.5 / dpi)), 3.6, 3.6,
+                Color.FromRgb(232, 232, 232));
+            context.DrawRoundedRectangle(bounds, 4, 4, Color.FromRgb(195, 198, 205), 1, strokeInset: true);
+        });
+
+        CollectionAssert.AreEqual(Draw(false), Draw(true));
+    }
+
+    [TestMethod]
     public void ThinInsetStroke_AppliesOpacityOnceAndLeavesTheInteriorTransparent()
     {
         byte[] pixels = Render(1, context =>
