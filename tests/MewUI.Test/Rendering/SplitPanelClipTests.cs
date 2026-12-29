@@ -133,7 +133,10 @@ public sealed class SplitPanelClipTests
     }
 
     [TestMethod]
-    public void TextInsideItsPane_KeepsGlyphsThatLeanOut()
+    [DataRow("TextBlock")]
+    [DataRow("Label")]
+    [DataRow("StackPanel")]
+    public void ContentInsideItsPane_KeepsGlyphsThatLeanOut(string kind)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -142,15 +145,14 @@ public sealed class SplitPanelClipTests
 
         using var factory = new GdiGraphicsFactory();
         using var factoryScope = new DefaultGraphicsFactoryScope(factory);
-        var text = new TextBlock
+        FrameworkElement content = kind switch
         {
-            Text = "jjj",
-            FontSize = 40,
-            FontFamily = "Segoe UI",
-            Foreground = Color.Red,
-            HorizontalAlignment = HorizontalAlignment.Left,
+            "Label" => new Label { Text = "jjj", FontSize = 40, FontFamily = "Segoe UI", Foreground = Color.Red },
+            "StackPanel" => new StackPanel().Children(LeaningText()),
+            _ => LeaningText(),
         };
-        var panel = new SplitPanel { SplitterThickness = 20, FirstLength = GridLength.Pixels(20), First = new Border(), Second = text };
+        content.HorizontalAlignment = HorizontalAlignment.Left;
+        var panel = new SplitPanel { SplitterThickness = 20, FirstLength = GridLength.Pixels(20), First = new Border(), Second = content };
         var window = HeadlessWindow.Create(SIZE, SIZE);
         window.Padding = default;
         window.Content = panel;
@@ -160,13 +162,50 @@ public sealed class SplitPanelClipTests
         window.RenderFrameToSurface(surface);
         Assert.IsTrue(HasInk(surface, 36, 40), "the tail of the first letter was cut at the pane edge");
 
-        // Wider than the pane, the text no longer fits and stays inside it.
-        text.Width = 200;
-        text.HorizontalAlignment = HorizontalAlignment.Right;
+        // Moved half out of the pane, the content no longer fits and stays inside it.
+        content.Margin = new Thickness(-15, 0, 0, 0);
         window.PerformLayout();
         window.RenderFrameToSurface(surface);
-        Assert.IsFalse(HasInk(surface, 36, 40), "text larger than its pane was drawn over the splitter");
+        Assert.IsFalse(HasInk(surface, 20, 40), "content larger than its pane was drawn over the splitter");
     }
+
+    [TestMethod]
+    public void OverflowThatStartsDeepInAPane_IsClippedInTheRetainedFrame()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("GDI backend is Windows-only.");
+        }
+
+        using var factory = new GdiGraphicsFactory();
+        using var factoryScope = new DefaultGraphicsFactoryScope(factory);
+        var deep = new Border { Width = 20, Height = 20, Background = Color.Red };
+        var row = new StackPanel { Orientation = Orientation.Horizontal }.Children(deep);
+        var panel = new SplitPanel
+        {
+            SplitterThickness = SPLITTER,
+            FirstLength = GridLength.Pixels(40),
+            First = new Border { Child = new Border { Child = row } },
+        };
+        panel.Second = new Border();
+        var window = HeadlessWindow.Create(SIZE, SIZE);
+        window.Padding = default;
+        window.Content = panel;
+        using var surface = factory.CreateSurface(RenderSurfaceDescriptor.Offscreen(SIZE, SIZE, 1.0, hasAlpha: false));
+
+        foreach (int width in new[] { 20, 80, 30, 41, 40 })
+        {
+            deep.Width = width;
+            window.PerformLayout();
+            window.RenderFrameToSurface(surface);
+            for (int position = 0; position < SIZE; position++)
+            {
+                Assert.AreEqual(position < Math.Min(width, 40), PixelAt(surface, position, isHorizontal: true) == Color.Red, $"at {position}, width {width}");
+            }
+        }
+    }
+
+    private static TextBlock LeaningText() => new() { Text = "jjj", FontSize = 40, FontFamily = "Segoe UI", Foreground = Color.Red };
 
     // The columns from first up to end hold a pixel redder than the grey of the window and splitter.
     private static bool HasInk(IRenderSurface surface, int first, int end)
