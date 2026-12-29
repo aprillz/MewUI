@@ -166,6 +166,15 @@ internal abstract partial class GraphicsContextBase : IGraphicsContext, ITextBac
         return false;
     }
 
+    /// <summary>Whether a stroke along <paramref name="shape"/> is outside the visible area at the width it is drawn with.</summary>
+    private bool IsStrokeCulled(Rect shape, double thickness) => IsCulled(StrokeCullBounds(shape, thickness));
+
+    internal Rect StrokeCullBounds(Rect shape, double thickness)
+    {
+        double overhang = Retained.StrokeInk.DrawnWidth(thickness, Retained.StrokeInk.ScaleOf(GetTransform(), DpiScale)) * 0.5;
+        return shape.Inflate(overhang, overhang);
+    }
+
     #endregion
 
     /// <summary>
@@ -392,20 +401,19 @@ internal abstract partial class GraphicsContextBase : IGraphicsContext, ITextBac
     public void DrawLine(Point start, Point end, Color color, double thickness = 1)
     {
         _drawLineCount++;
-        double halfT = thickness * 0.5;
         var lineBounds = new Rect(
-            Math.Min(start.X, end.X) - halfT,
-            Math.Min(start.Y, end.Y) - halfT,
-            Math.Abs(end.X - start.X) + thickness,
-            Math.Abs(end.Y - start.Y) + thickness);
-        if (IsCulled(lineBounds)) return;
+            Math.Min(start.X, end.X),
+            Math.Min(start.Y, end.Y),
+            Math.Abs(end.X - start.X),
+            Math.Abs(end.Y - start.Y));
+        if (IsStrokeCulled(lineBounds, thickness)) return;
         DrawLineCore(start, end, color, thickness);
     }
 
     public void DrawRectangle(Rect rect, Color color, double thickness = 1)
     {
         _drawRectangleCount++;
-        if (IsCulled(rect)) return;
+        if (IsStrokeCulled(rect, thickness)) return;
         DrawRectangleCore(rect, color, thickness, false);
     }
 
@@ -424,7 +432,7 @@ internal abstract partial class GraphicsContextBase : IGraphicsContext, ITextBac
     public void DrawRoundedRectangle(Rect rect, double radiusX, double radiusY, Color color, double thickness = 1)
     {
         _drawRoundedRectangleCount++;
-        if (IsCulled(rect)) return;
+        if (IsStrokeCulled(rect, thickness)) return;
         DrawRoundedRectangleCore(rect, radiusX, radiusY, color, thickness);
     }
 
@@ -438,7 +446,7 @@ internal abstract partial class GraphicsContextBase : IGraphicsContext, ITextBac
     public void DrawEllipse(Rect bounds, Color color, double thickness = 1)
     {
         _drawEllipseCount++;
-        if (IsCulled(bounds)) return;
+        if (IsStrokeCulled(bounds, thickness)) return;
         DrawEllipseCore(bounds, color, thickness);
     }
 
@@ -756,7 +764,7 @@ internal abstract partial class GraphicsContextBase : IGraphicsContext, ITextBac
     public virtual void DrawRectangle(Rect rect, Pen pen)
     {
         _drawRectangleCount++;
-        if (IsCulled(rect)) return;
+        if (IsStrokeCulled(rect, pen.Thickness)) return;
         if (pen.Brush is SolidColorBrush solidBrush) DrawRectangleCore(rect, solidBrush.Color, pen.Thickness, false);
         else if (pen.Brush is GradientBrush gradientBrush) DrawRectangleCore(rect, gradientBrush.GetRepresentativeColor(), pen.Thickness, false);
     }
@@ -772,7 +780,7 @@ internal abstract partial class GraphicsContextBase : IGraphicsContext, ITextBac
     public virtual void DrawRoundedRectangle(Rect rect, double radiusX, double radiusY, Pen pen)
     {
         _drawRoundedRectangleCount++;
-        if (IsCulled(rect)) return;
+        if (IsStrokeCulled(rect, pen.Thickness)) return;
         if (pen.Brush is SolidColorBrush solidBrush) DrawRoundedRectangleCore(rect, radiusX, radiusY, solidBrush.Color, pen.Thickness);
         else if (pen.Brush is GradientBrush gradientBrush) DrawRoundedRectangleCore(rect, radiusX, radiusY, gradientBrush.GetRepresentativeColor(), pen.Thickness);
     }
@@ -788,7 +796,7 @@ internal abstract partial class GraphicsContextBase : IGraphicsContext, ITextBac
     public virtual void DrawEllipse(Rect bounds, Pen pen)
     {
         _drawEllipseCount++;
-        if (IsCulled(bounds)) return;
+        if (IsStrokeCulled(bounds, pen.Thickness)) return;
         if (pen.Brush is SolidColorBrush solidBrush) DrawEllipseCore(bounds, solidBrush.Color, pen.Thickness);
         else if (pen.Brush is GradientBrush gradientBrush) DrawEllipseCore(bounds, gradientBrush.GetRepresentativeColor(), pen.Thickness);
     }
@@ -970,7 +978,7 @@ internal abstract partial class GraphicsContextBase : IGraphicsContext, ITextBac
             return;
         }
 
-        if (IsCulled(rect)) return;
+        if (IsStrokeCulled(rect, thickness)) return;
 
         _drawRoundedRectangleCount++;
         var half = QuantizeHalfStroke(thickness, DpiScale);
@@ -993,7 +1001,7 @@ internal abstract partial class GraphicsContextBase : IGraphicsContext, ITextBac
             return;
         }
 
-        if (IsCulled(rect)) return;
+        if (IsStrokeCulled(rect, thickness)) return;
         _drawRectangleCount++;
         DrawRectangleCore(rect, color, thickness, true);
     }
@@ -1009,7 +1017,7 @@ internal abstract partial class GraphicsContextBase : IGraphicsContext, ITextBac
             return;
         }
 
-        if (IsCulled(bounds)) return;
+        if (IsStrokeCulled(bounds, thickness)) return;
         _drawEllipseCount++;
         var half = QuantizeHalfStroke(thickness, DpiScale);
         var full = half * 2;
@@ -1068,15 +1076,7 @@ internal abstract partial class GraphicsContextBase : IGraphicsContext, ITextBac
     /// Ensures the inset deflation matches the actual rendered stroke width.
     /// </summary>
     protected static double QuantizeHalfStroke(double thickness, double dpiScale)
-    {
-        if (thickness <= 0 || dpiScale <= 0)
-        {
-            return 0;
-        }
-
-        double snappedPx = Math.Max(1, Math.Round(thickness * dpiScale));
-        return snappedPx * 0.5 / dpiScale;
-    }
+        => Retained.StrokeInk.HalfInset(thickness, dpiScale);
 
     /// <summary>
     /// Snaps an axis-aligned line position to device pixel boundaries.

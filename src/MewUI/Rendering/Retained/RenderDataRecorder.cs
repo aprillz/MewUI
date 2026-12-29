@@ -251,7 +251,9 @@ internal sealed class RenderDataRecorder : IGraphicsContext
             RenderCommandKind.DrawLine,
             LineBounds(start, end, thickness),
             color: color,
-            values: [start.X, start.Y, end.X, end.Y, thickness]);
+            values: [start.X, start.Y, end.X, end.Y, thickness],
+            ink: LineBounds(start, end, DrawnWidth(thickness)),
+            strokeReach: 1);
         if (Draws)
         {
             _inner.DrawLine(start, end, color, thickness);
@@ -267,7 +269,8 @@ internal sealed class RenderDataRecorder : IGraphicsContext
             flags: RenderCommandFlags.UsesBooleanOverload | BooleanFlag(pixelSnap),
             color: color,
             values: [start.X, start.Y, end.X, end.Y, thickness],
-            ink: pixelSnap ? SnappedLineInk(start, end, thickness, DpiScale) : default);
+            ink: pixelSnap ? SnappedLineInk(start, end, thickness, DpiScale) : LineBounds(start, end, DrawnWidth(thickness)),
+            strokeReach: 1);
         if (Draws)
         {
             _inner.DrawLine(start, end, color, thickness, pixelSnap);
@@ -283,7 +286,8 @@ internal sealed class RenderDataRecorder : IGraphicsContext
             RenderResourcePolicy.ImmutableDescriptor,
             paint: pen,
             values: [start.X, start.Y, end.X, end.Y],
-            ink: StrokeInk.OfLine(start, end, pen.Thickness, pen.StrokeStyle));
+            ink: StrokeInk.OfLine(start, end, DrawnWidth(pen.Thickness), pen.StrokeStyle),
+            strokeReach: StrokeInk.ReachUnderAnotherScale(pen.StrokeStyle));
         if (Draws)
         {
             _inner.DrawLine(start, end, pen);
@@ -292,7 +296,7 @@ internal sealed class RenderDataRecorder : IGraphicsContext
 
     public void DrawRectangle(Rect rect, Color color, double thickness = 1)
     {
-        Record(RenderCommandKind.DrawRectangle, rect, color: color, values: [thickness], ink: StrokeBounds(rect, thickness));
+        Record(RenderCommandKind.DrawRectangle, rect, color: color, values: [thickness], ink: StrokeBounds(rect, thickness), strokeReach: 1);
         if (Draws)
         {
             _inner.DrawRectangle(rect, color, thickness);
@@ -307,7 +311,8 @@ internal sealed class RenderDataRecorder : IGraphicsContext
             flags: RenderCommandFlags.UsesBooleanOverload | BooleanFlag(strokeInset),
             color: color,
             values: [thickness],
-            ink: StrokeBounds(rect, thickness, strokeInset));
+            ink: StrokeBounds(rect, thickness, strokeInset),
+            strokeReach: 1);
         if (Draws)
         {
             _inner.DrawRectangle(rect, color, thickness, strokeInset);
@@ -317,7 +322,7 @@ internal sealed class RenderDataRecorder : IGraphicsContext
     public void DrawRectangle(Rect rect, Pen pen)
     {
         RenderDataReplayer.UsePaint();
-        Record(RenderCommandKind.DrawRectangle, rect, RenderResourcePolicy.ImmutableDescriptor, paint: pen, ink: StrokeBounds(rect, pen.Thickness));
+        Record(RenderCommandKind.DrawRectangle, rect, RenderResourcePolicy.ImmutableDescriptor, paint: pen, ink: StrokeBounds(rect, pen.Thickness), strokeReach: 1);
         if (Draws)
         {
             _inner.DrawRectangle(rect, pen);
@@ -350,7 +355,8 @@ internal sealed class RenderDataRecorder : IGraphicsContext
             rect,
             color: color,
             values: [radiusX, radiusY, thickness],
-            ink: StrokeBounds(rect, thickness));
+            ink: StrokeBounds(rect, thickness),
+            strokeReach: 1);
         if (Draws)
         {
             _inner.DrawRoundedRectangle(rect, radiusX, radiusY, color, thickness);
@@ -365,7 +371,8 @@ internal sealed class RenderDataRecorder : IGraphicsContext
             flags: RenderCommandFlags.UsesBooleanOverload | BooleanFlag(strokeInset),
             color: color,
             values: [radiusX, radiusY, thickness],
-            ink: StrokeBounds(rect, thickness, strokeInset));
+            ink: StrokeBounds(rect, thickness, strokeInset),
+            strokeReach: 1);
         if (Draws)
         {
             _inner.DrawRoundedRectangle(rect, radiusX, radiusY, color, thickness, strokeInset);
@@ -381,7 +388,8 @@ internal sealed class RenderDataRecorder : IGraphicsContext
             RenderResourcePolicy.ImmutableDescriptor,
             paint: pen,
             values: [radiusX, radiusY],
-            ink: StrokeBounds(rect, pen.Thickness));
+            ink: StrokeBounds(rect, pen.Thickness),
+            strokeReach: 1);
         if (Draws)
         {
             _inner.DrawRoundedRectangle(rect, radiusX, radiusY, pen);
@@ -415,7 +423,7 @@ internal sealed class RenderDataRecorder : IGraphicsContext
     public void DrawEllipse(Rect bounds, Color color, double thickness = 1)
     {
         RenderDataReplayer.UseEllipse();
-        Record(RenderCommandKind.DrawEllipse, bounds, color: color, values: [thickness], ink: StrokeBounds(bounds, thickness));
+        Record(RenderCommandKind.DrawEllipse, bounds, color: color, values: [thickness], ink: StrokeBounds(bounds, thickness), strokeReach: 1);
         if (Draws)
         {
             _inner.DrawEllipse(bounds, color, thickness);
@@ -431,7 +439,8 @@ internal sealed class RenderDataRecorder : IGraphicsContext
             flags: RenderCommandFlags.UsesBooleanOverload | BooleanFlag(strokeInset),
             color: color,
             values: [thickness],
-            ink: StrokeBounds(bounds, thickness, strokeInset));
+            ink: StrokeBounds(bounds, thickness, strokeInset),
+            strokeReach: 1);
         if (Draws)
         {
             _inner.DrawEllipse(bounds, color, thickness, strokeInset);
@@ -441,7 +450,7 @@ internal sealed class RenderDataRecorder : IGraphicsContext
     public void DrawEllipse(Rect bounds, Pen pen)
     {
         RenderDataReplayer.UsePaint();
-        Record(RenderCommandKind.DrawEllipse, bounds, RenderResourcePolicy.ImmutableDescriptor, paint: pen, ink: StrokeBounds(bounds, pen.Thickness));
+        Record(RenderCommandKind.DrawEllipse, bounds, RenderResourcePolicy.ImmutableDescriptor, paint: pen, ink: StrokeBounds(bounds, pen.Thickness), strokeReach: 1);
         if (Draws)
         {
             _inner.DrawEllipse(bounds, pen);
@@ -478,7 +487,8 @@ internal sealed class RenderDataRecorder : IGraphicsContext
             color: color,
             resource: path,
             values: [thickness],
-            ink: StrokeInk.OfPath(path, thickness, StrokeStyle.Default));
+            ink: StrokeInk.OfPath(path, DrawnWidth(thickness), StrokeStyle.Default),
+            strokeReach: StrokeInk.ReachUnderAnotherScale(StrokeStyle.Default));
         if (Draws)
         {
             _inner.DrawPath(path, color, thickness);
@@ -494,7 +504,8 @@ internal sealed class RenderDataRecorder : IGraphicsContext
             GeometryPolicy(path) | RenderResourcePolicy.ImmutableDescriptor,
             resource: path,
             paint: pen,
-            ink: StrokeInk.OfPath(path, pen.Thickness, pen.StrokeStyle));
+            ink: StrokeInk.OfPath(path, DrawnWidth(pen.Thickness), pen.StrokeStyle),
+            strokeReach: StrokeInk.ReachUnderAnotherScale(pen.StrokeStyle));
         if (Draws)
         {
             _inner.DrawPath(path, pen);
@@ -638,8 +649,13 @@ internal sealed class RenderDataRecorder : IGraphicsContext
         object? resource = null,
         object? paint = null,
         ReadOnlySpan<double> values = default,
-        Rect ink = default)
-        => Slot?.Add(kind, bounds, resourcePolicy, flags, color, resource, paint, values, ink);
+        Rect ink = default,
+        double strokeReach = 0)
+        => Slot?.Add(kind, bounds, resourcePolicy, flags, color, resource, paint, values, ink, strokeReach);
+
+    /// <summary>The width the context draws a stroke with where the recording stands now.</summary>
+    private double DrawnWidth(double thickness)
+        => StrokeInk.DrawnWidth(thickness, StrokeInk.ScaleOf(_inner.GetTransform(), DpiScale));
 
     private static RenderCommandFlags BooleanFlag(bool value)
         => value ? RenderCommandFlags.BooleanValue : RenderCommandFlags.None;
@@ -651,14 +667,15 @@ internal sealed class RenderDataRecorder : IGraphicsContext
     /// The area a stroked shape actually inks. A centred stroke puts half its width outside the
     /// shape, and a frame that repaints only part of the surface has to redraw that ink too.
     /// </summary>
-    private static Rect StrokeBounds(Rect shape, double thickness, bool strokeInset = false)
+    private Rect StrokeBounds(Rect shape, double thickness, bool strokeInset = false)
     {
+        double overhang = DrawnWidth(thickness) * 0.5;
         if (strokeInset)
         {
-            return shape;
+            // The inset is rounded without the transform, so under a scale the stroke can still reach past the shape.
+            overhang = Math.Max(0, overhang - StrokeInk.HalfInset(thickness, DpiScale));
         }
 
-        double overhang = Math.Max(0, thickness) * 0.5;
         return new Rect(
             shape.X - overhang,
             shape.Y - overhang,

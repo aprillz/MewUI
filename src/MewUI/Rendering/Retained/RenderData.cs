@@ -111,6 +111,12 @@ internal sealed class RenderData : IDisposable, IFrameSlot
     /// <summary>True when the visual read the transform while recording, so what it drew may depend on the scale it stood under.</summary>
     internal bool ReadsTransform { get; set; }
 
+    /// <summary>
+    /// How many device pixels past <see cref="LocalBounds"/> the strokes in this recording can reach when it is
+    /// replayed under another scale than it was recorded under; zero without strokes.
+    /// </summary>
+    internal double StrokeReach { get; set; }
+
     /// <summary>True when the commands reset the clip they are replayed under, so they can ink outside it.</summary>
     internal bool EscapesAmbientClip { get; set; }
 
@@ -191,6 +197,7 @@ internal sealed class RenderData : IDisposable, IFrameSlot
             _valueCount != other._valueCount ||
             _resourceCount != other._resourceCount ||
             RecordedBounds != other.RecordedBounds ||
+            LocalBounds != other.LocalBounds ||
             CanBePlaced != other.CanBePlaced)
         {
             return false;
@@ -906,6 +913,7 @@ internal sealed class RenderDataBuilder
     private bool _replacesTransform;
     // A visual that reads the transform can pick what it draws by the scale, such as the resolution of a raster.
     private bool _readsTransform;
+    private double _strokeReach;
     // A clip reset outside any Save of the slot's own drops the clip the replay draws it under.
     private bool _escapesAmbientClip;
     private string? _rejectionReason;
@@ -942,7 +950,8 @@ internal sealed class RenderDataBuilder
         object? resource,
         object? paint,
         ReadOnlySpan<double> values,
-        Rect inkBounds)
+        Rect inkBounds,
+        double strokeReach)
     {
         if (IsRejected)
         {
@@ -955,6 +964,7 @@ internal sealed class RenderDataBuilder
             return;
         }
 
+        _strokeReach = Math.Max(_strokeReach, strokeReach);
         Commit(kind, bounds, resourcePolicy, flags, color, resourceIndex, paintIndex, values, inkBounds);
     }
 
@@ -1053,6 +1063,7 @@ internal sealed class RenderDataBuilder
             reuseBuffers ? _changingRecordings ??= new RenderData.RecordingCache() : null);
         data.CanBePlaced = !_replacesTransform;
         data.ReadsTransform = _readsTransform;
+        data.StrokeReach = _strokeReach;
         data.EscapesAmbientClip = _escapesAmbientClip;
 
         // The built data owns the leases from here on, so they must be dropped without releasing.
@@ -1082,6 +1093,7 @@ internal sealed class RenderDataBuilder
         _hasBounds = false;
         _replacesTransform = false;
         _readsTransform = false;
+        _strokeReach = 0;
         _escapesAmbientClip = false;
     }
 

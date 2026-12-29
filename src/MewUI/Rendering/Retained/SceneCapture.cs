@@ -770,7 +770,7 @@ internal sealed class SceneCapture
         }
 
         var bounds = default(BoundsAccumulator);
-        var subtreeReach = RetainedGeometry.TransformRect(SlotBounds(update, node, OWN_CONTENT_SLOT), transform);
+        var subtreeReach = SlotReach(update, node, OWN_CONTENT_SLOT, transform, recorder.DpiScale);
         var subtreeExtent = SlotVisible(update, node, OWN_CONTENT_SLOT, subtreeReach);
         update.StageSlotExtent(node, OWN_CONTENT_SLOT, subtreeExtent, subtreeReach, StaysInsideTheVisual(subtreeExtent, element, transform));
         StageChangeWithinSlot(update, node, OWN_CONTENT_SLOT, transform);
@@ -828,7 +828,7 @@ internal sealed class SceneCapture
                         ReplaySlot(scene, node, slotIndex, recorder);
                     }
 
-                    var slotReach = RetainedGeometry.TransformRect(SlotBounds(update, node, slotIndex), transform);
+                    var slotReach = SlotReach(update, node, slotIndex, transform, recorder.DpiScale);
                     var slotExtent = SlotVisible(update, node, slotIndex, slotReach);
                     update.StageSlotExtent(node, slotIndex, slotExtent, slotReach, StaysInsideTheVisual(slotExtent, node.Element, transform));
                     StageChangeWithinSlot(update, node, slotIndex, transform);
@@ -913,6 +913,26 @@ internal sealed class SceneCapture
         }
     }
 
+    /// <summary>Where a slot reaches on the surface before the clips around it cut it down.</summary>
+    private static Rect SlotReach(SceneUpdate update, VisualNode node, int slotIndex, Matrix3x2 transform, double dpiScale)
+    {
+        var reach = RetainedGeometry.TransformRect(SlotBounds(update, node, slotIndex), transform);
+        if (reach.IsEmpty || update.TryGetStagedSlot(node, slotIndex, out _))
+        {
+            return reach;
+        }
+
+        // The recorded extent holds stroke widths as they rounded under the scale of the recording.
+        var data = node.GetSlot(slotIndex);
+        if (data == null || data.StrokeReach == 0 || dpiScale <= 0 || HaveTheSameLinearPart(data.SurfaceTransform, transform))
+        {
+            return reach;
+        }
+
+        double margin = data.StrokeReach / dpiScale;
+        return reach.Inflate(margin, margin);
+    }
+
     /// <summary>Local bounds of a slot, taken from this pass's staged data when it was re-recorded.</summary>
     private static Rect SlotBounds(SceneUpdate update, VisualNode node, int slotIndex)
     {
@@ -993,10 +1013,11 @@ internal sealed class SceneCapture
     private static bool IsDrawnUnderTheSameTransform(RenderData data, Matrix3x2 transform)
     {
         var recorded = data.SurfaceTransform;
-        bool sameLinearPart = recorded.M11 == transform.M11 && recorded.M12 == transform.M12 &&
-            recorded.M21 == transform.M21 && recorded.M22 == transform.M22;
-        return (data.CanBePlaced || recorded == transform) && (!data.ReadsTransform || sameLinearPart);
+        return (data.CanBePlaced || recorded == transform) && (!data.ReadsTransform || HaveTheSameLinearPart(recorded, transform));
     }
+
+    private static bool HaveTheSameLinearPart(Matrix3x2 first, Matrix3x2 second)
+        => first.M11 == second.M11 && first.M12 == second.M12 && first.M21 == second.M21 && first.M22 == second.M22;
 
     /// <summary>
     /// A compatibility subtree owns its descendants' drawing, so any repaint under it invalidates it.

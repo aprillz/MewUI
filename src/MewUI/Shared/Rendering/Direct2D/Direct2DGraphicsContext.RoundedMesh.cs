@@ -58,7 +58,7 @@ internal sealed unsafe partial class Direct2DGraphicsContext : IRoundedRectangle
             var rect = command.Bounds;
             bool outline = command.Kind == RenderCommandKind.DrawRoundedRectangle;
             bool inset = outline && command.UsesBooleanOverload && command.BooleanValue;
-            bool hidden = OutsideCullRect(rect);
+            bool hidden = OutsideCullRect(outline ? StrokeCullBounds(rect, values[command.ValueOffset + 2]) : rect);
             if (!outline) fills++;
             else if (!inset || !hidden) outlines++;
             if (hidden)
